@@ -1,0 +1,353 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import Header from './components/Header';
+import Loader from './components/Loader';
+import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
+
+const backgroundStyle = {
+  backgroundImage: 'linear-gradient(rgba(10,20,15,0.6), rgba(10,20,15,0.6)), url("/background.jpg")',
+  backgroundSize: 'cover',
+  backgroundPosition: 'center',
+  backgroundAttachment: 'fixed',
+};
+
+const RARITY_COLORS: Record<string, string> = {
+  poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
+  rare: 'text-blue-300', epic: 'text-purple-300', legendary: 'text-orange-300',
+  unique: 'text-yellow-300', artifact: 'text-red-400',
+};
+
+const stripP = (s: string) => String(s).replace(/^(primary_|secondary_|effect_)/, '');
+
+interface WatchEntry { itemId: string; archetype: string; rarity: string; target: number | null; attrs?: Record<string, number> }
+
+const WATCH_KEY = 'krisa_watchlist';
+const loadWatch = (): WatchEntry[] => {
+  try { return JSON.parse(localStorage.getItem(WATCH_KEY) || '[]'); } catch { return []; }
+};
+const saveWatch = (list: WatchEntry[]) => localStorage.setItem(WATCH_KEY, JSON.stringify(list));
+
+export default function Home() {
+  const [messages, setMessages] = useState<any[]>([]);
+  const seenIds = useRef<Set<number>>(new Set());
+  const [newIds, setNewIds] = useState<Set<number>>(new Set());
+  const [ticker, setTicker] = useState<any[]>([]);
+  const [marketTotal, setMarketTotal] = useState<number | null>(null);
+  const [displayTotal, setDisplayTotal] = useState(0);
+
+  // Count-up animation when the listing total first arrives
+  useEffect(() => {
+    if (marketTotal == null) return;
+    const duration = 900; // ms — quick snappy count-up
+    const start = performance.now();
+    let raf: number;
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - start) / duration);
+      setDisplayTotal(Math.round(marketTotal * (1 - Math.pow(1 - p, 3)))); // ease-out cubic
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [marketTotal]);
+  const [patch, setPatch] = useState<any>(null);
+  const [patchList, setPatchList] = useState<any[]>([]);
+  const [watch, setWatch] = useState<WatchEntry[]>([]);
+  const [watchPrices, setWatchPrices] = useState<Record<string, number>>({});
+  const [, forceRender] = useState(0);
+  useEffect(() => subscribeCache(() => forceRender(n => n + 1)), []);
+
+  // Load watchlist from localStorage
+  useEffect(() => {
+    setWatch(loadWatch());
+    const handler = () => setWatch(loadWatch());
+    window.addEventListener('storage', handler);
+    window.addEventListener('watchlist-changed', handler);
+    return () => { window.removeEventListener('storage', handler); window.removeEventListener('watchlist-changed', handler); };
+  }, []);
+
+  // Trade chat preview — latest 8 messages, refreshed every 5s
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const r = await fetch('/api/ddb/v2/trades/chat?limit=8&locale=en');
+        const d = r.ok ? await r.json() : { body: [] };
+        const rows = d.body || [];
+        if (seenIds.current.size) {
+          const fresh = new Set<number>(rows.filter((m: any) => !seenIds.current.has(m.id)).map((m: any) => m.id));
+          if (fresh.size) { setNewIds(fresh); setTimeout(() => setNewIds(new Set<number>()), 1200); }
+        }
+        rows.forEach((m: any) => seenIds.current.add(m.id));
+        setMessages(rows);
+        for (const m of rows) for (const it of m.items || []) fetchItem(it.item_id);
+      } catch { /* ignore */ }
+    };
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Latest patch + recent patch list
+  useEffect(() => {
+    (async () => {
+      try {
+        const [cur, list] = await Promise.all([
+          fetch('/api/ddb/v2/patches/current').then(r => r.ok ? r.json() : null),
+          fetch('/api/ddb/v2/patches?limit=5').then(r => r.ok ? r.json() : null),
+        ]);
+        if (cur?.body) setPatch(cur.body);
+        if (list?.body) setPatchList(list.body);
+      } catch { /* ignore */ }
+    })();
+  }, []);
+
+  // Top listings ticker
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch('/api/ddb/v2/market?limit=25&sort=price:desc&locale=en');
+        const d = r.ok ? await r.json() : { body: [] };
+        const rows = (d.body || []).filter((l: any) => l.price > 0 && l.listing_state === 'active' && !l.has_expired);
+        setTicker(rows);
+        if (d.pagination?.total != null) setMarketTotal(d.pagination.total);
+        for (const l of rows) if ((l.name || '').startsWith('id.') || !l.name) fetchItem(l.item_id);
+      } catch (e) { console.error('ticker fetch failed:', e); }
+    })();
+  }, []);
+
+  // Watchlist — fetch lowest ask per entry, filtered by its rolled stats
+  useEffect(() => {
+    for (const w of watch) {
+      fetchItem(w.itemId);
+      const key = watchKey(w);
+      (async () => {
+        try {
+          const params = new URLSearchParams({ item_id: w.itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
+          for (const [slug, val] of Object.entries(w.attrs || {})) params.set(`secondary[${slug}]`, `${val}:9999`);
+          const r = await fetch(`/api/ddb/v2/market?${params}`);
+          const d = r.ok ? await r.json() : { body: [] };
+          const p = d.body?.[0]?.price;
+          if (p != null) setWatchPrices(prev => ({ ...prev, [key]: p }));
+        } catch { /* ignore */ }
+      })();
+    }
+  }, [watch]);
+
+  const watchKey = (w: WatchEntry) => `${w.itemId}|${JSON.stringify(w.attrs || {})}`;
+  const removeWatch = (key: string) => {
+    const next = watch.filter(w => watchKey(w) !== key);
+    saveWatch(next);
+    setWatch(next);
+    window.dispatchEvent(new Event('watchlist-changed'));
+  };
+
+  const fmtTime = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <div className="min-h-screen bg-[#0a140f] p-8 relative" style={backgroundStyle}>
+      {/* Floating gold particles */}
+      {Array.from({ length: 22 }, (_, i) => (
+        <span
+          key={i}
+          className="gold-particle"
+          style={{
+            left: `${(i * 43) % 100}%`,
+            width: `${2 + (i % 3)}px`, height: `${2 + (i % 3)}px`,
+            animationDuration: `${9 + (i % 7) * 2}s`,
+            animationDelay: `${(i * 1.7) % 12}s`,
+          }}
+        />
+      ))}
+      <div className="max-w-[1200px] mx-auto relative z-10">
+        <Header />
+        <header className="mb-10 text-center">
+          <h1 className="text-6xl font-bold mb-3 krisa-gradient" style={{textShadow: 'none', filter: 'drop-shadow(2px 2px 10px rgba(0,0,0,0.9))'}}>Blythar Bazaar</h1>
+          <p className="text-[#d4b45f] italic text-lg" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Dark and Darker market intelligence</p>
+          {marketTotal != null && (
+            <p className="text-white/60 text-sm mt-2" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
+              <span className="text-yellow-300 font-bold">{displayTotal.toLocaleString()}</span> listings live on the market
+            </p>
+          )}
+        </header>
+
+        {/* Big-sales ticker — marquee of the most expensive recent listings */}
+        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg shadow-2xl mb-6 overflow-hidden scale-border">
+          <div className="flex items-center justify-between px-4 pt-3 pb-1">
+            <h3 className="text-white font-bold">Top Listings <span className="text-white/40 font-normal text-xs">most expensive on the market right now</span></h3>
+          </div>
+          <div className="relative h-20 flex items-center" style={{ WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)', maskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)' }}>
+            {ticker.length === 0 ? (
+              <div className="px-4"><Loader /></div>
+            ) : (
+              <div className="ticker-track flex gap-6 whitespace-nowrap will-change-transform">
+                {[...ticker, ...ticker].map((l, i) => {
+                  const info = getCachedItem(l.item_id);
+                  const name = info?.name || (l.name || '').replace(/^id\.item\./, '').replace(/_\d+$/, '').replace(/_/g, ' ');
+                  const rar = (l.rarity || info?.rarity || '').toLowerCase();
+                  return (
+                    <Link
+                      key={`${l.id}-${i}`}
+                      href={`/item-check?item=${encodeURIComponent((l.archetype || l.item_id || '').replace(/_\d+$/, ''))}&rarity=${rar}`}
+                      className="flex items-center gap-2 shrink-0 hover:bg-white/5 rounded px-2 py-1"
+                    >
+                      {(l.icon_url || info?.icon_url) && <img src={l.icon_url || info?.icon_url} className={`w-10 h-10 object-contain icon-halo icon-halo-${rar}`} alt="" />}
+                      <div>
+                        <p className={`text-sm font-bold capitalize leading-tight ${RARITY_COLORS[rar] || 'text-white'}`}>{name}</p>
+                        <p className="text-yellow-300 text-xs font-bold">{l.price?.toLocaleString()}g</p>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-6">
+          {/* Trade chat preview — fades at the bottom */}
+          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg p-4 shadow-2xl scale-border">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-white font-bold">Live Trade Chat</h3>
+              <Link href="/trade-chat" className="text-yellow-300/80 text-xs hover:text-yellow-300">View all →</Link>
+            </div>
+            <div className="relative max-h-72 overflow-hidden" style={{ WebkitMaskImage: 'linear-gradient(180deg, #000 60%, transparent)', maskImage: 'linear-gradient(180deg, #000 60%, transparent)' }}>
+              <div className="space-y-3">
+                {messages.map((msg: any) => (
+                  <div key={msg.id} className={newIds.has(msg.id) ? 'msg-new rounded px-1' : ''}>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-[#d4c4a8] font-bold text-sm">{msg.sender}</span>
+                      <span className="text-white/40 text-xs">{fmtTime(msg.timestamp)}</span>
+                    </div>
+                    <p className="text-white/85 text-sm leading-snug">
+                      {(() => {
+                        const parts: React.ReactNode[] = [];
+                        const regex = /\[([^\]]+)\]/g;
+                        let last = 0, idx = 0, match: RegExpExecArray | null;
+                        while ((match = regex.exec(msg.message)) !== null) {
+                          if (match.index > last) parts.push(msg.message.slice(last, match.index));
+                          const it = (msg.items || [])[idx++];
+                          const info = it ? getCachedItem(it.item_id) : null;
+                          const rar = info?.rarity?.toLowerCase() || '';
+                          parts.push(
+                            <span key={idx} className={`font-bold capitalize ${RARITY_COLORS[rar] || 'text-sky-300'}`}>
+                              [{info?.name || (it ? stripP(it.archetype || it.item_id).replace(/^id\.item\./, '').replace(/_\d+$/, '').replace(/_/g, ' ') : match[1])}]
+                            </span>
+                          );
+                          last = match.index + match[0].length;
+                        }
+                        if (last < msg.message.length) parts.push(msg.message.slice(last));
+                        return parts;
+                      })()}
+                    </p>
+                  </div>
+                ))}
+                {messages.length === 0 && <Loader />}
+              </div>
+            </div>
+          </div>
+
+          {/* Watchlist */}
+          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg p-4 shadow-2xl scale-border">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-white font-bold flex items-center gap-1.5">
+                Watchlist
+                <span className="relative group cursor-help text-white/40 hover:text-white text-xs border border-white/30 rounded-full w-4 h-4 inline-flex items-center justify-center">?
+                  <span className="absolute left-1/2 -translate-x-1/2 top-full mt-2 hidden group-hover:block bg-[#14181f] border border-white/20 rounded px-3 py-2 text-[11px] text-white/80 font-normal normal-case w-56 z-50 pointer-events-none">
+                    Track items from Item Check. The Watch button saves the item, rarity, and your rolled stats — the ask shown is the cheapest live listing matching at least those rolls. Set a target price; when a matching listing drops to it, the row flashes.
+                  </span>
+                </span>
+              </h3>
+              <span className="text-white/40 text-xs">Add items from Item Check</span>
+            </div>
+            {watch.length === 0 ? (
+              <p className="text-white/40 italic text-sm">Nothing watched yet — open an item on Item Check and hit Watch.</p>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {watch.map(w => {
+                  const key = watchKey(w);
+                  const info = getCachedItem(w.itemId);
+                  const ask = watchPrices[key];
+                  const under = w.target != null && ask != null && ask <= w.target;
+                  return (
+                    <div key={key} className={`flex items-center gap-3 rounded border px-3 py-2 ${under ? 'border-yellow-400/60 watch-hit' : 'bg-white/5 border-white/10'}`}>
+                      {under && <span className="text-yellow-300 font-black text-lg shrink-0" title="Target reached">!</span>}
+                      {info?.icon_url && <img src={info.icon_url} className={`w-8 h-8 object-contain icon-halo icon-halo-${w.rarity}`} alt="" />}
+                      <div className="min-w-0 flex-1">
+                        <p className={`font-bold text-sm capitalize ${RARITY_COLORS[w.rarity] || 'text-white'}`}>{info?.name || w.archetype}</p>
+                        {w.attrs && Object.keys(w.attrs).length > 0 && (
+                          <p className="text-[#d4b45f]/90 text-[11px] capitalize">
+                            {Object.entries(w.attrs).map(([s, v]) => `+${v} ${s.replace(/_/g, ' ')}`).join(', ')}
+                          </p>
+                        )}
+                        <p className="text-white/50 text-xs capitalize flex items-center gap-1">
+                          {w.rarity} ·
+                          <input
+                            type="number"
+                            placeholder="target"
+                            defaultValue={w.target ?? ''}
+                            onBlur={(e) => {
+                              const v = e.target.value === '' ? null : parseFloat(e.target.value);
+                              const next = watch.map(x => watchKey(x) === key ? { ...x, target: isNaN(v as any) ? null : v } : x);
+                              saveWatch(next); setWatch(next);
+                            }}
+                            className="w-20 px-1 py-0 bg-white/10 border border-white/20 rounded text-white text-xs focus:outline-none focus:border-white/40"
+                          />g
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className={`text-sm font-bold ${under ? 'text-green-300' : 'text-yellow-300'}`}>{ask != null ? `${ask.toLocaleString()}g` : '—'}</p>
+                        {under && <p className="text-green-400 text-[10px] font-bold">AT TARGET</p>}
+                      </div>
+                      <button onClick={() => removeWatch(key)} className="text-white/30 hover:text-red-400 text-lg leading-none" title="Remove">×</button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Latest patch & news */}
+        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg shadow-2xl scale-border mt-6 p-4">
+          <h3 className="text-white font-bold mb-3">Latest Patch & News</h3>
+          {!patch && patchList.length === 0 ? (
+            <Loader />
+          ) : (
+            <div className="grid md:grid-cols-2 gap-6">
+              {patch && (
+                <a href={patch.source_url || patch.changelog_url || '#'} target="_blank" rel="noopener noreferrer" className="block group">
+                  {patch.image_url && (
+                    <img src={patch.image_url} alt={patch.title} className="w-full h-40 object-cover rounded mb-3 opacity-80 group-hover:opacity-100 transition-opacity" />
+                  )}
+                  <div className="flex items-center gap-2 mb-1">
+                    {patch.is_current && <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-green-500/20 text-green-300">Current</span>}
+                    <span className="text-white/40 text-xs uppercase">{patch.kind}</span>
+                  </div>
+                  <p className="text-white font-bold group-hover:text-green-300 transition-colors">{patch.title}</p>
+                  <p className="text-white/50 text-xs mt-1">
+                    {patch.version || patch.build_version}{patch.released_at ? ` · ${new Date(patch.released_at).toLocaleDateString()}` : ''}
+                  </p>
+                </a>
+              )}
+              <div className="space-y-2">
+                {patchList.map(p => (
+                  <div key={p.slug} className="flex items-center justify-between bg-white/5 border border-white/10 rounded px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-white text-sm font-bold truncate">{p.title}</p>
+                      <p className="text-white/40 text-xs">{p.version || p.build_version}{p.released_at ? ` · ${new Date(p.released_at).toLocaleDateString()}` : ''}</p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 ml-3">
+                      {p.is_current && <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-green-500/20 text-green-300">Current</span>}
+                      <span className="text-white/30 text-[10px] uppercase">{p.kind}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

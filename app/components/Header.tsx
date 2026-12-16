@@ -1,0 +1,106 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+
+const WATCH_KEY = 'krisa_watchlist';
+const NAV = [
+  { path: '/', label: 'Home' },
+  { path: '/market', label: 'Live Market' },
+  { path: '/trade-chat', label: 'Live Trade Chat' },
+  { path: '/item-check', label: 'Item Check' },
+  { path: '/kit-builder', label: 'Kit Builder' },
+];
+
+export default function Header() {
+  const pathname = usePathname();
+  const [hasAlert, setHasAlert] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Poll watchlist targets — flash the Home link when any entry hits its target
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const watch: any[] = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]');
+        let hit = false;
+        for (const w of watch) {
+          if (w.target == null) continue;
+          const params = new URLSearchParams({ item_id: w.itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
+          for (const [slug, val] of Object.entries(w.attrs || {})) params.set(`secondary[${slug}]`, `${val}:9999`);
+          const r = await fetch(`/api/ddb/v2/market?${params}`);
+          if (!r.ok) continue;
+          const d = await r.json();
+          const p = d.body?.[0]?.price;
+          if (p != null && p <= w.target) { hit = true; break; }
+        }
+        if (!cancelled) setHasAlert(hit);
+      } catch { /* ignore */ }
+    };
+    check();
+    const t = setInterval(check, 30000);
+    const onChange = () => check();
+    window.addEventListener('watchlist-changed', onChange);
+    return () => { cancelled = true; clearInterval(t); window.removeEventListener('watchlist-changed', onChange); };
+  }, []);
+
+  const linkClass = (path: string, mobile = false) =>
+    `transition-colors ${pathname === path ? 'text-[#f5d670] font-bold' : 'text-white/70 hover:text-white'} ${mobile ? 'block py-2' : ''}`;
+
+  return (
+    <nav className="mb-8 relative z-20" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
+      <div className="flex items-center justify-between max-w-[1200px] mx-auto px-4">
+        <Link href="/" className="text-[#d4c4a8] font-bold text-2xl">Blythar Bazaar</Link>
+
+        {/* Desktop nav */}
+        <div className="hidden md:flex items-center gap-3 text-lg">
+          {NAV.map((n, i) => (
+            <span key={n.path} className="flex items-center gap-3">
+              {i > 0 && <span className="text-white/40">|</span>}
+              {n.path === '/' ? (
+                <Link
+                  href="/"
+                  className={`${linkClass('/')} ${hasAlert ? 'text-yellow-300 font-bold watch-hit rounded px-2' : ''}`}
+                >
+                  Home{hasAlert ? ' !' : ''}
+                </Link>
+              ) : (
+                <Link href={n.path} className={linkClass(n.path)}>{n.label}</Link>
+              )}
+            </span>
+          ))}
+        </div>
+
+        {/* Mobile hamburger */}
+        <button
+          onClick={() => setMenuOpen(o => !o)}
+          className="md:hidden text-[#d4c4a8] p-2 rounded border border-white/10 bg-black/20 hover:bg-black/40"
+          aria-label="Toggle menu"
+        >
+          <div className="space-y-1">
+            <span className={`block w-6 h-0.5 bg-current transition-transform ${menuOpen ? 'rotate-45 translate-y-1.5' : ''}`} />
+            <span className={`block w-6 h-0.5 bg-current transition-opacity ${menuOpen ? 'opacity-0' : ''}`} />
+            <span className={`block w-6 h-0.5 bg-current transition-transform ${menuOpen ? '-rotate-45 -translate-y-1.5' : ''}`} />
+          </div>
+        </button>
+      </div>
+
+      {/* Mobile menu */}
+      {menuOpen && (
+        <div className="md:hidden absolute top-full left-0 right-0 mt-2 mx-4 p-4 rounded border border-white/10 bg-black/80 backdrop-blur-md shadow-2xl">
+          {NAV.map(n => (
+            <Link
+              key={n.path}
+              href={n.path}
+              onClick={() => setMenuOpen(false)}
+              className={n.path === '/' && hasAlert ? `${linkClass(n.path, true)} text-yellow-300 font-bold` : linkClass(n.path, true)}
+            >
+              {n.path === '/' && hasAlert ? `Home !` : n.label}
+            </Link>
+          ))}
+        </div>
+      )}
+    </nav>
+  );
+}
