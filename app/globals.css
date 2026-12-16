@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Solmoe KimDaeGeon, self-hosted (Google Fonts doesn't carry it).
+   Latin-only subsets made from the Light and Medium files.
+   Light is the normal weight, Medium is used for bold text. */
+@font-face {
+  font-family: 'Solmoe KimDaeGeon';
+  src: url('/fonts/solmoe-kimdaegeon-light.woff2') format('woff2');
+  font-weight: 100 599;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-00FF, U+2000-206F, U+2190-21FF, U+2122;
+}
+@font-face {
+  font-family: 'Solmoe KimDaeGeon';
+  src: url('/fonts/solmoe-kimdaegeon-medium.woff2') format('woff2');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-00FF, U+2000-206F, U+2190-21FF, U+2122;
+}
+
 :root {
   --background: #0a140f;
   --foreground: #ededed;

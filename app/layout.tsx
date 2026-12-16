@@ -19,10 +19,6 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
-        <link
-          href="https://fonts.googleapis.com/css2?family=Solmoe+KimDaeGeon:wght@400;700&display=swap"
-          rel="stylesheet"
-        />
         <script
           src="https://cdn.darkerdb.com/library/1.6.1/tooltip.min.js"
           data-ddb-key={ddbKey}
