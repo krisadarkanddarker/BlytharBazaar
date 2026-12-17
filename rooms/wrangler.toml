@@ -2,8 +2,9 @@ name = "blythar-rooms"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
-# Live route, same as the one already attached in Cloudflare.
-routes = [{ pattern = "blytharbazaar.com/rooms*", zone_name = "blytharbazaar.com" }]
+# The /rooms* route moved to the krisa-market worker, which now serves the
+# room board inside the Next.js app. This worker stays deployed only for its
+# cron trigger (room reminders + price alerts) — it has no routes.
 
 # Bundle PNG files as raw bytes (the sample screenshot on the verify page).
 [[rules]]
