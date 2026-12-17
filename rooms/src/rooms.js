@@ -148,7 +148,7 @@ function seatView(s, now) {
 async function roomPlayers(env, seat, now) {
   const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.status, s.character_id, s.user_id FROM seats s
       WHERE s.room_id = ?2 AND ${ACTIVE_SEAT} ORDER BY s.created_at`).bind(now, seat.room_id).all();
-  const hv = await env.DB.prepare(`SELECT ${HOST_VERIFIED_SQL} AS v FROM rooms r WHERE r.id = ?`).bind(seat.room_id).first();
+  const hv = await env.DB.prepare(`SELECT ${HOST_VERIFIED_SQL(season(env))} AS v FROM rooms r WHERE r.id = ?`).bind(seat.room_id).first();
   return [{ name: seat.host_name, host: true, verified: !!hv?.v, status: 'host', userId: seat.host_user_id || null },
     ...results.map((p) => ({ name: p.name, you: p.id === seat.id, verified: !!p.character_id, status: p.status === 'pending' ? 'pending' : 'confirmed', userId: p.user_id || null }))];
 }
@@ -248,7 +248,7 @@ export async function hostView(env, token) {
   const now = Date.now();
   const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.status, s.deadline_at, s.updated_at, s.character_id, s.user_id FROM seats s
       WHERE s.room_id = ?2 AND ${ACTIVE_SEAT} ORDER BY s.created_at`).bind(now, room.id).all();
-  const hv = await env.DB.prepare(`SELECT ${HOST_VERIFIED_SQL} AS v FROM rooms r WHERE r.id = ?`).bind(room.id).first();
+  const hv = await env.DB.prepare(`SELECT ${HOST_VERIFIED_SQL(season(env))} AS v FROM rooms r WHERE r.id = ?`).bind(room.id).first();
   return json({
     room: { ...publicRoom({ ...room, taken: results.length, host_verified: hv?.v }, now), code: room.code, closed: !!room.closed,
       live: !room.closed && room.expires_at > now, reports: room.reports },
