@@ -66,7 +66,7 @@ function useMarket(ids: string[] | null) {
     const cm = cachedMarketMaps();
     // Fresh infos win over possibly-stale cache entries.
     for (const [id, i] of infos) {
-      const c = i.ask ?? i.fair;
+      const c = i.fair ?? i.ask;
       if (c != null) cm.cost.set(id, c);
       const f = i.fair ?? i.ask;
       if (f != null) cm.fair.set(id, f);
@@ -152,7 +152,7 @@ function CraftDetail({ cat, costs, market, infos, recipe, profit, onClose }: {
             Median estimate {info.low != null && info.high != null ? `${Math.round(info.low)}–${Math.round(info.high)}g range · ` : ''}
             {info.sample != null ? `${info.sample} comparable sale${info.sample === 1 ? '' : 's'}` : ''}
             {info.basis ? ` · ${String(info.basis).replace(/_/g, ' ')}` : ''}
-            {buyAlt != null ? ` · market floor ~${Math.round(buyAlt)}g` : ''}
+            {buyAlt != null ? ` · avg buy ~${Math.round(buyAlt)}g` : ''}
           </p>
         )}
         {buyAlt != null && craftCost != null && (
@@ -232,8 +232,8 @@ function Calculator({ cat }: { cat: Catalog }) {
     if (!p) return;
     const lines = p.recipe.materials.map(m => {
       const c = costs.unit.get(m.itemId);
-      const ask = info(m.itemId)?.ask;
-      return `${m.amount}× ${m.name}${ask != null ? ` (${Math.round(ask * m.amount)}g ea)` : c != null ? ` (~${Math.round(c * m.amount)}g)` : ''}`;
+      const avg = info(m.itemId)?.fair ?? info(m.itemId)?.ask;
+      return `${m.amount}× ${m.name}${avg != null ? ` (~${Math.round(avg * m.amount)}g avg)` : c != null ? ` (~${Math.round(c * m.amount)}g)` : ''}`;
     });
     lines.push(`→ ${p.recipe.resultName} · market value ~${Math.round(p.revenue)}g`);
     navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
@@ -306,7 +306,7 @@ function Calculator({ cat }: { cat: Catalog }) {
                       {m.icon && <img src={m.icon} alt="" className="w-7 h-7 object-contain shrink-0" />}
                       <span className="text-sm text-[#f3ecd0] flex-1 min-w-0 truncate">{m.name} <span className="text-white/40">×{m.amount}</span></span>
                       <span className="text-xs text-white/50 tabular-nums">
-                        {mi?.ask != null ? `buy ${Math.round(mi.ask * m.amount)}g` : mi?.fair != null ? `~${Math.round(mi.fair * m.amount)}g` : c != null ? `~${Math.round(c * m.amount)}g` : 'price?'}
+                        {mi?.fair != null ? `avg ${Math.round(mi.fair * m.amount)}g` : mi?.ask != null ? `floor ${Math.round(mi.ask * m.amount)}g` : c != null ? `~${Math.round(c * m.amount)}g` : 'price?'}
                       </span>
                       {src && <span className="text-[10px] px-1.5 py-0.5 rounded border border-white/15 text-white/45">{SRC_LABEL[src] || src}</span>}
                     </div>
@@ -335,7 +335,7 @@ function Calculator({ cat }: { cat: Catalog }) {
 
             {(() => {
               const buyPrice = cat.prices.buy.get(sel.resultId);
-              const ask = info(sel.resultId)?.ask;
+              const ask = info(sel.resultId)?.fair ?? info(sel.resultId)?.ask;
               if (p.missing.length) return null;
               const lines: React.ReactNode[] = [];
               if (buyPrice != null) {
@@ -348,8 +348,8 @@ function Calculator({ cat }: { cat: Catalog }) {
               if (ask != null) {
                 const diff = ask - p.matCost;
                 lines.push(<p key="a" className="text-sm text-white/60">
-                  Market floor (lowest ask) is <b className="text-[#f3ecd0]">{Math.round(ask)}g</b> —{' '}
-                  {diff > 0 ? <>buying a rolled copy is <b className="text-green-400">{Math.round(diff)}g cheaper</b> than crafting.</> : <>crafting costs <b className="text-green-400">{Math.round(-diff)}g less</b> than the market floor.</>}
+                  Market average is <b className="text-[#f3ecd0]">{Math.round(ask)}g</b> —{' '}
+                  {diff > 0 ? <>buying a rolled copy is <b className="text-green-400">{Math.round(diff)}g cheaper</b> than crafting.</> : <>crafting costs <b className="text-green-400">{Math.round(-diff)}g less</b> than the market average.</>}
                 </p>);
               }
               return lines.length ? <>{lines}</> : null;

@@ -279,11 +279,11 @@ export type CostMaps = {
   unknown: Set<string>;
 };
 
-// Derive per-item maps from MarketInfo: cost = lowest ask (what you pay),
-// value = fair value (what it's worth).
+// Derive per-item maps from MarketInfo: cost = fair value (comparable-sales
+// average — lowest ask underprices rolled gear), value = fair value.
 export function marketCostMap(infos: Map<string, MarketInfo>): Map<string, number> {
   const m = new Map<string, number>();
-  for (const [id, i] of infos) { const c = i.ask ?? i.fair; if (c != null) m.set(id, c); }
+  for (const [id, i] of infos) { const c = i.fair ?? i.ask; if (c != null) m.set(id, c); }
   return m;
 }
 export function marketFairMap(infos: Map<string, MarketInfo>): Map<string, number> {

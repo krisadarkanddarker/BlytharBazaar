@@ -45,7 +45,7 @@ export default function CraftTicker() {
       // ever fetched, not just this watch list's ids.
       const cm = cachedMarketMaps();
       for (const [id, i] of infos) {
-        const c = i.ask ?? i.fair;
+        const c = i.fair ?? i.ask;
         if (c != null) cm.cost.set(id, c);
         const f = i.fair ?? i.ask;
         if (f != null) cm.fair.set(id, f);
