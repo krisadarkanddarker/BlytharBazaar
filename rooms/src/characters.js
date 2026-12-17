@@ -1,5 +1,5 @@
 // Character verification: users upload an inventory screenshot, admins approve or reject.
-import { json, fail, randomId, UserError, readJson, cleanName, pick, int, cleanText, sha256, ipHash, rateLimited, cookie, season } from './util.js';
+import { json, fail, randomId, UserError, readJson, cleanName, pick, int, cleanText, sha256, ipHash, rateLimited, cookie, season, imageType } from './util.js';
 import { adminPage, adminCodePage, CLASSES, MAX_CHARACTERS } from './account-pages.js';
 import SAMPLE_CHARACTER from './assets/sample-character.png';
 import { readNameplate, sha256Bytes } from './vision.js';
@@ -9,14 +9,6 @@ const MAX_SHOT = 5 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ACCOUNT_DAILY_LIMIT = 5; // verification uploads per account per day (Robert, 2026-12-17)
 const ADMIN_UNLOCK_MS = 12 * 60 * 60 * 1000; // an unlocked session stays unlocked for 12 hours
-
-// Check the file's first bytes rather than trusting its name or type.
-function imageType(bytes) {
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
-  return null;
-}
 
 function needUser(ctx) { if (!ctx.user) throw new UserError('Sign in first.', 401); }
 function needAdmin(ctx) { if (!ctx.user || !ctx.user.isAdmin) throw new UserError('Not found.', 404); }

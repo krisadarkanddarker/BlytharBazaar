@@ -239,7 +239,7 @@ export async function hostAction(env, token, action, seatId) {
         .bind(room.id, room.host_guest, room.host_user_id, now).first();
       if (other) return fail('You have a newer live room, so this one can\'t come back. Close the other room first.', 409);
     }
-    await env.DB.prepare('UPDATE rooms SET expires_at = ? WHERE id = ?').bind(now + ROOM_TTL_MS, room.id).run();
+    await env.DB.prepare('UPDATE rooms SET expires_at = ?, reminded_30 = 0, reminded_10 = 0 WHERE id = ?').bind(now + ROOM_TTL_MS, room.id).run();
   } else if (action === 'close') {
     await env.DB.prepare('UPDATE rooms SET closed = 1 WHERE id = ?').bind(room.id).run();
   } else if (action === 'start') {
@@ -258,12 +258,18 @@ export async function hostAction(env, token, action, seatId) {
 }
 
 // Room chat: only the host and players who hold a seat can read or post. It ends with the room.
+// `verified` marks messages from accounts with a live verified character this season.
 async function readChat(env, roomId, after) {
   const a = Number.isFinite(after) && after > 0 ? after : 0;
+  const sNow = season(env);
+  const VER = `CASE WHEN m.is_host = 1
+      THEN EXISTS(SELECT 1 FROM characters c WHERE c.id = r.host_character_id AND c.status = 'verified' AND c.season = ?1)
+      ELSE EXISTS(SELECT 1 FROM seats s JOIN characters c ON c.id = s.character_id WHERE s.id = m.seat_id AND c.status = 'verified' AND c.season = ?1) END`;
+  const COLS = `m.id, m.name, m.is_host, m.body, m.created_at, ${VER} AS verified`;
   const { results } = a
-    ? await env.DB.prepare('SELECT id, name, is_host, body, created_at FROM room_messages WHERE room_id = ? AND id > ? ORDER BY id LIMIT 100').bind(roomId, a).all()
-    : await env.DB.prepare('SELECT * FROM (SELECT id, name, is_host, body, created_at FROM room_messages WHERE room_id = ? ORDER BY id DESC LIMIT 100) ORDER BY id').bind(roomId).all();
-  return results.map((m) => ({ id: m.id, name: m.name, host: !!m.is_host, text: m.body, at: m.created_at }));
+    ? await env.DB.prepare(`SELECT ${COLS} FROM room_messages m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ?2 AND m.id > ?3 ORDER BY m.id LIMIT 100`).bind(sNow, roomId, a).all()
+    : await env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM room_messages m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ?2 ORDER BY m.id DESC LIMIT 100) ORDER BY m.id`).bind(sNow, roomId).all();
+  return results.map((m) => ({ id: m.id, name: m.name, host: !!m.is_host, verified: !!m.verified, text: m.body, at: m.created_at }));
 }
 
 async function postChat(req, env, roomId, seatId, name, isHost) {

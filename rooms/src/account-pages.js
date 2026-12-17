@@ -79,6 +79,15 @@ catch(x){$('#err').textContent=x.message;}b.disabled=false;if(window.turnstile)t
 ${u.discord_id ? `<p style="margin:0">Connected${u.discord_name ? ` as <span style="color:#f3ead2">@${esc(u.discord_name)}</span>` : ''}. It shows on your profile.</p>
 <p class="err" id="derr" role="alert"></p>${u.email || u.google_sub ? '<button class="btn quiet" id="dc" type="button">Disconnect Discord</button>' : '<p class="muted small" style="margin:0">Discord is how you sign in, so it stays connected.</p>'}` : `<p class="muted" style="margin:0">Connect Discord so players can find you. Your Discord name shows on your profile.</p>
 <a class="btn" href="${ctx.base}/auth/discord?link=1" style="background:#8f9cf5">Connect Discord</a>`}</div>
+<div class="panel" style="display:flex;flex-direction:column;gap:12px">
+<h2 style="font-size:20px">Avatar</h2>
+<div class="row" style="align-items:center;gap:12px">
+${u.avatar_updated ? `<img id="avprev" src="${ctx.base}/api/avatar/${esc(u.id)}?v=${u.avatar_updated}" alt="Your avatar" style="width:56px;height:56px;border-radius:50%;object-fit:cover">` : '<div class="avatar" style="width:56px;height:56px;font-size:24px;background:#e8c35a;color:#14110a">' + esc((u.display_name || '?').charAt(0).toUpperCase()) + '</div>'}
+<div style="flex:1;display:flex;flex-direction:column;gap:8px">
+<label class="small muted" for="avfile">PNG, JPEG or WEBP, up to 2 MB</label>
+<input type="file" id="avfile" accept="image/png,image/jpeg,image/webp" style="font-size:14px">
+<div class="row"><button class="btn ghost" id="avup" type="button">Upload</button>${u.avatar_updated ? '<button class="linkbtn" id="avrm" type="button">Remove</button>' : ''}<span class="err" id="averr" role="alert"></span></div>
+</div></div></div>
 <div class="panel row" style="justify-content:space-between">
 <span class="muted small">${u.email ? esc(u.email) : u.discord_id ? 'Signed in with Discord' : ''}</span>
 <a href="${ctx.base}/u/${esc(u.id)}">View your profile</a>
@@ -106,6 +115,12 @@ catch(x){$('#err').textContent=x.message;showReset(x.resetAt);steps(2);}load();}
 $('#profile').addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#perr').textContent='';$('#pok').textContent='';
 try{await api('/api/account',{method:'POST',body:{displayName:f.displayName.value,region:f.region.value,about:f.about.value}});$('#pok').textContent='Saved.';}catch(x){$('#perr').textContent=x.message;}});
 const dc=$('#dc');if(dc)dc.addEventListener('click',async()=>{if(!confirm('Disconnect Discord from this account?'))return;try{await api('/api/account/discord/disconnect',{method:'POST'});location.reload();}catch(x){$('#derr').textContent=x.message;}});
+const avf=$('#avfile'),avu=$('#avup');
+if(avu)avu.addEventListener('click',async()=>{const f=avf.files[0];if(!f)return;$('#averr').textContent='';avu.disabled=true;
+const fd=new FormData();fd.set('file',f);
+try{const r=await fetch(RB.base+'/api/account/avatar',{method:'POST',body:fd,credentials:'same-origin'});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Upload failed.');location.reload();}
+catch(x){$('#averr').textContent=x.message;avu.disabled=false;}});
+const avr=$('#avrm');if(avr)avr.addEventListener('click',async()=>{if(!confirm('Remove your avatar?'))return;try{await api('/api/account/avatar',{method:'DELETE'});location.reload();}catch(x){$('#averr').textContent=x.message;}});
 $('#out').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST'});location.href=RB.base+'/';});
 load();`;
   return layout(env, ctx, { title: 'Your account', nonce, body, script, active: 'account' });
@@ -125,7 +140,8 @@ export function adminPage(env, ctx) {
   const body = `<div style="display:flex;flex-direction:column;gap:10px"><div class="eyebrow">ADMIN</div><h1>Character review</h1>
 <p class="lead">Approve when the screenshot clearly shows the same name and level. Otherwise give a short reason.</p></div>
 <div id="q" style="display:flex;flex-direction:column;gap:16px"></div>
-<h2>Verified by the bot</h2><p class="muted" style="margin:0">Take one back if it looks wrong.</p><div id="recent" style="display:flex;flex-direction:column;gap:10px"></div>`;
+<h2>Verified by the bot</h2><p class="muted" style="margin:0">Take one back if it looks wrong.</p><div id="recent" style="display:flex;flex-direction:column;gap:10px"></div>
+<h2>User reports</h2><p class="muted" style="margin:0">Typed reports with optional evidence. Mark them actioned or dismissed when handled.</p><div id="reports" style="display:flex;flex-direction:column;gap:10px"></div>`;
   const script = `
 const BOT={match:'matched',mismatch:'did not match',unread:'could not read',reused:'screenshot used before',clash:'name verified elsewhere',limit:'daily limit reached',off:'off'};
 async function load(){const d=await api('/api/admin/queue');
@@ -138,7 +154,15 @@ $('#recent').innerHTML=d.recentBot.length?d.recentBot.map((c)=>'<div class="pane
 +'<div class="row"><button class="btn green" data-a="approve" type="button">Approve</button><button class="btn danger" data-a="reject" type="button">Don\\'t approve</button></div></div></div>').join(''):'<p class="muted">Nothing waiting.</p>';}
 document.addEventListener('click',async(e)=>{const b=e.target.closest('[data-a]');if(!b)return;const box=b.closest('[data-id]');b.disabled=true;
 try{await api('/api/admin/characters/'+box.dataset.id+'/'+b.dataset.a,{method:'POST',body:{reason:box.querySelector('.reason').value}});load();}catch(x){alert(x.message);b.disabled=false;}});
-load();`;
+async function loadReports(){const d=await api('/api/admin/reports');
+$('#reports').innerHTML=d.reports.length?d.reports.map((r)=>'<div class="panel" data-rid="'+r.id+'" style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between"><span><span class="tag">'+h(r.type)+'</span> <span class="muted small">from '+h(r.reporter)+' · '+new Date(r.createdAt).toLocaleString()+'</span></span></div>'+
+'<div class="small" style="color:#f3ead2">'+(r.targetName?'About <b>'+h(r.targetName)+'</b> · ':'')+(r.roomId?'room '+h(r.roomId)+' · ':'')+(r.link?'<a href="'+h(r.link)+'" rel="noopener nofollow">link</a> · ':'')+'</div>'+
+(r.details?'<p style="margin:0;font-size:14px;line-height:1.45;color:#d8d2bf">'+h(r.details)+'</p>':'')+
+(r.evidence.length?'<div class="row">'+r.evidence.map((ev)=>'<a class="btn quiet" href="'+RB.base+'/admin/evidence/'+r.id+'/'+ev.n+'" target="_blank" rel="noopener">'+(ev.kind==='video'?'▶ ':'🖼 ')+h(ev.name)+'</a>').join('')+'</div>':'')+
+'<div class="row"><button class="btn green" data-rr="actioned" type="button">Actioned</button><button class="btn quiet" data-rr="dismissed" type="button">Dismiss</button></div></div>').join(''):'<p class="muted">No open reports.</p>';}
+document.addEventListener('click',async(e)=>{const b=e.target.closest('[data-rr]');if(!b)return;const box=b.closest('[data-rid]');b.disabled=true;
+try{await api('/api/admin/reports/'+box.dataset.rid+'/'+b.dataset.rr,{method:'POST',body:{}});loadReports();}catch(x){alert(x.message);b.disabled=false;}});
+load();loadReports();`;
   return layout(env, ctx, { title: 'Character review', nonce, body, script, active: 'account' });
 }
 
@@ -189,29 +213,64 @@ load();`;
 
 // Public profile: what other players see. Never shows email, sign-in method, screenshots or room codes.
 export async function profilePage(env, ctx, id) {
-  const u = await env.DB.prepare('SELECT id, display_name, region, about, discord_name, created_at FROM users WHERE id = ?').bind(id).first();
+  const u = await env.DB.prepare('SELECT id, display_name, region, about, discord_name, created_at, avatar_updated FROM users WHERE id = ?').bind(id).first();
   if (!u) return notFoundPage(env, ctx);
-  const [chars, hosted, joined] = await Promise.all([
-    env.DB.prepare("SELECT name, cls, level FROM characters WHERE user_id = ? AND status = 'verified' AND season = ? ORDER BY level DESC, lower(name)").bind(id, season(env)).all(),
+  const sNow = season(env);
+  const [chars, hosted, joined, rating, hostedRooms, joinedRooms] = await Promise.all([
+    env.DB.prepare("SELECT name, cls, level FROM characters WHERE user_id = ? AND status = 'verified' AND season = ? ORDER BY level DESC, lower(name)").bind(id, sNow).all(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM rooms WHERE host_user_id = ?').bind(id).first(),
-    env.DB.prepare("SELECT COUNT(*) AS n FROM seats WHERE user_id = ? AND status = 'confirmed'").bind(id).first()
+    env.DB.prepare("SELECT COUNT(*) AS n FROM seats WHERE user_id = ? AND status IN ('in','confirmed')").bind(id).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n, AVG(stars) AS avg FROM ratings WHERE target_user_id = ?').bind(id).first(),
+    env.DB.prepare('SELECT name, mode, team, map, created_at, closed, expires_at FROM rooms WHERE host_user_id = ? ORDER BY created_at DESC LIMIT 10').bind(id).all(),
+    env.DB.prepare(`SELECT r.name, r.mode, r.team, r.map, s.created_at AS at, s.status FROM seats s JOIN rooms r ON r.id = s.room_id
+      WHERE s.user_id = ? AND s.status IN ('in','confirmed') ORDER BY s.created_at DESC LIMIT 10`).bind(id).all()
   ]);
   const list = chars.results || [];
   const own = ctx.user?.id === u.id;
   const since = new Date(u.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const stat = (n, label) => `<div class="panel" style="flex:1 1 160px;display:flex;flex-direction:column;gap:4px"><span style="font-size:34px;color:#f3ead2">${n}</span><span class="muted">${label}</span></div>`;
+  const stat = (n, label) => `<div class="panel" style="flex:1 1 140px;display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;color:#f3ead2">${n}</span><span class="muted small">${label}</span></div>`;
+  const roomRow = (r, when, status) => `<div class="histrow"><span style="flex:1;min-width:0;color:#f3ead2">${esc(r.name || `${r.team} · ${r.map}`)}<span class="muted small"> · ${esc(r.mode)} · ${esc(r.type || r.team)} · ${esc(r.map)}</span></span><span class="muted small">${esc(when)}${status ? ' · ' + esc(status) : ''}</span></div>`;
+  const fmtDate = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const avatar = u.avatar_updated
+    ? `<img src="${ctx.base}/api/avatar/${esc(u.id)}?v=${u.avatar_updated}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid rgba(232,195,90,.4)">`
+    : `<div class="avatar" style="width:72px;height:72px;font-size:30px;background:#e8c35a;color:#14110a">${esc((u.display_name || '?').charAt(0).toUpperCase())}</div>`;
+  const stars = rating?.n ? `<span class="stars" aria-label="${rating.avg} out of 5 stars">${'★'.repeat(Math.round(rating.avg))}<span class="off">${'★'.repeat(5 - Math.round(rating.avg))}</span></span> <span class="muted small">${rating.avg} · ${rating.n} rating${rating.n === 1 ? '' : 's'}</span>` : '<span class="muted small">No ratings yet</span>';
   const nonce = randomId(12);
   const body = `
 <div style="display:flex;flex-direction:column;gap:10px"><div class="eyebrow">PROFILE</div>
-<h1>${esc(u.display_name || 'Player')}${list.length ? '<span class="verified" style="font-size:20px">✓ Verified</span>' : ''}</h1>
-<p class="lead">${u.region ? esc(u.region) + ' · ' : ''}Member since ${esc(since)}</p>
-${u.discord_name ? `<p style="margin:0;color:#c9c3b0">Discord: <span style="color:#f3ead2">@${esc(u.discord_name)}</span></p>` : ''}</div>
+<div class="row" style="align-items:center;gap:18px;flex-wrap:wrap">
+${avatar}
+<div style="display:flex;flex-direction:column;gap:6px"><h1 style="margin:0">${esc(u.display_name || 'Player')}${list.length ? '<span class="verified" style="font-size:20px">✓ Verified</span>' : ''}</h1>
+<p class="lead" style="margin:0">${u.region ? esc(u.region) + ' · ' : ''}Member since ${esc(since)}</p>
+${u.discord_name ? `<p style="margin:0;color:#c9c3b0;font-size:15px">Discord: <span style="color:#f3ead2">@${esc(u.discord_name)}</span></p>` : ''}</div></div></div>
 ${u.about ? `<section class="panel" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">About</h2><p style="margin:0;line-height:1.5;color:#f3ead2">${esc(u.about)}</p></section>` : ''}
 ${own ? `<div class="panel row" style="justify-content:space-between"><span>This is how other players see you.</span><a href="${ctx.base}/account">Edit on your account page</a></div>` : ''}
-<div class="row" style="gap:16px;align-items:stretch">${stat(list.length, 'Verified characters')}${stat(hosted?.n || 0, 'Rooms hosted')}${stat(joined?.n || 0, 'Games joined')}</div>
+<div class="row" style="gap:16px;align-items:stretch;flex-wrap:wrap">${stat(list.length, 'Verified characters')}${stat(hosted?.n || 0, 'Rooms hosted')}${stat(joined?.n || 0, 'Games joined')}</div>
+<section class="panel" style="display:flex;flex-direction:column;gap:10px"><div class="row" style="justify-content:space-between"><h2 style="font-size:20px">Ratings</h2><button class="linkbtn" id="histbtn" type="button">Star history</button></div>${stars}<div id="hist" hidden></div></section>
 <section style="display:flex;flex-direction:column;gap:16px"><h2>Characters</h2>
 ${list.length ? `<div class="grid">${list.map((c) => `<div class="card" style="--c:#6fcf8a"><h3>${esc(c.name)}<span class="verified">✓ Verified</span></h3><div class="muted">${esc(c.cls)} · level ${Number(c.level)}</div></div>`).join('')}</div>` : '<p class="muted">No verified characters yet.</p>'}
 </section>
+<div class="row" style="align-items:flex-start;gap:24px">
+<section class="panel" style="flex:1 1 320px;display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Rooms hosted</h2>
+${(hostedRooms.results || []).length ? hostedRooms.results.map((r) => roomRow({ ...r, type: r.team }, fmtDate(r.created_at), r.closed || r.expires_at <= Date.now() ? 'ended' : 'live')).join('') : '<p class="muted">None yet.</p>'}</section>
+<section class="panel" style="flex:1 1 320px;display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Games joined</h2>
+${(joinedRooms.results || []).length ? joinedRooms.results.map((r) => roomRow(r, fmtDate(r.at), r.status === 'confirmed' ? 'in' : 'was in')).join('') : '<p class="muted">None yet.</p>'}</section></div>
+<section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2 style="font-size:20px">Comments</h2>
+<div id="comments"><p class="muted">Loading…</p></div>
+${own ? '' : ctx.user ? `<form id="cform" style="display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(232,195,90,.2);padding-top:14px"><label>Leave a comment<textarea name="body" maxlength="500" rows="3" required></textarea></label><p class="err" id="cerr" role="alert"></p><button class="btn" type="submit">Post comment</button></form>` : '<p class="muted small">Sign in to leave a comment.</p>'}
+</section>
 <p><a href="${ctx.base}/">Back to the room board</a></p>`;
-  return layout(env, ctx, { title: `${u.display_name || 'Player'} · Profile`, nonce, body, active: 'account' });
+  const script = `
+const PID=${JSON.stringify(id)};
+function starsHtml(n){var s='';for(var i=1;i<=5;i++)s+='<span style="color:'+(i<=n?'#e8c35a':'rgba(216,210,191,.3)')+'">★</span>';return s;}
+async function loadComments(){const d=await api('/api/users/'+PID+'/comments');const el=$('#comments');
+el.innerHTML=d.comments.length?d.comments.map((c)=>'<div class="comment"><span class="avatar sm" style="--c:#9fa898;flex:none">'+(c.avatar?'<img src="'+h(c.avatar)+'" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover">':h(c.author.charAt(0)))+'</span><div style="flex:1;min-width:0"><div class="small"><a href="'+RB.base+'/u/'+h(c.authorId)+'" style="color:#f3ead2">'+h(c.author)+'</a>'+(c.verified?' <span class="verified">✓ Verified</span>':'')+' <span class="muted">· '+ago2(c.at)+'</span>'+(c.mine?' <button class="linkbtn" data-del="'+c.id+'">Delete</button>':'')+'</div><div style="color:#d8d2bf;line-height:1.45;overflow-wrap:anywhere">'+h(c.body)+'</div></div></div>').join(''):'<p class="muted">No comments yet.</p>';}
+function ago2(t){const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':Math.round(m/1440)+' d ago';}
+$('#histbtn').addEventListener('click',async()=>{const el=$('#hist');if(!el.hidden){el.hidden=true;return;}el.hidden=false;el.innerHTML='<p class="muted">Loading…</p>';
+try{const d=await api('/api/users/'+PID+'/ratings');el.innerHTML=d.history.length?d.history.map((r)=>'<div class="histrow"><span class="stars" style="font-size:14px">'+starsHtml(r.stars)+'</span><span style="flex:1;min-width:0;color:#f3ead2">'+h(r.from)+(r.feedback?' <span class="muted small">— '+h(r.feedback)+'</span>':'')+'</span><span class="muted small">'+ago2(r.at)+'</span></div>').join(''):'<p class="muted">No ratings yet.</p>';}catch(x){el.innerHTML='<p class="err">'+h(x.message)+'</p>';}});
+$('#comments').addEventListener('click',async(e)=>{const b=e.target.closest('[data-del]');if(!b)return;if(!confirm('Delete this comment?'))return;try{await api('/api/comments/'+b.dataset.del,{method:'DELETE'});loadComments();}catch(x){alert(x.message);}});
+const cf=$('#cform');if(cf)cf.addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#cerr').textContent='';const b=f.querySelector('[type=submit]');b.disabled=true;
+try{await api('/api/users/'+PID+'/comments',{method:'POST',body:{body:f.body.value}});f.body.value='';loadComments();}catch(x){$('#cerr').textContent=x.message;}b.disabled=false;});
+loadComments();`;
+  return layout(env, ctx, { title: `${u.display_name || 'Player'} · Profile`, nonce, body, script, active: 'account' });
 }

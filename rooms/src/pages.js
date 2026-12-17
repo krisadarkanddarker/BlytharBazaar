@@ -54,6 +54,18 @@ label.inline{flex-direction:row;align-items:center;gap:8px}
 .err{color:#ef8f74;font-size:14px;margin:0}
 .ok{color:#6fcf8a}
 .verified{margin-left:6px;font-size:13px;color:#6fcf8a}
+.navavatar{width:24px;height:24px;border-radius:50%;object-fit:cover;vertical-align:-6px;margin-right:6px}
+.avatar.img{object-fit:cover;background:#0a1610}
+.stars{color:#e8c35a;letter-spacing:2px;font-size:18px}
+.stars .off{color:rgba(216,210,191,.3)}
+.starbtn{background:none;border:none;font-size:26px;color:rgba(216,210,191,.35);cursor:pointer;padding:2px 4px;line-height:1}
+.starbtn.on{color:#e8c35a}
+.modal-bg{position:fixed;inset:0;background:rgba(4,10,7,.78);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
+.modal{max-width:520px;width:100%;max-height:88vh;overflow-y:auto}
+.comment{display:flex;gap:10px;padding:12px 0;border-bottom:1px solid rgba(232,195,90,.15)}
+.comment:last-child{border-bottom:none}
+.histrow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(232,195,90,.12);font-size:14px}
+.histrow:last-child{border-bottom:none}
 .linkbtn{min-height:36px;background:none;border:none;color:#9fa898;text-decoration:underline;cursor:pointer;font-size:13px}
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;list-style:none;margin:0;padding:0}.steps li{padding:8px 4px;text-align:center;border-radius:6px;background:rgba(216,210,191,.1);color:#9fa898;font-size:14px;letter-spacing:.08em}.steps li[aria-current]{background:#6fcf8a;color:#0a1610;font-weight:600}.steps li.done{background:rgba(111,207,138,.25);color:#d8d2bf}
 [hidden]{display:none!important}
@@ -78,7 +90,7 @@ ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.j
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
 <a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kit-builder">Kit Builder</a>
 <a href="${b}/"${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
-${user ? `<a href="${b}/account"${active === 'account' ? ' aria-current="page"' : ''}>${esc(user.display_name || 'Account')}</a>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}
+${user ? `<a href="${b}/account"${active === 'account' ? ' aria-current="page"' : ''}>${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}</a>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}
 </nav></header>
 ${body}
 <footer class="row small" style="justify-content:space-between;border-top:1px solid rgba(232,195,90,.2);padding-top:16px">
@@ -120,14 +132,54 @@ function chatBox(el,path){let last=0,stopped=false,timer;
 el.innerHTML='<div class="chatlog" data-log aria-live="polite"><p class="muted small" data-empty style="margin:0">No messages yet. Say hi.</p></div><form data-chat-form class="row" style="flex-wrap:nowrap;gap:8px;margin-top:8px"><label class="sr" for="chat-in">Message</label><input id="chat-in" type="text" maxlength="200" autocomplete="off" placeholder="Message the room" style="flex:1;min-width:0"><button class="btn" type="submit">Send</button></form><p class="err" data-cerr></p>';
 const log=el.querySelector('[data-log]'),inp=el.querySelector('input'),err=el.querySelector('[data-cerr]');
 function add(ms){if(!ms.length)return;const e=log.querySelector('[data-empty]');if(e)e.remove();const near=log.scrollHeight-log.scrollTop-log.clientHeight<40;
-ms.forEach((m)=>{if(m.id<=last)return;last=m.id;const d=document.createElement('div');d.className='msg';d.innerHTML='<span class="who'+(m.host?' host':'')+'">'+(m.host?'👑 ':'')+h(m.name)+'</span> '+h(m.text);log.appendChild(d);});
+ms.forEach((m)=>{if(m.id<=last)return;last=m.id;const d=document.createElement('div');d.className='msg';d.innerHTML='<span class="who'+(m.host?' host':'')+'">'+(m.host?'👑 ':'')+h(m.name)+'</span>'+(m.verified?' <span class="verified">✓ Verified</span>':'')+' '+h(m.text);log.appendChild(d);});
 if(near||ms.length)log.scrollTop=log.scrollHeight;}
 async function poll(){if(stopped)return;try{const d=await api(path+'?after='+last);add(d.messages);err.textContent='';}catch(x){err.textContent=x.message;}if(!stopped)timer=setTimeout(poll,4000);}
 el.querySelector('form').addEventListener('submit',async(e)=>{e.preventDefault();const t=inp.value.trim();if(!t)return;err.textContent='';
 try{const d=await api(path+'?after='+last,{method:'POST',body:{text:t}});inp.value='';add(d.messages);}catch(x){err.textContent=x.message;}});
 poll();return{stop(){stopped=true;clearTimeout(timer);}};}
-
+// Post-game reviews: once a room ends, its account-holding participants can
+// rate each other 1-5 stars with optional feedback. The popup walks the
+// unrated list, hosts first, and "Later" hides it until the next page load.
+function reviewPopup(){try{fetch(RB.base+'/api/me/reviews',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+if(!d||!d.rooms.length)return;var queue=[];
+d.rooms.forEach(function(r){var ps=r.participants.filter(function(p){return !p.rated;});ps.sort(function(a,b){return (b.isHost?1:0)-(a.isHost?1:0);});ps.forEach(function(p){queue.push({roomId:r.roomId,room:r.name,who:p});});});
+if(!queue.length)return;var i=0,stars=0;
+function show(){if(i>=queue.length){document.getElementById('rv-bg')&&document.getElementById('rv-bg').remove();return;}
+var q=queue[i];var bg=document.createElement('div');bg.id='rv-bg';bg.className='modal-bg';
+bg.innerHTML='<div class="panel modal" role="dialog" aria-modal="true"><div class="eyebrow">ROOM REVIEW</div><h2 style="font-size:24px;margin:6px 0">Rate '+h(q.who.name)+'</h2>'+
+'<p class="muted" style="margin:0 0 10px">'+(q.who.isHost?'They hosted':'They played in')+' '+h(q.room)+'. How was your game?</p>'+
+'<div id="rv-stars" style="font-size:30px;letter-spacing:4px;margin:6px 0 12px"></div>'+
+'<label>Feedback (optional)<textarea id="rv-fb" maxlength="300" rows="3" placeholder="Good comms, fair play, showed up on time…"></textarea></label>'+
+'<p class="err" id="rv-err" role="alert"></p>'+
+'<div class="row" style="margin-top:12px"><button class="btn" id="rv-send" disabled>Submit rating</button><button class="btn quiet" id="rv-skip">Skip</button><button class="linkbtn" id="rv-later" style="margin-left:auto">Later</button></div></div>';
+document.body.appendChild(bg);
+var starEls=[];for(var n=1;n<=5;n++){(function(n){var b=document.createElement('button');b.type='button';b.className='starbtn';b.textContent='★';b.setAttribute('aria-label',n+' star'+(n>1?'s':''));b.onclick=function(){stars=n;starEls.forEach(function(s,j){s.classList.toggle('on',j<n);});document.getElementById('rv-send').disabled=false;};starEls.push(b);document.getElementById('rv-stars').appendChild(b);})(n);}
+document.getElementById('rv-skip').onclick=function(){bg.remove();i++;show();};
+document.getElementById('rv-later').onclick=function(){bg.remove();};
+document.getElementById('rv-send').onclick=async function(){var b=document.getElementById('rv-send');b.disabled=true;document.getElementById('rv-err').textContent='';
+try{await api('/api/rooms/'+q.roomId+'/reviews',{method:'POST',body:{targetUserId:q.who.userId,stars:stars,feedback:document.getElementById('rv-fb').value}});bg.remove();i++;show();}
+catch(x){document.getElementById('rv-err').textContent=x.message;b.disabled=false;}};}
+show();}).catch(function(){});}catch(e){}}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',reviewPopup);else reviewPopup();
+// Report modal: typed report with optional evidence files and a link.
+function reportModal(roomId){var bg=document.createElement('div');bg.className='modal-bg';
+bg.innerHTML='<div class="panel modal" role="dialog" aria-modal="true"><div class="eyebrow">REPORT</div><h2 style="font-size:24px;margin:6px 0">Report to moderators</h2>'+
+'<form id="rp-form" style="display:flex;flex-direction:column;gap:12px"><label>What happened?<select name="type" required><option value="">Pick a type</option><option>Harassment</option><option>Cheating or exploits</option><option>Spam</option><option>Inappropriate content</option><option>Room disruption</option><option>Other</option></select></label>'+
+'<label>Who or what is it about? (name, optional)<input type="text" name="targetName" maxlength="40" autocomplete="off"></label>'+
+'<label>Details<textarea name="details" maxlength="1000" rows="4" placeholder="What happened, when, and where"></textarea></label>'+
+'<label>Link (optional, http/https)<input type="url" name="link" maxlength="300" placeholder="https://…"></label>'+
+'<label>Evidence (optional, up to 4 images or videos, 15 MB each)<input type="file" name="evidence" multiple accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"></label>'+
+'<p class="err" id="rp-err" role="alert"></p><div class="row"><button class="btn danger" type="submit">Send report</button><button class="btn quiet" type="button" id="rp-x">Cancel</button></div></form></div>';
+document.body.appendChild(bg);document.getElementById('rp-x').onclick=function(){bg.remove();};
+bg.addEventListener('click',function(e){if(e.target===bg)bg.remove();});
+document.getElementById('rp-form').addEventListener('submit',async function(e){e.preventDefault();var f=e.target;var err=document.getElementById('rp-err');err.textContent='';var btn=f.querySelector('[type=submit]');btn.disabled=true;
+var fd=new FormData();fd.set('type',f.type.value);fd.set('details',f.details.value);fd.set('link',f.link.value);fd.set('targetName',f.targetName.value);if(roomId)fd.set('roomId',roomId);
+for(var i=0;i<f.evidence.files.length;i++)fd.append('evidence',f.evidence.files[i]);
+try{await fetch(RB.base+'/api/reports',{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'Report failed.');});});bg.remove();alert('Report sent. Thanks for helping keep the board clean.');}
+catch(x){err.textContent=x.message;btn.disabled=false;}});}
 `;
+
 
 export function boardPage(env, ctx) {
   const nonce = randomId(12);
@@ -234,7 +286,7 @@ else if(t.dataset.leave){if(!confirm('Leave this room?'))return;try{await api('/
 else if(t.id==='myroom'){$('#myroom-err').textContent='';try{const d=await api('/api/me/room',{method:'POST',body:{}});if(d.room)location.href=d.room.manageUrl;else $('#myroom-err').textContent='You have no live room right now.';}catch(err){$('#myroom-err').textContent=err.message;}}
 else if(t.dataset.share){const u=location.origin+RB.base+'/#room-'+t.dataset.share;
 try{if(navigator.share){await navigator.share({title:'Dark and Darker room',url:u});}else{await navigator.clipboard.writeText(u);t.textContent='Link copied ✓';}}catch(err){if(err&&err.name!=='AbortError')t.textContent='Copy failed';}}
-else if(t.dataset.report){if(confirm('Report this room to the moderators?')){try{await api('/api/rooms/'+t.dataset.report+'/report',{method:'POST',body:{}});t.textContent='Reported';t.disabled=true;}catch(err){alert(err.message);}}}});
+else if(t.dataset.report){reportModal(t.dataset.report);});
 document.addEventListener('submit',async(e)=>{const f=e.target.closest('form[data-take]');if(!f)return;e.preventDefault();const err=f.querySelector('[data-err]');err.textContent='';
 try{const d=await api('/api/rooms/'+f.dataset.take+'/seat',{method:'POST',body:{name:f.elements.name.value,turnstile:f._bot?f._bot():''}});try{localStorage.setItem('rb_name',f.elements.name.value.trim());}catch{}S.seat=d.seat;S.taking=null;S.at=Date.now();document.activeElement.blur();await load();window.scrollTo({top:0,behavior:'smooth'});}
 catch(x){err.textContent=x.message;if(window.turnstile)turnstile.reset();}});
