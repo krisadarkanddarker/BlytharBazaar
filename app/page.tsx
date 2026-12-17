@@ -46,8 +46,8 @@ export default function Home() {
   const [patchList, setPatchList] = useState<any[]>([]);
   const [watch, setWatch] = useState<WatchEntry[]>([]);
   const [watchPrices, setWatchPrices] = useState<Record<string, number>>({});
-  const [verifiedNames, setVerifiedNames] = useState<Set<string>>(new Set());
-  useEffect(() => { getVerifiedNames().then(setVerifiedNames); }, []);
+  const [verified, setVerified] = useState<{ names: Set<string>; users: Map<string, string> }>({ names: new Set(), users: new Map() });
+  useEffect(() => { getVerifiedNames().then(setVerified); }, []);
   const [, forceRender] = useState(0);
   useEffect(() => subscribeCache(() => forceRender(n => n + 1)), []);
 
@@ -243,11 +243,18 @@ export default function Home() {
             </div>
             <div className="relative max-h-72 overflow-hidden" style={{ WebkitMaskImage: 'linear-gradient(180deg, #000 60%, transparent)', maskImage: 'linear-gradient(180deg, #000 60%, transparent)' }}>
               <div className="space-y-3">
-                {messages.map((msg: any) => (
+                {messages.map((msg: any) => {
+                  const vkey = (msg.sender || '').toLowerCase();
+                  const profileId = verified.users.get(vkey);
+                  return (
                   <div key={msg.id} className={newIds.has(msg.id) ? 'msg-new rounded px-1' : ''}>
                     <div className="flex items-baseline gap-2">
-                      <span className="text-[#d4c4a8] font-bold text-sm">{msg.sender}</span>
-                      {verifiedNames.has((msg.sender || '').toLowerCase()) && <span className="text-green-400 text-[10px] font-bold">✓ Verified</span>}
+                      {profileId ? (
+                        <a href={`/rooms/u/${profileId}`} className="text-[#d4c4a8] font-bold text-sm hover:underline">{msg.sender}</a>
+                      ) : (
+                        <span className="text-[#d4c4a8] font-bold text-sm">{msg.sender}</span>
+                      )}
+                      {verified.names.has(vkey) && <span className="text-green-400 text-[10px] font-bold">✓ Verified</span>}
                       <span className="text-white/40 text-xs">{fmtTime(msg.timestamp)}</span>
                     </div>
                     <p className="text-white/85 text-sm leading-snug">
@@ -272,7 +279,8 @@ export default function Home() {
                       })()}
                     </p>
                   </div>
-                ))}
+                  );
+                })}
                 {messages.length === 0 && (done.chat ? <p className="text-white/40 italic text-sm">No chat messages to show right now.</p> : <Loader />)}
               </div>
             </div>
