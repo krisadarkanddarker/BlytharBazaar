@@ -12,6 +12,7 @@ const NAV = [
   { path: '/item-check', label: 'Item Check' },
   { path: '/kits', label: 'Kits' },
   { path: '/map', label: 'Map' },
+  { path: '/compendium', label: 'Compendium' },
 ];
 
 // Served by the separate Rooms worker, so these use plain links (a full page load), not Next's <Link>.

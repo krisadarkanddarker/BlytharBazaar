@@ -1,0 +1,548 @@
+'use client';
+
+import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import Header from '../components/Header';
+import LoadError from '../components/LoadError';
+import { extractLocations } from '../lib/mapData';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+async function ddb(path: string): Promise<any> {
+  const r = await fetch(`/api/ddb/${path}`);
+  if (!r.ok) throw new Error(`DarkerDB returned ${r.status}`);
+  return r.json();
+}
+const bodyOf = (j: any) => (j && typeof j === 'object' && 'body' in j ? j.body : j);
+const rowsOf = (j: any): any[] => {
+  const b = bodyOf(j);
+  if (Array.isArray(b)) return b;
+  if (b && Array.isArray(b.results)) return b.results;
+  if (b && Array.isArray(b.rows)) return b.rows;
+  return [];
+};
+async function ddbAll(path: string): Promise<any[]> {
+  const out: any[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < 12; i++) {
+    const sep = path.includes('?') ? '&' : '?';
+    const j = await ddb(cursor ? `${path}${sep}cursor=${encodeURIComponent(cursor)}` : path);
+    out.push(...rowsOf(j));
+    cursor = j?.pagination?.next || null;
+    if (!cursor) break;
+  }
+  return out;
+}
+
+const GRADE_ORDER = ['common', 'elite', 'nightmare'];
+const GRADE_LABEL: Record<string, string> = { common: 'Common', elite: 'Elite', nightmare: 'Nightmare' };
+const CLASS_LABEL: Record<string, string> = { boss: 'Boss', sub_boss: 'Sub-boss', normal: 'Monster' };
+const CLASS_COLOR: Record<string, string> = { boss: '#f43f5e', sub_boss: '#fb923c', normal: '#f87171' };
+const RARITY_COLOR: Record<string, string> = {
+  poor: '#6b7280', common: '#d1d5db', uncommon: '#86efac', rare: '#7dd3fc',
+  epic: '#c4b5fd', legendary: '#fdba74', unique: '#fde047', artifact: '#f87171',
+};
+const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
+
+function ensureModelViewer() {
+  if (typeof document === 'undefined' || document.getElementById('model-viewer-script')) return;
+  const sc = document.createElement('script');
+  sc.id = 'model-viewer-script';
+  sc.type = 'module';
+  sc.src = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js';
+  document.head.appendChild(sc);
+}
+
+const inputCls = 'px-3 py-2 bg-[#0a1610] border border-[#e8c35a]/40 rounded-lg text-sm text-[#f3ead2] placeholder-white/30 focus:outline-none focus:border-[#e8c35a]';
+const chip = (active: boolean, color = '#e8c35a') =>
+  `px-3 py-1 rounded-full text-xs font-bold border transition-colors ${active ? 'text-[#14110a]' : 'text-white/70 hover:text-white'} ${active ? '' : 'bg-white/5 border-white/15 hover:border-white/30'}`;
+const chipStyle = (active: boolean, color: string): React.CSSProperties =>
+  active ? { background: color, borderColor: color } : {};
+
+// ---------- shared bits ----------
+
+function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex justify-between text-sm border-b border-white/5 py-1">
+      <span className="text-white/55">{label}</span>
+      <span className="font-semibold tabular-nums text-white/90">{value}</span>
+    </div>
+  );
+}
+
+function ItemLink({ id, name, icon }: { id?: string; name: string; icon?: string }) {
+  const href = id ? `/item-check?item=${encodeURIComponent(id)}` : '#';
+  return (
+    <a href={href} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-white/5 min-w-0" title={name}>
+      {icon ? <img src={icon} alt="" className="w-6 h-6 object-contain shrink-0" /> : <span className="w-6 h-6 shrink-0" />}
+      <span className="text-xs text-[#f3ecd0] truncate">{name}</span>
+    </a>
+  );
+}
+
+// ---------- Monsters tab ----------
+
+type MonsterGroup = {
+  archetype: string;
+  name: string;
+  classType: string;
+  iconUrl?: string;
+  modelUrl?: string;
+  grades: any[]; // variants, sorted by grade rank
+};
+
+function groupMonsters(rows: any[]): MonsterGroup[] {
+  const map = new Map<string, MonsterGroup>();
+  for (const m of rows) {
+    const key = m.archetype || m.id;
+    let g = map.get(key);
+    if (!g) {
+      g = { archetype: key, name: m.name, classType: m.class_type || 'normal', iconUrl: m.icon_url, modelUrl: m.model_url, grades: [] };
+      map.set(key, g);
+    }
+    g.grades.push(m);
+  }
+  for (const g of map.values()) {
+    g.grades.sort((a, b) => GRADE_ORDER.indexOf(a.grade_type) - GRADE_ORDER.indexOf(b.grade_type));
+    const best = [...g.grades].reverse().find(v => v.model_url) || g.grades[g.grades.length - 1];
+    g.iconUrl = best.icon_url || g.iconUrl;
+    g.modelUrl = best.model_url || g.modelUrl;
+  }
+  return [...map.values()];
+}
+
+function MonsterCard({ g, onOpen }: { g: MonsterGroup; onOpen: () => void }) {
+  const top = g.grades[g.grades.length - 1];
+  const color = CLASS_COLOR[g.classType] || '#f87171';
+  return (
+    <button onClick={onOpen} className="bb-panel bb-card p-3 flex flex-col gap-2 text-left w-full hover:border-[#e6c65a]/50 transition-colors">
+      <div className="flex items-center gap-3">
+        {g.iconUrl
+          ? <img src={g.iconUrl} alt="" className="w-11 h-11 object-contain shrink-0" />
+          : <span className="w-11 h-11 rounded bg-white/5 shrink-0" />}
+        <div className="min-w-0 flex-1">
+          <p className="text-[#f3ecd0] font-bold text-sm truncate">{g.name}</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color }}>{CLASS_LABEL[g.classType] || g.classType}</p>
+        </div>
+        {g.grades.length > 1 && (
+          <span className="text-[10px] text-white/40">{g.grades.map(v => GRADE_LABEL[v.grade_type]?.[0]).join('·')}</span>
+        )}
+      </div>
+      <div className="grid grid-cols-3 gap-1 text-center">
+        <div><p className="text-[#e6c65a] font-bold text-sm tabular-nums">{top?.max_health?.toLocaleString() ?? '—'}</p><p className="text-[10px] text-white/40">HP</p></div>
+        <div><p className="text-[#e6c65a] font-bold text-sm tabular-nums">{top?.physical_damage ?? '—'}</p><p className="text-[10px] text-white/40">Dmg</p></div>
+        <div><p className="text-[#e6c65a] font-bold text-sm tabular-nums">{top?.adventure_points ?? '—'}</p><p className="text-[10px] text-white/40">AP</p></div>
+      </div>
+    </button>
+  );
+}
+
+function MonsterDetail({ group, onClose }: { group: MonsterGroup; onClose: () => void }) {
+  const [variantId, setVariantId] = useState(group.grades[group.grades.length - 1].id);
+  const [detail, setDetail] = useState<any>(null);
+  const [loot, setLoot] = useState<any[] | null>(null);
+  const [locs, setLocs] = useState<any[] | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let dead = false;
+    setDetail(null); setLoot(null); setLocs(null); setErr('');
+    (async () => {
+      try {
+        const [d, l, lo] = await Promise.all([
+          ddb(`v2/monsters/${encodeURIComponent(variantId)}?locale=en`),
+          ddb(`v2/monsters/${encodeURIComponent(variantId)}/loot?locale=en`).catch(() => null),
+          ddb(`v2/monsters/${encodeURIComponent(variantId)}/locations?locale=en`).catch(() => null),
+        ]);
+        if (dead) return;
+        setDetail(bodyOf(d));
+        setLoot(rowsOf(l));
+        setLocs(extractLocations(lo));
+      } catch (e: any) { if (!dead) setErr(e.message); }
+    })();
+    return () => { dead = true; };
+  }, [variantId]);
+
+  const m = detail || group.grades.find(v => v.id === variantId) || group.grades[group.grades.length - 1];
+  const abilities: any[] = m?.abilities || [];
+  const dr = m?.damage_reductions || {};
+  const drRows = Object.entries(dr).filter(([, v]) => typeof v === 'number' && v !== 0);
+
+  return (
+    <div className="fixed inset-0 z-[9998] bg-black/75 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" onClick={onClose}>
+      <div className="bb-panel rounded-xl w-full max-w-4xl my-4" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 p-4 pb-0">
+          <div className="flex items-center gap-3 min-w-0">
+            {m?.icon_url && <img src={m.icon_url} alt="" className="w-12 h-12 object-contain" />}
+            <div className="min-w-0">
+              <h3 className="text-[#f3ecd0] font-bold text-xl truncate" style={{ fontFamily: 'Cinzel, serif' }}>{m?.name || group.name}</h3>
+              <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: CLASS_COLOR[m?.class_type] || '#f87171' }}>
+                {CLASS_LABEL[m?.class_type] || m?.class_type}{m?.grade_type ? ` · ${GRADE_LABEL[m.grade_type] || m.grade_type}` : ''}
+                {m?.character_types?.length ? ` · ${m.character_types.join(', ')}` : ''}
+              </p>
+            </div>
+          </div>
+          <button onClick={onClose} className="text-white/50 hover:text-white text-2xl leading-none" aria-label="Close">×</button>
+        </div>
+
+        {group.grades.length > 1 && (
+          <div className="flex gap-1.5 px-4 pt-3 flex-wrap">
+            {group.grades.map(v => (
+              <button key={v.id} onClick={() => setVariantId(v.id)}
+                className={`px-3 py-1 rounded-full text-xs font-bold border ${v.id === variantId ? 'bg-[#e8c35a] text-[#14110a] border-[#e8c35a]' : 'bg-white/5 border-white/15 text-white/70'}`}>
+                {GRADE_LABEL[v.grade_type] || v.grade_type}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="grid md:grid-cols-2 gap-4 p-4">
+          {/* left: model + vitals */}
+          <div className="flex flex-col gap-3">
+            <div className="rounded-lg border border-[#e6c65a]/15 bg-gradient-to-b from-[#0c1710] to-[#07110c] overflow-hidden" style={{ minHeight: 280 }}>
+              {m?.model_url ? (
+                createElement('model-viewer', {
+                  key: m.model_url,
+                  src: m.model_url,
+                  'camera-controls': '',
+                  'auto-rotate': '',
+                  'shadow-intensity': '1',
+                  'interaction-prompt': 'none',
+                  style: { width: '100%', height: 280, background: 'transparent' } as React.CSSProperties,
+                })
+              ) : (
+                <div className="h-[280px] flex items-center justify-center text-white/30 text-sm">No model</div>
+              )}
+            </div>
+            {err && <p className="text-red-300 text-sm">{err}</p>}
+            <div className="bb-panel p-3">
+              <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Vitals</p>
+              <Stat label="Health" value={m?.max_health?.toLocaleString() ?? '—'} />
+              <Stat label="Move speed" value={m?.move_speed ?? '—'} />
+              <Stat label="Physical damage" value={m?.physical_damage ?? '—'} />
+              <Stat label="Magic resistance" value={m?.magic_resistance ?? '—'} />
+              <Stat label="Impact resist / endurance" value={`${m?.impact_resistance ?? '—'} / ${m?.max_impact_endurance ?? '—'}`} />
+              <Stat label="Adventure points" value={m?.adventure_points ?? '—'} />
+              <Stat label="Experience" value={m?.experience ?? '—'} />
+              {m?.attributes && (
+                <>
+                  <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mt-3 mb-1">Attributes</p>
+                  {Object.entries(m.attributes).map(([k, v]) => <Stat key={k} label={k[0].toUpperCase() + k.slice(1)} value={String(v)} />)}
+                </>
+              )}
+              {drRows.length > 0 && (
+                <>
+                  <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mt-3 mb-1">Resistances</p>
+                  {drRows.map(([k, v]) => <Stat key={k} label={k.replace(/_/g, ' ')} value={String(v)} />)}
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* right: abilities, loot, locations */}
+          <div className="flex flex-col gap-3 min-w-0">
+            <div className="bb-panel p-3">
+              <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Attacks & abilities</p>
+              {!detail && !err && <p className="text-white/40 text-sm">Loading…</p>}
+              {abilities.length === 0 && detail && <p className="text-white/40 text-sm">No ability data.</p>}
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {abilities.map((a, i) => (
+                  <div key={a.id || i} className="border-b border-white/5 pb-2 last:border-0">
+                    <p className="text-sm font-semibold text-[#f3ecd0]">{a.name || a.id}</p>
+                    {a.description && <p className="text-xs text-white/55 leading-snug">{a.description}</p>}
+                    {(a.hits || []).map((h: any, j: number) => (
+                      <p key={j} className="text-[11px] text-white/45 mt-0.5">
+                        {(h.damage_ratio ? `${Math.round(h.damage_ratio * 100)}% ` : '')}
+                        {(h.damage_types || []).join('/')}{h.impact_power ? ` · impact ${h.impact_power}` : ''}
+                      </p>
+                    ))}
+                    {(a.statuses || []).map((s: any, j: number) => (
+                      <p key={j} className="text-[11px] text-[#f0a35a] mt-0.5">
+                        {s.name}{s.duration_ms ? ` (${Math.round(s.duration_ms / 1000)}s)` : ''}{s.move_speed_mod ? ` · ${s.move_speed_mod > 0 ? '+' : ''}${Math.round(s.move_speed_mod / 10)}% speed` : ''}
+                      </p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bb-panel p-3">
+              <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Loot table {loot ? `(${loot.length})` : ''}</p>
+              {!loot && !err && <p className="text-white/40 text-sm">Loading…</p>}
+              {loot?.length === 0 && <p className="text-white/40 text-sm">No loot data.</p>}
+              <div className="grid sm:grid-cols-2 gap-x-2 max-h-56 overflow-y-auto pr-1">
+                {loot?.map((l) => (
+                  <div key={l.item_id || l.name} className="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-white/5">
+                    <ItemLink id={l.archetype || l.item_id} name={l.name} icon={l.icon_url} />
+                    <span className="text-xs font-bold tabular-nums shrink-0" style={{ color: RARITY_COLOR[l.rarity] || '#d1d5db' }}>
+                      {pct(l.rarity_drop_rate ?? l.drop_rate ?? 0)}{(l.counts?.length > 1 || (l.count && l.count > 1)) ? ` ×${l.count ?? l.counts?.[0]}` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bb-panel p-3">
+              <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Where it spawns</p>
+              {!locs && !err && <p className="text-white/40 text-sm">Loading…</p>}
+              {locs?.length === 0 && <p className="text-white/40 text-sm">No known spawn locations.</p>}
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                {locs?.map(l => (
+                  <a key={l.id} href={`/map?room=${encodeURIComponent(l.id)}`} className="px-2 py-1 rounded bg-white/5 border border-white/10 text-[11px] text-white/70 hover:border-[#e6c65a]/50 hover:text-[#f3ecd0]">
+                    {l.name}{l.dungeon ? <span className="text-white/35"> · {l.dungeon.replace(/_/g, ' ')}</span> : ''}
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MonstersTab() {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const [cls, setCls] = useState('');
+  const [open, setOpen] = useState<MonsterGroup | null>(null);
+
+  useEffect(() => {
+    let dead = false;
+    ddbAll('v2/monsters?limit=50&locale=en')
+      .then(r => { if (!dead) setRows(r); })
+      .catch(e => { if (!dead) setErr(e.message); });
+    return () => { dead = true; };
+  }, []);
+
+  const groups = useMemo(() => {
+    if (!rows) return [];
+    let g = groupMonsters(rows);
+    if (cls) g = g.filter(x => x.classType === cls);
+    const term = q.trim().toLowerCase();
+    if (term) g = g.filter(x => x.name.toLowerCase().includes(term) || (x.grades.some(v => (v.character_types || []).join(' ').toLowerCase().includes(term))));
+    const rank = { boss: 0, sub_boss: 1, normal: 2 };
+    return g.sort((a, b) => (rank[a.classType as keyof typeof rank] ?? 3) - (rank[b.classType as keyof typeof rank] ?? 3) || a.name.localeCompare(b.name));
+  }, [rows, q, cls]);
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search monsters…" className={`${inputCls} w-56`} />
+        {[['', 'All'], ['boss', 'Bosses'], ['sub_boss', 'Sub-bosses'], ['normal', 'Monsters']].map(([v, l]) => (
+          <button key={v} onClick={() => setCls(v)} className={chip(cls === v)} style={chipStyle(cls === v, '#e8c35a')}>{l}</button>
+        ))}
+        <span className="text-white/40 text-xs ml-auto">{groups.length} monsters</span>
+      </div>
+      {rows === null && !err && <p className="text-white/50 text-center py-10">Summoning the bestiary…</p>}
+      {err && <LoadError compact message="The bestiary didn't answer." onRetry={() => window.location.reload()} />}
+      {rows && groups.length === 0 && <p className="text-white/40 italic text-center py-10">No monsters match.</p>}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        {groups.map(g => <MonsterCard key={g.archetype} g={g} onOpen={() => { setOpen(g); ensureModelViewer(); }} />)}
+      </div>
+      {open && <MonsterDetail group={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+// ---------- Loot tab ----------
+
+function LootTab() {
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<any[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [item, setItem] = useState<any | null>(null);
+  const [sources, setSources] = useState<any | null>(null);
+  const [err, setErr] = useState('');
+  const [attempts, setAttempts] = useState(25);
+  const [party, setParty] = useState(1);
+  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) { setResults(null); return; }
+    if (debounce.current) clearTimeout(debounce.current);
+    debounce.current = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const j = await ddb(`v2/search?q=${encodeURIComponent(term)}&limit=8&locale=en`);
+        setResults(rowsOf(j).filter(r => r.type === 'item'));
+      } catch { setResults([]); }
+      setSearching(false);
+    }, 350);
+    return () => { if (debounce.current) clearTimeout(debounce.current); };
+  }, [q]);
+
+  const pick = async (r: any) => {
+    setQ(''); setResults(null); setItem(r); setSources(null); setErr('');
+    try {
+      const vid = r.icon_id && String(r.icon_id).startsWith('id.item.') ? r.icon_id : r.id;
+      let j: any;
+      try { j = await ddb(`v2/items/${encodeURIComponent(vid)}/sources?locale=en`); }
+      catch { j = await ddb(`v2/items/${encodeURIComponent(r.id)}/sources?locale=en`); }
+      setSources(bodyOf(j) || {});
+    } catch (e: any) { setErr(e.message); }
+  };
+
+  // Best available rate for the calculator: prefer High Roller tier, else drop_rate.
+  const calc = useMemo(() => {
+    if (!sources?.drops?.length) return null;
+    const d = sources.drops[0];
+    const hr = (d.tiers || []).find((t: any) => t.code === 'hr' && t.active);
+    const n = (d.tiers || []).find((t: any) => t.code === 'normal' && t.active);
+    const p = hr?.rate ?? n?.rate ?? d.drop_rate ?? d.conditional_drop_rate ?? 0;
+    if (!p) return null;
+    const rolls = Math.max(1, attempts) * Math.max(1, party);
+    return { p, chance: 1 - Math.pow(1 - p, rolls), expected: rolls * p, monster: d.name, luck: d.luck_applies };
+  }, [sources, attempts, party]);
+
+  const drops: any[] = sources?.drops || [];
+  const containers: any[] = sources?.containers || [];
+  const spawns: any[] = sources?.world_spawns || [];
+
+  return (
+    <div>
+      <div className="relative max-w-xl mx-auto mb-5">
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search an item — swords, ores, keys, quest items…" className={`${inputCls} w-full`} />
+        {searching && <p className="text-white/40 text-xs mt-1">Searching…</p>}
+        {results && results.length > 0 && (
+          <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-[#e6c65a]/30 bg-[#0f2219] shadow-2xl max-h-72 overflow-auto">
+            {results.map(r => (
+              <button key={r.id} onClick={() => pick(r)} className="w-full text-left px-3 py-2 hover:bg-white/5 flex items-center gap-2">
+                {r.icon_url ? <img src={r.icon_url} alt="" className="w-7 h-7 object-contain shrink-0" /> : <span className="w-7 h-7 shrink-0" />}
+                <span className="min-w-0">
+                  <span className="block text-sm text-[#f3ecd0] truncate">{r.name}</span>
+                  <span className="block text-[11px] text-white/45">{r.subtitle || r.rarity || 'item'}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {results && results.length === 0 && !searching && <p className="text-white/40 text-xs mt-1">No items match.</p>}
+      </div>
+
+      {!item && <p className="text-white/40 italic text-center py-10">Pick an item to see everything that can drop it — monsters, chests and world spawns, with rates.</p>}
+      {item && (
+        <div className="max-w-4xl mx-auto flex flex-col gap-4">
+          <div className="bb-panel p-4 flex items-center gap-3">
+            {item.icon_url && <img src={item.icon_url} alt="" className="w-12 h-12 object-contain" />}
+            <div className="min-w-0 flex-1">
+              <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: 'Cinzel, serif' }}>{item.name}</h3>
+              <a href={`/item-check?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#bea8f2] text-xs font-bold hover:underline">Open in Item Check →</a>
+            </div>
+            <button onClick={() => { setItem(null); setSources(null); }} className="text-white/50 hover:text-white text-xl">×</button>
+          </div>
+          {err && <LoadError compact message={err} onRetry={() => pick(item)} />}
+          {!sources && !err && <p className="text-white/50 text-center py-6">Tracing sources…</p>}
+
+          {sources && (
+            <>
+              {/* drop calculator */}
+              {calc && (
+                <div className="bb-panel p-4">
+                  <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Drop calculator</p>
+                  <p className="text-sm text-white/70 mb-3">
+                    Best known rate: <b className="text-[#f3ecd0]">{pct(calc.p)}</b> from {calc.monster}
+                    {calc.luck ? ' (Luck applies)' : ''} — per drop attempt.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 mb-3">
+                    <label className="text-xs text-white/60">Runs <input type="number" min={1} max={1000} value={attempts} onChange={e => setAttempts(Math.max(1, +e.target.value || 1))} className="w-20 ml-1 px-2 py-1 bg-[#0a1610] border border-[#e8c35a]/40 rounded text-sm text-[#f3ecd0]" /></label>
+                    <label className="text-xs text-white/60">Party size <input type="number" min={1} max={6} value={party} onChange={e => setParty(Math.min(6, Math.max(1, +e.target.value || 1)))} className="w-16 ml-1 px-2 py-1 bg-[#0a1610] border border-[#e8c35a]/40 rounded text-sm text-[#f3ecd0]" /></label>
+                    <span className="text-white/40 text-xs">= {attempts * party} rolls</span>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="flex-1 h-3 rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, calc.chance * 100)}%`, background: calc.chance >= 0.5 ? '#6fcf8a' : calc.chance >= 0.1 ? '#e8c35a' : '#f87171' }} />
+                    </div>
+                    <span className="font-bold tabular-nums text-[#f3ecd0] w-20 text-right">{pct(calc.chance)}</span>
+                  </div>
+                  <p className="text-xs text-white/45 mt-2">Chance of at least one drop · expected drops: {calc.expected.toFixed(2)}</p>
+                  <div className="flex gap-2 mt-2">
+                    {[10, 25, 50, 100].map(n => {
+                      const c = 1 - Math.pow(1 - calc.p, n * party);
+                      return <button key={n} onClick={() => setAttempts(n)} className={`px-2 py-0.5 rounded text-[11px] font-bold border ${attempts === n ? 'bg-[#e8c35a]/20 border-[#e8c35a] text-[#e8c35a]' : 'border-white/15 text-white/50'}`}>{n} runs · {pct(c)}</button>;
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* monster drops */}
+              <div className="bb-panel p-4">
+                <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Monster drops ({drops.length})</p>
+                {drops.length === 0 && <p className="text-white/40 text-sm">No monster drops recorded.</p>}
+                <div className="space-y-2">
+                  {drops.map((d, i) => (
+                    <div key={d.monster_id || i} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/5 pb-2 last:border-0">
+                      <span className="text-sm font-semibold text-[#f3ecd0]">{d.name || d.monster_id}</span>
+                      <span className="text-xs text-white/60">{pct(d.drop_rate ?? d.conditional_drop_rate ?? 0)}{d.luck_applies ? ' · luck applies' : ''}</span>
+                      {(d.tiers || []).filter((t: any) => t.active).map((t: any) => (
+                        <span key={t.code} className="text-[10px] px-1.5 py-0.5 rounded border" style={{ borderColor: t.color || '#888', color: t.color || '#aaa' }}>{t.label}: {pct(t.rate)}</span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* containers */}
+              <div className="bb-panel p-4">
+                <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Containers ({containers.length})</p>
+                {containers.length === 0 && <p className="text-white/40 text-sm">Not found in chests or containers.</p>}
+                <div className="flex flex-wrap gap-1.5">
+                  {containers.map((c, i) => (
+                    <span key={c.container_id || c.id || i} className="px-2 py-1 rounded bg-white/5 border border-white/10 text-xs text-white/70">
+                      {c.name || c.container_name || c.id || 'Container'}{c.drop_rate ? ` · ${pct(c.drop_rate)}` : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* world spawns */}
+              <div className="bb-panel p-4">
+                <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">World spawns ({spawns.length})</p>
+                {spawns.length === 0 && <p className="text-white/40 text-sm">No world-spawn locations.</p>}
+                <div className="space-y-2">
+                  {spawns.map((s, i) => (
+                    <div key={s.world_spawn_id || i} className="text-sm">
+                      <span className="text-[#f3ecd0] font-semibold">{s.name}</span>
+                      <span className="text-white/50 text-xs"> · {pct(s.spawn_rate ?? 0)}{s.spawn_count > 1 ? ` ×${s.spawn_count}` : ''}</span>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {(s.locations || []).flatMap((l: any) => (l.modules || []).map((m: any) => (
+                          <a key={m.id} href={`/map?room=${encodeURIComponent(m.id)}`} className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-white/60 hover:border-[#e6c65a]/50 hover:text-[#f3ecd0]">
+                            {m.name || m.id}{l.dungeon ? ` · ${String(l.dungeon).replace(/_/g, ' ')}` : ''}
+                          </a>
+                        )))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- page ----------
+
+export default function Compendium() {
+  const [tab, setTab] = useState<'monsters' | 'loot'>('monsters');
+  return (
+    <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
+      <div className="max-w-[1400px] mx-auto relative z-10">
+        <Header />
+        <header className="mb-6 text-center">
+          <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Compendium</h1>
+          <p className="text-[#6cc7d4] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Everything that hunts you — and everything it drops</p>
+          <div className="flex justify-center gap-2">
+            {([['monsters', 'Monsters & bosses'], ['loot', 'Loot & drop rates']] as const).map(([v, l]) => (
+              <button key={v} onClick={() => setTab(v)} className={chip(tab === v)} style={chipStyle(tab === v, '#6cc7d4')}>{l}</button>
+            ))}
+          </div>
+        </header>
+        {tab === 'monsters' ? <MonstersTab /> : <LootTab />}
+      </div>
+    </div>
+  );
+}
