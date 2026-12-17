@@ -308,7 +308,7 @@ try{const d=await api('/api/users/'+PID+'/ratings');el.innerHTML=d.history.lengt
 $('#comments').addEventListener('click',async(e)=>{const b=e.target.closest('[data-del]');if(!b)return;if(!confirm('Delete this comment?'))return;try{await api('/api/comments/'+b.dataset.del,{method:'DELETE'});loadComments();}catch(x){alert(x.message);}});
 const rep=$('#repbtn');if(rep)rep.addEventListener('click',()=>reportModal(null,PID,${JSON.stringify(u.display_name || '')}));
 const blk=$('#blkbtn');if(blk)blk.addEventListener('click',async()=>{const blocking=!blk.dataset.blocked;
-if(blocking&&!confirm('Block '+(${JSON.stringify(u.display_name || 'this player')})+'? You won\'t see their comments, kits or messages, and they can\'t message you.'))return;
+if(blocking&&!confirm("Block "+(${JSON.stringify(u.display_name || 'this player')})+"? You won't see their comments, kits or messages, and they can't message you."))return;
 try{if(blocking){await api('/api/me/blocks',{method:'POST',body:{userId:PID}});}else{await api('/api/me/blocks/'+PID,{method:'DELETE'});}location.reload();}catch(x){alert(x.message);}});
 const cf=$('#cform');if(cf)cf.addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#cerr').textContent='';const b=f.querySelector('[type=submit]');b.disabled=true;
 try{await api('/api/users/'+PID+'/comments',{method:'POST',body:{body:f.body.value}});f.body.value='';loadComments();}catch(x){$('#cerr').textContent=x.message;}b.disabled=false;});
