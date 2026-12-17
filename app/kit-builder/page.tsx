@@ -323,6 +323,9 @@ export default function KitBuilder() {
   const [pubOpen, setPubOpen] = useState(false);
   const [pubForm, setPubForm] = useState({ name: '', description: '' });
   const [pubMsg, setPubMsg] = useState('');
+  const [pubTags, setPubTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
+  const [tagSuggestions, setTagSuggestions] = useState<{ tag: string; count: number }[] | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [friends, setFriends] = useState<any[] | null>(null);
   useEffect(() => {
@@ -706,14 +709,32 @@ export default function KitBuilder() {
     try {
       const r = await fetch('/rooms/api/kits', {
         method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, ...kitMeta() })
+        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, tags: pubTags, ...kitMeta() })
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Publish failed.');
       setPubMsg('Published! Find it under Community Kits.');
       setPubForm({ name: '', description: '' });
+      setPubTags([]); setTagInput('');
     } catch (x: any) { setPubMsg(x.message); }
   };
+
+  const openPublish = async () => {
+    setPubOpen(true);
+    if (tagSuggestions === null) {
+      try {
+        const r = await fetch('/rooms/api/kits/tags');
+        const d = r.ok ? await r.json() : { tags: [] };
+        setTagSuggestions(d.tags || []);
+      } catch { setTagSuggestions([]); }
+    }
+  };
+  const addTag = (t: string) => {
+    const tag = t.trim().slice(0, 30);
+    if (tag && !pubTags.some(x => x.toLowerCase() === tag.toLowerCase()) && pubTags.length < 8) setPubTags([...pubTags, tag]);
+    setTagInput('');
+  };
+  const tagMatches = (tagSuggestions || []).filter(t => !pubTags.some(x => x.toLowerCase() === t.tag.toLowerCase()) && t.tag.toLowerCase().includes(tagInput.trim().toLowerCase()));
 
   const openSend = async () => {
     setSendOpen(true);
@@ -770,7 +791,7 @@ export default function KitBuilder() {
           )}
           {me && (
             <>
-              <button onClick={() => setPubOpen(true)} className="mt-3 ml-2 px-4 py-1.5 rounded border border-green-400/40 bg-green-400/10 text-green-300 text-sm font-bold hover:bg-green-400/20 transition-colors">Publish kit</button>
+              <button onClick={openPublish} className="mt-3 ml-2 px-4 py-1.5 rounded border border-green-400/40 bg-green-400/10 text-green-300 text-sm font-bold hover:bg-green-400/20 transition-colors">Publish kit</button>
               <button onClick={openSend} className="mt-3 ml-2 px-4 py-1.5 rounded border border-[#d4b45f]/40 bg-[#d4b45f]/10 text-[#d4b45f] text-sm font-bold hover:bg-[#d4b45f]/20 transition-colors">Send to friend</button>
             </>
           )}
@@ -796,6 +817,31 @@ export default function KitBuilder() {
               <div className="space-y-3">
                 <input value={pubForm.name} onChange={e => setPubForm(f => ({ ...f, name: e.target.value }))} maxLength={60} placeholder="Kit name" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
                 <textarea value={pubForm.description} onChange={e => setPubForm(f => ({ ...f, description: e.target.value }))} maxLength={500} rows={3} placeholder="Description (optional)" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
+                <div>
+                  <p className="text-white/50 text-xs mb-1.5">Tags (optional — up to 8)</p>
+                  <div className="flex flex-wrap gap-1.5 mb-1.5">
+                    {pubTags.map(t => (
+                      <span key={t} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-400/15 border border-green-400/40 text-green-300 text-xs font-semibold">
+                        {t}<button type="button" onClick={() => setPubTags(pubTags.filter(x => x !== t))} className="text-green-300/60 hover:text-red-300">×</button>
+                      </span>
+                    ))}
+                  </div>
+                  <input
+                    value={tagInput}
+                    onChange={e => setTagInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); if (tagInput.trim()) addTag(tagInput); } if (e.key === 'Backspace' && !tagInput && pubTags.length) setPubTags(pubTags.slice(0, -1)); }}
+                    maxLength={30} placeholder="Type to search tags…" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white"
+                  />
+                  {tagInput.trim() && tagMatches.length > 0 && (
+                    <div className="mt-1 rounded-lg border border-white/15 bg-[#0a1610] max-h-36 overflow-y-auto">
+                      {tagMatches.slice(0, 8).map(t => (
+                        <button key={t.tag} type="button" onMouseDown={e => { e.preventDefault(); addTag(t.tag); }} className="w-full flex items-center justify-between px-3 py-1.5 text-left text-sm text-white/85 hover:bg-white/5">
+                          <span>{t.tag}</span><span className="text-white/35 text-xs">{t.count} kit{t.count === 1 ? '' : 's'}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 {pubMsg && <p className="text-green-300 text-xs">{pubMsg}</p>}
                 <div className="flex gap-2 justify-end">
                   <button onClick={() => setPubOpen(false)} className="px-4 py-1.5 rounded border border-white/20 text-white/70 text-sm">Cancel</button>

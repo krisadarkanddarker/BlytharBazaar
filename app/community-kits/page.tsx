@@ -14,8 +14,10 @@ const SORTS = [
 export default function CommunityKits() {
   const [kits, setKits] = useState<any[] | null>(null);
   const [classes, setClasses] = useState<string[]>([]);
+  const [tagCounts, setTagCounts] = useState<{ tag: string; count: number }[]>([]);
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('');
+  const [tag, setTag] = useState('');
   const [sort, setSort] = useState('new');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -26,6 +28,7 @@ export default function CommunityKits() {
     const s = new URLSearchParams({ page: String(p) });
     if (q.trim()) s.set('q', q.trim());
     if (cls) s.set('cls', cls);
+    if (tag) s.set('tag', tag);
     if (sort !== 'new') s.set('sort', sort);
     return s;
   };
@@ -46,13 +49,18 @@ export default function CommunityKits() {
     }
   };
 
+  // Tag cloud: most-used first (the API returns them sorted by count).
+  useEffect(() => {
+    fetch('/rooms/api/kits/tags').then(r => r.ok ? r.json() : { tags: [] }).then(d => setTagCounts(d.tags || [])).catch(() => {});
+  }, []);
+
   // Reload from page 1 whenever filters change (debounced for typing).
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
     debounce.current = setTimeout(() => { setKits(null); load(1); }, q ? 350 : 0);
     return () => { if (debounce.current) clearTimeout(debounce.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, cls, sort]);
+  }, [q, cls, tag, sort]);
 
   const useKit = async (id: string) => {
     try {
@@ -63,6 +71,15 @@ export default function CommunityKits() {
   };
 
   const inputCls = 'px-3 py-2 bg-[#0a1610] border border-[#e8c35a]/40 rounded-lg text-sm text-[#f3ead2] placeholder-white/30 focus:outline-none focus:border-[#e8c35a]';
+  const tagChip = (t: string, active: boolean, count?: number) => (
+    <button
+      key={t}
+      onClick={() => setTag(active ? '' : t)}
+      className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${active ? 'bg-[#bea8f2]/30 border-[#bea8f2] text-[#e6dcff]' : 'bg-white/5 border-white/15 text-white/70 hover:border-[#bea8f2]/60 hover:text-[#e6dcff]'}`}
+    >
+      {t}{count != null && count > 0 ? <span className="ml-1 opacity-50">{count}</span> : null}
+    </button>
+  );
 
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
@@ -74,7 +91,7 @@ export default function CommunityKits() {
           <a href="/kit-builder" className="inline-block px-5 py-2 rounded border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/20 transition-colors">Create a kit</a>
         </header>
 
-        <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
+        <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
           <input
             value={q}
             onChange={e => setQ(e.target.value)}
@@ -90,10 +107,20 @@ export default function CommunityKits() {
           </select>
         </div>
 
+        {tagCounts.length > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mb-6">
+            <button onClick={() => setTag('')} className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${!tag ? 'bg-[#bea8f2]/30 border-[#bea8f2] text-[#e6dcff]' : 'bg-white/5 border-white/15 text-white/70 hover:border-[#bea8f2]/60 hover:text-[#e6dcff]'}`}>All</button>
+            {tagCounts.slice(0, 20).map(t => tagChip(t.tag, tag === t.tag, t.count))}
+          </div>
+        )}
+        {tag && !tagCounts.some(t => t.tag === tag) && (
+          <div className="flex justify-center mb-6">{tagChip(tag, true)}</div>
+        )}
+
         {kits === null ? (
           <p className="text-center text-white/50">Loading…</p>
         ) : kits.length === 0 ? (
-          <p className="text-center text-white/40 italic">{q || cls ? 'No kits match those filters.' : 'No kits published yet — build one in the Kit Builder and hit Publish kit.'}</p>
+          <p className="text-center text-white/40 italic">{q || cls || tag ? 'No kits match those filters.' : 'No kits published yet — build one in the Kit Builder and hit Publish kit.'}</p>
         ) : (
           <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -112,6 +139,13 @@ export default function CommunityKits() {
                     </div>
                   </div>
                   <p className="text-white/60 text-xs">{[k.cls, k.gearScore != null ? `GS ${k.gearScore}` : null, k.cost != null ? `${k.cost.toLocaleString()}g` : null].filter(Boolean).join(' · ')}</p>
+                  {k.tags?.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {k.tags.map((t: string) => (
+                        <button key={t} onClick={() => setTag(tag === t ? '' : t)} className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${tag === t ? 'bg-[#bea8f2]/30 border-[#bea8f2] text-[#e6dcff]' : 'bg-white/5 border-white/15 text-white/60 hover:border-[#bea8f2]/60 hover:text-[#e6dcff]'}`}>{t}</button>
+                      ))}
+                    </div>
+                  )}
                   {k.description && <p className="text-white/50 text-xs line-clamp-2">{k.description}</p>}
                   <button onClick={() => useKit(k.id)} className="mt-auto px-3 py-1.5 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/25 transition-colors">Use this kit</button>
                 </div>
