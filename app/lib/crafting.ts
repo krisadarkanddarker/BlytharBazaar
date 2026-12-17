@@ -112,7 +112,8 @@ export function loadCraftCatalog() {
   return catalogPromise;
 }
 
-// Watched craft item ids + profit history, persisted locally.
+// Watched craft item ids + profit history, persisted locally and synced to the
+// account (so the cron worker can send craft alerts).
 // Legacy keys were `${merchantId}:${itemId}` — migrate to the bare item id.
 export const WATCH_KEY = 'bb_watched_crafts';
 export function loadWatchedCrafts(): string[] {
@@ -124,8 +125,48 @@ export function loadWatchedCrafts(): string[] {
     return [...new Set(out)];
   } catch { return []; }
 }
+
+const CRAFT_DATA_API = '/rooms/api/me/data/craftwatch';
+let craftSynced = false;
+
+function pushCraftWatches(keys: string[]) {
+  fetch(CRAFT_DATA_API, {
+    method: 'PUT', credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ value: keys }),
+  }).catch(() => { /* offline or signed out */ });
+}
+
+// Call once per page load. Signed-in users get their account copy merged with
+// local watches (union — watches are additive); guests stay local-only.
+export async function syncCraftWatches() {
+  if (craftSynced || typeof window === 'undefined') return;
+  craftSynced = true;
+  try {
+    const { getMe } = await import('./account');
+    const me = await getMe();
+    if (!me) return;
+    const r = await fetch(CRAFT_DATA_API, { credentials: 'include' });
+    if (!r.ok) return;
+    const d = await r.json();
+    const remote: string[] | null = Array.isArray(d.value) ? d.value.filter((x: any) => typeof x === 'string') : null;
+    const local = loadWatchedCrafts();
+    if (remote && remote.length) {
+      const merged = [...new Set([...remote, ...local])];
+      if (merged.length !== local.length) {
+        try { localStorage.setItem(WATCH_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
+        window.dispatchEvent(new Event('craft-watch-changed'));
+      }
+    } else if (local.length) {
+      pushCraftWatches(local);
+    }
+  } catch { /* offline */ }
+}
+
 export function saveWatchedCrafts(keys: string[]) {
-  try { localStorage.setItem(WATCH_KEY, JSON.stringify(keys)); window.dispatchEvent(new Event('craft-watch-changed')); } catch { /* ignore */ }
+  try { localStorage.setItem(WATCH_KEY, JSON.stringify(keys)); } catch { /* ignore */ }
+  window.dispatchEvent(new Event('craft-watch-changed'));
+  import('./account').then(({ getMe }) => getMe()).then(me => { if (me) pushCraftWatches(keys); }).catch(() => {});
 }
 
 const HIST_KEY = 'bb_craft_history';

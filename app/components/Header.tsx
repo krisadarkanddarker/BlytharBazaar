@@ -14,6 +14,7 @@ const NAV: { path: string; label: string; beta?: boolean }[] = [
   { path: '/map', label: 'Map', beta: true },
   { path: '/compendium', label: 'Compendium' },
   { path: '/crafting', label: 'Crafting', beta: true },
+  { path: '/about', label: 'About' },
 ];
 
 // Served by the separate Rooms worker, so these use plain links (a full page load), not Next's <Link>.

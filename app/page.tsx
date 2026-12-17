@@ -8,6 +8,7 @@ import LoadError from './components/LoadError';
 import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
 import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watchlist';
+import { playWatchDing, primeAudio } from './lib/ding';
 import { getVerifiedNames } from './lib/verifiedNames';
 import CraftTicker from './components/CraftTicker';
 import { BULLETIN, formatNoteDate } from './lib/changelog';
@@ -61,6 +62,9 @@ export default function Home() {
   const [patchList, setPatchList] = useState<any[]>([]);
   const [watch, setWatch] = useState<WatchEntry[]>([]);
   const [watchPrices, setWatchPrices] = useState<Record<string, number>>({});
+  const [soundOn, setSoundOn] = useState(() => {
+    try { return localStorage.getItem('krisa_watch_sound') !== '0'; } catch { return true; }
+  });
   const [verified, setVerified] = useState<{ names: Set<string>; users: Map<string, string> }>({ names: new Set(), users: new Map() });
   useEffect(() => { getVerifiedNames().then(setVerified); }, []);
   const [, forceRender] = useState(0);
@@ -152,32 +156,54 @@ export default function Home() {
     })();
   }, []);
 
-  // Watchlist — fetch lowest ask per entry, filtered by its rolled stats
-  useEffect(() => {
-    for (const w of watch) {
+  const watchKey = (w: WatchEntry) => `${w.itemId}|${JSON.stringify(w.attrs || {})}`;
+
+  // Watchlist — fetch lowest ask per entry, filtered by its rolled stats.
+  // Refreshes every 60s so target-price hits (and the chime) stay live.
+  const loadWatchPrices = async (list: WatchEntry[]) => {
+    await Promise.all(list.map(async w => {
       fetchItem(w.itemId);
       const key = watchKey(w);
-      (async () => {
-        try {
-          // The market API only supports exact-match attribute filters, so we
-          // pull the cheapest listings and match rolled stats client-side.
-          const params = new URLSearchParams({ item_id: w.itemId, limit: '50', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
-          const r = await fetch(`/api/ddb/v2/market?${params}`);
-          const d = r.ok ? await r.json() : { body: [] };
-          const wanted = Object.entries(w.attrs || {});
-          const match = (d.body || []).find((l: any) => {
-            const attrs = l.attributes || {};
-            return wanted.every(([slug, val]) =>
-              Object.keys(attrs).some(k => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
-          });
-          const p = match?.price;
-          if (p != null) setWatchPrices(prev => ({ ...prev, [key]: p }));
-        } catch { /* ignore */ }
-      })();
-    }
+      try {
+        // The market API only supports exact-match attribute filters, so we
+        // pull the cheapest listings and match rolled stats client-side.
+        const params = new URLSearchParams({ item_id: w.itemId, limit: '50', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
+        const r = await fetch(`/api/ddb/v2/market?${params}`);
+        const d = r.ok ? await r.json() : { body: [] };
+        const wanted = Object.entries(w.attrs || {});
+        const match = (d.body || []).find((l: any) => {
+          const attrs = l.attributes || {};
+          return wanted.every(([slug, val]) =>
+            Object.keys(attrs).some(k => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
+        });
+        const p = match?.price;
+        if (p != null) setWatchPrices(prev => ({ ...prev, [key]: p }));
+      } catch { /* ignore */ }
+    }));
+  };
+  useEffect(() => {
+    loadWatchPrices(watch);
+    const t = setInterval(() => { if (!document.hidden) loadWatchPrices(watch); }, 60000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watch]);
 
-  const watchKey = (w: WatchEntry) => `${w.itemId}|${JSON.stringify(w.attrs || {})}`;
+  // Chime once when a watched item newly drops to its target price.
+  const hitKeys = watch
+    .filter(w => {
+      const ask = watchPrices[watchKey(w)];
+      return w.target != null && ask != null && ask <= w.target;
+    })
+    .map(watchKey)
+    .join('|');
+  const hitRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const cur = new Set(hitKeys ? hitKeys.split('|') : []);
+    const fresh = [...cur].filter(k => !hitRef.current.has(k));
+    hitRef.current = cur;
+    if (fresh.length && soundOn) playWatchDing();
+  }, [hitKeys, soundOn]);
+
   const removeWatch = (key: string) => {
     const next = watch.filter(w => watchKey(w) !== key);
     saveWatch(next);
@@ -352,7 +378,21 @@ export default function Home() {
                   </span>
                 </span>
               </h3>
-              <span className="text-white/40 text-xs">Add items from Item Check</span>
+              <span className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    setSoundOn(v => {
+                      const nv = !v;
+                      try { localStorage.setItem('krisa_watch_sound', nv ? '1' : '0'); } catch { /* ignore */ }
+                      if (nv) primeAudio();
+                      return nv;
+                    });
+                  }}
+                  className={`text-xs px-2 py-1 rounded border ${soundOn ? 'border-yellow-400/50 text-yellow-300' : 'border-white/20 text-white/50'}`}
+                  title="Play a chime when a watched item hits its target price"
+                >{soundOn ? 'Sound on' : 'Sound off'}</button>
+                <span className="text-white/40 text-xs">Add items from Item Check</span>
+              </span>
             </div>
             {watch.length === 0 ? (
               <p className="text-white/40 italic text-sm">Nothing watched yet — open an item on Item Check and hit Watch.</p>

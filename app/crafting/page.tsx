@@ -7,7 +7,7 @@ import {
   loadCraftCatalog, craftCosts, recipeProfit, marketInfo, loadMarketPrices,
   catalogItemIds, cachedMarketMaps, cachedMarketInfos,
   craftTree, rarityFromId, type CraftNode,
-  loadWatchedCrafts, saveWatchedCrafts, loadCraftHistory, pushCraftHistory,
+  loadWatchedCrafts, saveWatchedCrafts, loadCraftHistory, pushCraftHistory, syncCraftWatches,
   type Recipe, type Profit, type CostMaps, type MarketInfo,
 } from '../lib/crafting';
 
@@ -535,6 +535,7 @@ function Scanner({ cat }: { cat: Catalog }) {
 export default function Crafting() {
   const [tab, setTab] = useState<'scan' | 'calc'>('scan');
   const { cat, err } = useCatalog();
+  useEffect(() => { syncCraftWatches(); }, []);
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
       <div className="max-w-[1400px] mx-auto relative z-10">

@@ -11,6 +11,7 @@ import { pinRoutes } from './pins.js';
 import { friendsPage, notificationsPage } from './community-pages.js';
 import { sendRoomReminders } from './reminders.js';
 import { snapshotCraftPrices } from './craft-snapshots.js';
+import { checkCraftAlerts } from './craft-alerts.js';
 
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -23,6 +24,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(sendRoomReminders(env).catch((e) => console.error('reminders failed', e)));
     ctx.waitUntil(snapshotCraftPrices(env));
+    ctx.waitUntil(checkCraftAlerts(env).catch((e) => console.error('craft alerts failed', e)));
   },
   async fetch(req, env) {
     const url = new URL(req.url);

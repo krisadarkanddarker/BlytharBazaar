@@ -308,6 +308,24 @@ export default function ItemCheck() {
 
   const itemId = selected && rarity ? `${selected}_${RARITY_CODES[rarity]}` : null;
 
+  // Watch state mirrors the home watchlist (same entry shape: itemId + rolled attrs)
+  const [watched, setWatched] = useState(false);
+  useEffect(() => {
+    const update = () => {
+      if (!itemId) { setWatched(false); return; }
+      try {
+        const attrs: Record<string, number> = {};
+        for (const ra of rolled) {
+          if (ra?.attribute_id && !isNaN(ra.value)) attrs[ra.attribute_id.replace(/^id\.attribute\./, '')] = ra.value;
+        }
+        setWatched(loadWatch().some(w => w.itemId === itemId && JSON.stringify(w.attrs || {}) === JSON.stringify(attrs)));
+      } catch { setWatched(false); }
+    };
+    update();
+    window.addEventListener('watchlist-changed', update);
+    return () => window.removeEventListener('watchlist-changed', update);
+  }, [itemId, rolled]);
+
   // Load everything when item+rarity chosen
   useEffect(() => {
     setVariants([]); setAvailAttrs([]); setHistory([]); setListings([]); setSources(null); setPriceCheck(null); setRolled([]); setChatMsgs([]); setError(null);
@@ -453,15 +471,14 @@ export default function ItemCheck() {
                       for (const ra of rolled) {
                         if (ra?.attribute_id && !isNaN(ra.value)) attrs[ra.attribute_id.replace(/^id\.attribute\./, '')] = ra.value;
                       }
-                      const exists = list.some(w => w.itemId === itemId && JSON.stringify(w.attrs || {}) === JSON.stringify(attrs));
-                      if (!exists) {
-                        list.push({ itemId, archetype: selected, rarity, target: null, attrs });
-                        saveWatch(list);
-                      }
+                      const idx = list.findIndex(w => w.itemId === itemId && JSON.stringify(w.attrs || {}) === JSON.stringify(attrs));
+                      if (idx >= 0) list.splice(idx, 1);
+                      else list.push({ itemId, archetype: selected, rarity, target: null, attrs });
+                      saveWatch(list);
                     } catch { /* ignore */ }
                   }}
-                  className="px-4 py-2 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20"
-                >Watch</button>
+                  className={`px-4 py-2 border rounded text-sm font-bold ${watched ? 'bg-yellow-500/25 border-yellow-400/60 text-yellow-300' : 'bg-white/10 border-white/20 text-white hover:bg-white/20'}`}
+                >{watched ? '★ Watching' : '☆ Watch'}</button>
               )}
               {selected && <button onClick={() => { setSelected(''); setRarity(''); }} className="px-4 py-2 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20">Clear</button>}
               <button onClick={runCheck} disabled={!itemId || checking} className="px-6 py-2 bg-yellow-500/20 border border-yellow-400/60 rounded text-sm text-yellow-300 font-bold hover:bg-yellow-500/30 disabled:opacity-30 disabled:cursor-not-allowed">

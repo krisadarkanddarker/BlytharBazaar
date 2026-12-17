@@ -3,7 +3,7 @@
 // proxy and stores ask/fair values in D1. A full sweep of ~600 items takes
 // roughly an hour and stays well under the shared 60 req/min upstream cap.
 const BATCH = 40;
-const IDS_KEY = 'craftsnap:ids';
+const CAT_KEY = 'craftsnap:catalog';
 const IDS_AT_KEY = 'craftsnap:ids_at';
 const CUR_KEY = 'craftsnap:cursor';
 const PRUNE_KEY = 'craftsnap:pruned';
@@ -23,9 +23,19 @@ const rowsOf = (j) => {
   return [];
 };
 
-// Every item id a craft touches: recipe results + materials.
+const GOLD = 'id.item.gold_coins';
+function goldPerUnit(entries, count) {
+  const n = Math.max(1, count || 1);
+  let gold = 0;
+  for (const e of entries || []) if (e.item_id === GOLD) gold += (e.amount || 0) / n;
+  return gold;
+}
+
+// Every item id a craft touches: recipe results + materials. Also builds the
+// recipe catalog (result, materials, merchant buy/sell gold prices) that the
+// craft-alerts job uses to compute profit — stored together in KV.
 async function loadCatalog(env) {
-  const cached = await env.SHOTS.get(IDS_KEY);
+  const cached = await env.SHOTS.get(CAT_KEY);
   const at = Number(await env.SHOTS.get(IDS_AT_KEY) || 0);
   if (cached && Date.now() - at < IDS_TTL) return JSON.parse(cached);
   const mrows = rowsOf(await jget(env, 'v2/merchants?limit=50&locale=en'));
@@ -36,22 +46,41 @@ async function loadCatalog(env) {
     details.push(...chunk);
   }
   const ids = new Set();
+  const recipes = [];
+  const buy = {};
+  const sell = {};
+  const consider = (map, id, price) => { if (id && price > 0 && (map[id] == null || price < map[id])) map[id] = price; };
   for (const m of details) {
     if (!m) continue;
+    for (const b of m.buy || []) consider(buy, b.item_id, goldPerUnit(b.cost, b.item_count));
+    for (const s of m.sell_back || []) consider(sell, s.item_id, goldPerUnit(s.received, s.item_count));
     for (const c of m.craft || []) {
       if (c.item_id) ids.add(c.item_id);
-      for (const x of c.materials || []) if (x.item_id) ids.add(x.item_id);
+      const materials = (c.materials || []).map(x => {
+        if (x.item_id) ids.add(x.item_id);
+        return { itemId: x.item_id, amount: x.amount || 1 };
+      });
+      recipes.push({ resultId: c.item_id, merchantId: m.id, merchantName: m.name || m.id, materials });
     }
   }
   const list = [...ids].sort();
-  await env.SHOTS.put(IDS_KEY, JSON.stringify(list));
+  const cat = { ids: list, recipes, buy, sell };
+  await env.SHOTS.put(CAT_KEY, JSON.stringify(cat));
   await env.SHOTS.put(IDS_AT_KEY, String(Date.now()));
-  return list;
+  return cat;
+}
+
+// Cached catalog for other cron jobs (craft alerts). Returns null until the
+// first snapshot run has built it.
+export async function getCraftCatalog(env) {
+  const raw = await env.SHOTS.get(CAT_KEY);
+  return raw ? JSON.parse(raw) : null;
 }
 
 export async function snapshotCraftPrices(env) {
   try {
-    const ids = await loadCatalog(env);
+    const cat = await loadCatalog(env);
+    const ids = cat.ids || [];
     if (!ids.length) return;
     const cursor = Number(await env.SHOTS.get(CUR_KEY) || 0) % ids.length;
     const slice = [];
