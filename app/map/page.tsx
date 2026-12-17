@@ -1030,7 +1030,7 @@ export default function MapPage() {
                             }}
                             title={m.name || prettyId(m.id)}
                             className={`relative text-left rounded-md overflow-hidden border bg-black/50 hover:border-[#e6c65a]/70 transition-colors ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/80' : 'border-white/10'}`}
-                            style={{ gridColumn: `span ${Math.min(sy, cols)}`, gridRow: `span ${sx}` }}
+                            style={{ gridColumn: `span ${Math.min(sx, cols)}`, gridRow: `span ${sy}` }}
                           >
                             {m.has_image !== false && m.image_url
                               ? <img src={m.image_url} alt="" loading="lazy" draggable={false} className="absolute inset-0 w-full h-full" />

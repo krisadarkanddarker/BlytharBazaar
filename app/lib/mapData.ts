@@ -123,8 +123,13 @@ export type Bounds = { min_x: number; max_x: number; min_y: number; max_y: numbe
 
 // One tile is 3200 units wide, centred on the tile origin. Larger rooms grow
 // toward -x and +y (matches the bounds DarkerDB reports for 2x2 and 2x1 rooms).
+// sizeX/sizeY are the API's size_x/size_y. They are the room's width and height
+// in tiles as drawn, which is the opposite of the world axes: Tower Bridge has
+// size_x 1, size_y 2, a 512x1024 image, and world bounds that run two tiles
+// along x (-4800..1600) and one along y. So world x spans sizeY tiles and
+// world y spans sizeX tiles.
 export function defaultBounds(sizeX = 1, sizeY = 1): Bounds {
-  return { min_x: 1600 - 3200 * sizeX, max_x: 1600, min_y: -1600, max_y: -1600 + 3200 * sizeY };
+  return { min_x: 1600 - 3200 * sizeY, max_x: 1600, min_y: -1600, max_y: -1600 + 3200 * sizeX };
 }
 
 // World -> percent of the minimap image. +x points up the image and +y points
