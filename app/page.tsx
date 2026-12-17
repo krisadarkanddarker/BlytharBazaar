@@ -10,6 +10,7 @@ import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
 import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watchlist';
 import { getVerifiedNames } from './lib/verifiedNames';
 import CraftTicker from './components/CraftTicker';
+import { BULLETIN, formatNoteDate } from './lib/changelog';
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -221,7 +222,7 @@ export default function Home() {
         <Header />
         <header className="mb-10 flex flex-wrap items-center justify-between gap-8">
           <div className="flex-1 min-w-[280px]">
-            <p className="text-xs font-semibold tracking-[0.25em] text-green-400" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>DARK AND DARKER · MARKET INTELLIGENCE</p>
+            <p className="text-xs font-semibold tracking-[0.25em] text-green-400" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>DARK AND DARKER MARKET METRIC &amp; GAME COMPANION</p>
             <h1 className="mt-3 text-5xl md:text-6xl font-bold text-[#f3ecd0] leading-tight" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 10px rgba(0,0,0,0.9)' }}>Welcome Veils</h1>
             <p className="mt-4 text-[#aebcb1] max-w-md" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Live listings, trade chat and price checks for every item, straight from the market.</p>
             <div className="mt-6 flex flex-wrap gap-3">
@@ -395,6 +396,27 @@ export default function Home() {
         </div>
 
         <CraftTicker />
+
+        {/* Blythar Bulletin: site news and patch notes */}
+        <section className="bb-panel rounded-xl shadow-2xl scale-border mt-6 p-4" aria-labelledby="bulletin-title" data-testid="bulletin">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 id="bulletin-title" className="text-[#e6c65a] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }}>Blythar Bulletin</h3>
+            <Link href="/changelog" className="text-xs text-[#e6c65a]/80 hover:text-[#e6c65a] underline underline-offset-2">All patch notes</Link>
+          </div>
+          <div className="grid md:grid-cols-3 gap-3">
+            {BULLETIN.slice(0, 3).map(post => (
+              <Link key={post.title} href={post.href} className="group block rounded-lg border border-white/10 bg-white/5 hover:border-[#e6c65a]/45 p-3 transition-colors">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${post.tag === 'Patch Notes' ? 'bg-[#e6c65a]/20 text-[#f3dc8a]' : 'bg-green-500/20 text-green-300'}`}>{post.tag}</span>
+                  <time dateTime={post.date} className="text-white/40 text-xs">{formatNoteDate(post.date)}</time>
+                </div>
+                <p className="text-white font-bold group-hover:text-[#f3dc8a] transition-colors">{post.title}</p>
+                <p className="text-white/60 text-sm mt-1 leading-snug">{post.body}</p>
+                <span className="inline-block mt-2 text-xs font-bold text-[#e6c65a]/80 group-hover:text-[#e6c65a]">{post.cta} →</span>
+              </Link>
+            ))}
+          </div>
+        </section>
 
         {/* Latest patch & news */}
         <div className="bb-panel rounded-xl shadow-2xl scale-border mt-6 p-4">
