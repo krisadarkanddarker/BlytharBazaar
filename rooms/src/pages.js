@@ -183,7 +183,7 @@ poll();return{stop(){stopped=true;clearTimeout(timer);}};}
 // Post-game reviews: once a room ends, its account-holding participants can
 // rate each other 1-5 stars with optional feedback. The popup walks the
 // unrated list, hosts first, and "Later" hides it until the next page load.
-function reviewPopup(){try{fetch(RB.base+'/api/me/reviews',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+function reviewPopup(){try{if(sessionStorage.getItem('rb_rv_later'))return;fetch(RB.base+'/api/me/reviews',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
 if(!d||!d.rooms.length)return;var queue=[];
 d.rooms.forEach(function(r){var ps=r.participants.filter(function(p){return !p.rated;});ps.sort(function(a,b){return (b.isHost?1:0)-(a.isHost?1:0);});ps.forEach(function(p){queue.push({roomId:r.roomId,room:r.name,who:p});});});
 if(!queue.length)return;var i=0,stars=0;
@@ -198,7 +198,7 @@ bg.innerHTML='<div class="panel modal" role="dialog" aria-modal="true"><div clas
 document.body.appendChild(bg);
 var starEls=[];for(var n=1;n<=5;n++){(function(n){var b=document.createElement('button');b.type='button';b.className='starbtn';b.textContent='★';b.setAttribute('aria-label',n+' star'+(n>1?'s':''));b.onclick=function(){stars=n;starEls.forEach(function(s,j){s.classList.toggle('on',j<n);});document.getElementById('rv-send').disabled=false;};starEls.push(b);document.getElementById('rv-stars').appendChild(b);})(n);}
 document.getElementById('rv-skip').onclick=function(){bg.remove();i++;show();};
-document.getElementById('rv-later').onclick=function(){bg.remove();};
+document.getElementById('rv-later').onclick=function(){try{sessionStorage.setItem('rb_rv_later','1')}catch(e){}bg.remove();};
 document.getElementById('rv-send').onclick=async function(){var b=document.getElementById('rv-send');b.disabled=true;document.getElementById('rv-err').textContent='';
 try{await api('/api/rooms/'+q.roomId+'/reviews',{method:'POST',body:{targetUserId:q.who.userId,stars:stars,feedback:document.getElementById('rv-fb').value}});bg.remove();i++;show();}
 catch(x){document.getElementById('rv-err').textContent=x.message;b.disabled=false;}};}
@@ -441,10 +441,10 @@ export function hostPage(env, ctx, token) {
   const script = `
 const T=${JSON.stringify(token)};if(new URLSearchParams(location.search).has('new'))$('#saved').hidden=false;
 let D=null,at=0,chat=null,healed=false;
-async function load(){try{D=await api('/api/manage/'+T);at=Date.now();draw();if(!chat&&D.room.live)chat=chatBox($('#chat'),'/api/manage/'+T+'/chat');if(chat&&!D.room.live){chat.stop();$('#chat').innerHTML='<p class="muted">The room is closed, so its chat has ended.</p>';}}catch(e){$('#title').textContent='Room not found';$('#sub').textContent=e.message;
+async function load(){try{D=await api('/api/manage/'+T);at=Date.now();draw();if(!chat&&D.room.live)chat=chatBox($('#chat'),'/api/manage/'+T+'/chat');if(chat&&!D.room.live){chat.stop();chat=null;$('#chat').innerHTML='<p class="muted">The room is closed, so its chat has ended.</p>';}}catch(e){$('#title').textContent='Room not found';$('#sub').textContent=e.message;
 if(!healed){healed=true;try{const d=await api('/api/me/room',{method:'POST',body:{}});if(d.room&&d.room.manageUrl)location.href=d.room.manageUrl;}catch(_){}}}}
 function draw(){const r=D.room;$('#title').textContent=r.name||r.type+' · '+r.map;
-$('#sub').innerHTML=h(r.mode)+' · '+h(r.type)+' · '+h(r.map)+' · Code <span class="code" style="font-size:16px">'+h(r.code)+'</span> · '+r.filled+' of '+r.party+' in · '+(r.live?(r.started?'Started, joining closed · ':'')+'Hides in '+clock(r.msLeft-(Date.now()-at))+(r.reports>=3?' · Hidden from the board after 3 reports':''):'Closed or hidden');
+$('#sub').innerHTML=h(r.mode)+' · '+h(r.type)+' · '+h(r.map)+' · Code <span class="code" style="font-size:16px">'+h(r.code)+'</span> · '+r.filled+' of '+r.party+' in · '+(r.live?(r.started?'Started, joining closed · ':'')+'Hides in <span data-roomleft style="font-variant-numeric:tabular-nums">'+clock(r.msLeft-(Date.now()-at))+'</span>'+(r.reports>=3?' · Hidden from the board after 3 reports':''):'Closed or hidden');
 $('#bump').disabled=!r.live&&r.closed;$('#close').disabled=r.closed;$('#start').disabled=r.started||r.closed;$('#start').textContent=r.started?'Game started':'Start game';
 const hostRow='<div class="panel row" style="background:#0f2219;border-color:#e8c35a"><span class="avatar" style="--c:#e8c35a" aria-hidden="true">👑</span><div style="flex:1 1 220px;display:flex;flex-direction:column"><span style="color:#f3ead2;font-size:17px">'+(r.hostProfile?'<a href="'+RB.base+'/u/'+h(r.hostProfile)+'" style="color:#f3ead2">'+h(r.host)+'</a>':h(r.host))+(r.hostVerified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small muted">Host</span></div></div>';
 $('#seats').innerHTML=hostRow+(D.seats.length?D.seats.map((s)=>{const pend=s.status==='pending';const ms=pend?s.msLeft-(Date.now()-at):0;
@@ -454,7 +454,7 @@ document.addEventListener('click',async(e)=>{const b=e.target.closest('button');
 if(b.id==='bump')path='/bump';else if(b.id==='start'){if(!confirm('Start the game? No one new can join after this.'))return;path='/start';}
 else if(b.id==='close'){if(!confirm('Close this room? It leaves the board and its chat ends.'))return;path='/close';}else if(b.dataset.confirm)path='/confirm/'+b.dataset.confirm;else if(b.dataset.kick){if(!confirm('Kick this player?'))return;path='/kick/'+b.dataset.kick;}else return;
 try{D=await api('/api/manage/'+T+path,{method:'POST',body:{}});at=Date.now();draw();if(path==='/close')load();}catch(x){alert(x.message);load();}});
-setInterval(()=>{if(!D)return;document.querySelectorAll('[data-left]').forEach((el)=>{const s=D.seats.find((x)=>x.id===el.dataset.left);if(s){const ms=s.msLeft-(Date.now()-at);el.textContent=mmss(ms);if(ms<=0)load();}});},1000);
+setInterval(()=>{if(!D)return;const rl=document.querySelector('[data-roomleft]');if(rl)rl.textContent=clock(D.room.msLeft-(Date.now()-at));document.querySelectorAll('[data-left]').forEach((el)=>{const s=D.seats.find((x)=>x.id===el.dataset.left);if(s){const ms=s.msLeft-(Date.now()-at);el.textContent=mmss(ms);if(ms<=0)load();}});},1000);
 setInterval(load,5000);load();`;
   return layout(env, ctx, { title: 'Your room', nonce, body, script });
 }

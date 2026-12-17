@@ -56,7 +56,9 @@ async function apiMyReviews(env, ctx) {
   const mine = [];
   for (const r of rooms) {
     const parts = await participants(env, r.id);
-    const others = parts.filter((p) => p.userId !== ctx.user.id);
+    if (!parts.some((p) => p.userId === ctx.user.id)) continue;
+    const seen = new Set();
+    const others = parts.filter((p) => p.userId && p.userId !== ctx.user.id && !seen.has(p.userId) && seen.add(p.userId));
     if (!others.length) continue;
     const { results: rated } = await env.DB.prepare(`SELECT target_user_id FROM ratings WHERE room_id = ? AND rater_user_id = ?`).bind(r.id, ctx.user.id).all();
     const done = new Set(rated.map((x) => x.target_user_id));

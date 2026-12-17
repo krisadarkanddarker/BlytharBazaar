@@ -279,7 +279,7 @@ export async function hostAction(env, token, action, seatId) {
   } else if (action === 'start') {
     if (room.closed) return fail('This room is closed.', 409);
     await env.DB.prepare('UPDATE rooms SET started = 1 WHERE id = ?').bind(room.id).run();
-    const { results: players } = await env.DB.prepare(`SELECT DISTINCT user_id FROM seats WHERE ${ACTIVE_SEAT} AND room_id = ?2 AND user_id IS NOT NULL`).bind(now, room.id).all();
+    const { results: players } = await env.DB.prepare(`SELECT DISTINCT s.user_id FROM seats s WHERE ${ACTIVE_SEAT} AND s.room_id = ?2 AND s.user_id IS NOT NULL`).bind(now, room.id).all();
     for (const p of players) await notify(env, p.user_id, 'room', `"${room.name || `${room.team} · ${room.map}`}" just started — good luck!`, `${env.BASE_PATH}/`);
     if (room.host_user_id) await discordPing(env, room.host_user_id, `🚀 Room "${room.name || `${room.team} · ${room.map}`}" started with ${players.length} confirmed player(s).`);
   } else if (action === 'confirm') {
@@ -311,7 +311,7 @@ async function readChat(env, roomId, after) {
   const COLS = `m.id, m.name, m.is_host, m.body, m.created_at, ${VER} AS verified, ${UID} AS user_id`;
   const { results } = a
     ? await env.DB.prepare(`SELECT ${COLS} FROM room_messages m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ?2 AND m.id > ?3 ORDER BY m.id LIMIT 100`).bind(sNow, roomId, a).all()
-    : await env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM room_messages m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ?2 ORDER BY m.id DESC LIMIT 100) ORDER BY m.id`).bind(sNow, roomId).all();
+    : await env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM room_messages m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ?2 ORDER BY m.id DESC LIMIT 100) ORDER BY id`).bind(sNow, roomId).all();
   return results.map((m) => ({ id: m.id, name: m.name, host: !!m.is_host, verified: !!m.verified, userId: m.user_id || null, text: m.body, at: m.created_at }));
 }
 
