@@ -103,9 +103,8 @@ ${user ? `<span class="acct"><button class="acctbtn" type="button" data-acct ari
 </div></span>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
-<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kit-builder">Kit Builder</a>
+<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kits">Kits</a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
-<a href="${b}/kits"${active === 'kits' ? ' aria-current="page"' : ''}>Kits</a>
 </nav></header>
 ${body}
 <footer class="row small" style="justify-content:space-between;border-top:1px solid rgba(232,195,90,.2);padding-top:16px">
