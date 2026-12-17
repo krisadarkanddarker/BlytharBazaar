@@ -1,5 +1,5 @@
 // Server-rendered pages. Data loads from the JSON API in the browser.
-import { esc, randomId, MODES, TYPES, MAPS, RARITIES, PARTY_MIN, PARTY_MAX, ARENA_SETTINGS, REGIONS, LANGS } from './util.js';
+import { esc, randomId, MODES, TYPES, MAPS, RARITIES, PARTY_MIN, PARTY_MAX, ARENA_SETTINGS, REGIONS, LANGS, season } from './util.js';
 
 const CSS = `
 *{box-sizing:border-box}
@@ -86,7 +86,7 @@ ${body}
 <nav class="row" aria-label="Footer" style="gap:18px"><a href="mailto:krisadarkanddarker@gmail.com">Contact</a><a href="https://discord.gg/w4uUhQK3w8" rel="noopener">Discord</a><a href="${b}/admin">Admin</a></nav>
 </footer>
 </div>
-<script nonce="${nonce}">window.RB=${JSON.stringify({ base: b, siteKey: env.TURNSTILE_SITE_KEY, modes: MODES, types: TYPES, maps: MAPS, arena: ARENA_SETTINGS })};
+<script nonce="${nonce}">window.RB=${JSON.stringify({ base: b, siteKey: env.TURNSTILE_SITE_KEY, modes: MODES, types: TYPES, maps: MAPS, arena: ARENA_SETTINGS, season: season(env) })};
 ${CLIENT_COMMON}
 ${script}</script></body></html>`;
   return new Response(html, {
@@ -107,6 +107,14 @@ const d=await r.json().catch(()=>({error:'Unexpected reply.'}));if(!r.ok)throw n
 function clock(ms){const s=Math.max(0,Math.floor(ms/1000));const p=(n)=>(n<10?'0':'')+n;return Math.floor(s/3600)+':'+p(Math.floor(s%3600/60))+':'+p(s%60);}
 function mmss(ms){const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+((s%60)<10?'0':'')+(s%60);}
 function bot(el){return new Promise((res)=>{const go=()=>{if(!window.turnstile)return setTimeout(go,200);el.innerHTML='';const id=turnstile.render(el,{sitekey:RB.siteKey,theme:'dark',callback:()=>{}});res(()=>turnstile.getResponse(id)||'');};go();});}
+// Weekly nudge to review character levels. Shows at most once every 7 days per
+// browser, only for signed-in players who have a live character.
+(function(){try{var KEY='rb_level_nag';if(Date.now()-(+localStorage.getItem(KEY)||0)<7*864e5)return;
+fetch(RB.base+'/api/characters',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){if(!d||!d.characters.some(function(c){return c.status==='verified'||c.status==='waiting';}))return;
+var b=document.createElement('div');b.className='panel';b.style.cssText='position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;max-width:560px;width:calc(100% - 32px);display:flex;gap:12px;align-items:center;border-color:#e8c35a';
+b.innerHTML='<span style="flex:1">Character levels change every week. Check your verified characters are current.</span><a class="btn" href="'+RB.base+'/characters" style="padding:8px 14px;min-height:0">Review</a><button class="btn quiet" id="lvlx" type="button" style="min-height:0;padding:8px 10px">Later</button>';
+document.body.appendChild(b);var done=function(){try{localStorage.setItem(KEY,String(Date.now()))}catch(e){}b.remove();};
+b.querySelector('#lvlx').onclick=done;b.querySelector('a').onclick=done;}).catch(function(){});}catch(e){}})();
 const COLORS={Expedition:'#6cc7d4',Skirmish:'#bea8f2'};
 function chatBox(el,path){let last=0,stopped=false,timer;
 el.innerHTML='<div class="chatlog" data-log aria-live="polite"><p class="muted small" data-empty style="margin:0">No messages yet. Say hi.</p></div><form data-chat-form class="row" style="flex-wrap:nowrap;gap:8px;margin-top:8px"><label class="sr" for="chat-in">Message</label><input id="chat-in" type="text" maxlength="200" autocomplete="off" placeholder="Message the room" style="flex:1;min-width:0"><button class="btn" type="submit">Send</button></form><p class="err" data-cerr></p>';
@@ -285,7 +293,7 @@ $('#types').addEventListener('click',(e)=>{const b=e.target.closest('[data-t]');
 document.querySelectorAll('[data-show]').forEach((c)=>c.addEventListener('change',()=>{shown[c.dataset.show]=c.checked;$('[data-for='+c.dataset.show+']').hidden=!c.checked;}));
 const modeOf=(t)=>RB.modes.find((m)=>RB.types[m].includes(t));
 let getBot=()=>'';
-api('/api/characters').then((d)=>{const v=d.characters.filter((c)=>c.status==='verified');if(!v.length){$('#noverified').hidden=false;return;}
+api('/api/characters').then((d)=>{const v=d.characters.filter((c)=>c.status==='verified'&&c.season===RB.season);if(!v.length){$('#noverified').hidden=false;return;}
 $('#host').innerHTML=v.map((c)=>'<option value="'+h(c.id)+'">'+h(c.name)+'</option>').join('');$('#formwrap').hidden=false;drawTypes();bot($('#bot')).then((g)=>{getBot=g;});})
 .catch((e)=>{$('#noverified').hidden=false;$('#noverified').querySelector('p').textContent=e.message;});
 $('#post').addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#err').textContent='';

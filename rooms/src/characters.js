@@ -1,5 +1,5 @@
 // Character verification: users upload an inventory screenshot, admins approve or reject.
-import { json, fail, randomId, UserError, readJson, cleanName, pick, int, cleanText, sha256, ipHash, rateLimited, cookie } from './util.js';
+import { json, fail, randomId, UserError, readJson, cleanName, pick, int, cleanText, sha256, ipHash, rateLimited, cookie, season } from './util.js';
 import { adminPage, adminCodePage, CLASSES, MAX_CHARACTERS } from './account-pages.js';
 import SAMPLE_CHARACTER from './assets/sample-character.png';
 import { readNameplate, sha256Bytes } from './vision.js';
@@ -26,8 +26,8 @@ export async function characterRoutes(req, env, ctx, url, path) {
   let p;
   if (path === '/api/characters' && m === 'GET') {
     needUser(ctx);
-    const { results } = await env.DB.prepare(`SELECT id, name, cls, level, status, reason, created_at FROM characters WHERE user_id = ? AND status != 'removed' ORDER BY created_at DESC`).bind(ctx.user.id).all();
-    return json({ characters: results, max: MAX_CHARACTERS });
+    const { results } = await env.DB.prepare(`SELECT id, name, cls, level, status, reason, season, created_at FROM characters WHERE user_id = ? AND status != 'removed' ORDER BY created_at DESC`).bind(ctx.user.id).all();
+    return json({ characters: results, max: MAX_CHARACTERS, season: season(env) });
   }
   if (path === '/api/characters' && m === 'POST') {
     needUser(ctx);
@@ -44,9 +44,11 @@ export async function characterRoutes(req, env, ctx, url, path) {
     const buf = new Uint8Array(await file.arrayBuffer());
     const type = imageType(buf);
     if (!type) throw new UserError('The screenshot must be a PNG, JPEG or WEBP image.');
-    const live = await env.DB.prepare(`SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND status IN ('waiting','verified')`).bind(ctx.user.id).first();
+    // A verified character from an older season no longer holds a slot or its name.
+    const sNow = season(env);
+    const live = await env.DB.prepare(`SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND (status = 'waiting' OR (status = 'verified' AND season = ?))`).bind(ctx.user.id, sNow).first();
     if (live.n >= MAX_CHARACTERS) throw new UserError(`You already have ${MAX_CHARACTERS} characters verified or waiting. Remove one first.`);
-    const dupe = await env.DB.prepare(`SELECT id FROM characters WHERE user_id = ? AND status IN ('waiting','verified') AND lower(name) = lower(?)`).bind(ctx.user.id, name).first();
+    const dupe = await env.DB.prepare(`SELECT id FROM characters WHERE user_id = ? AND (status = 'waiting' OR (status = 'verified' AND season = ?)) AND lower(name) = lower(?)`).bind(ctx.user.id, sNow, name).first();
     if (dupe) throw new UserError('You already have that character verified or waiting.');
     // Daily limits reset at 00:00 UTC, the same moment Workers AI's free allowance resets.
     // Both are checked before anything is saved; the reply carries resetAt so the page can show a countdown.
@@ -74,17 +76,26 @@ export async function characterRoutes(req, env, ctx, url, path) {
       else {
         bot = { result: 'mismatch', name: read.name, level: read.level };
         if (read.name === name && read.level === level) {
-          const clash = await env.DB.prepare(`SELECT 1 FROM characters WHERE status = 'verified' AND lower(name) = lower(?) AND user_id != ? LIMIT 1`).bind(name, ctx.user.id).first();
+          const clash = await env.DB.prepare(`SELECT 1 FROM characters WHERE status = 'verified' AND season = ? AND lower(name) = lower(?) AND user_id != ? LIMIT 1`).bind(sNow, name, ctx.user.id).first();
           bot.result = clash ? 'clash' : 'match';
         }
       }
     }
     const now = Date.now();
     const status = bot.result === 'match' ? 'verified' : 'waiting';
-    await env.DB.prepare(`INSERT INTO characters (id, user_id, name, cls, level, status, shot_type, created_at, reviewed_at, reviewed_by, shot_hash, bot_result, bot_name, bot_level)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, ctx.user.id, name, cls, level, status, type, now, status === 'verified' ? now : null, status === 'verified' ? 'bot' : null, shotHash, bot.result, bot.name, bot.level).run();
+    await env.DB.prepare(`INSERT INTO characters (id, user_id, name, cls, level, status, shot_type, created_at, reviewed_at, reviewed_by, shot_hash, bot_result, bot_name, bot_level, season)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, ctx.user.id, name, cls, level, status, type, now, status === 'verified' ? now : null, status === 'verified' ? 'bot' : null, shotHash, bot.result, bot.name, bot.level, sNow).run();
     return json({ ok: true, id, status, bot });
+  }
+  // Levels change every week; the owner can update the number without re-verifying.
+  if ((p = path.match(/^\/api\/characters\/([\w-]{8,40})\/level$/)) && m === 'POST') {
+    needUser(ctx);
+    const b = await readJson(req);
+    const level = int(b.level, 1, 999, 'Level');
+    const r = await env.DB.prepare(`UPDATE characters SET level = ? WHERE id = ? AND user_id = ? AND status != 'removed'`).bind(level, p[1], ctx.user.id).run();
+    if (!r.meta.changes) return fail('Character not found.', 404);
+    return json({ ok: true });
   }
   if ((p = path.match(/^\/api\/characters\/([\w-]{8,40})\/remove$/)) && m === 'POST') {
     needUser(ctx);
@@ -121,8 +132,8 @@ export async function characterRoutes(req, env, ctx, url, path) {
     needAdmin(ctx);
     const { results } = await env.DB.prepare(`
       SELECT c.id, c.name, c.cls, c.level, c.created_at, c.bot_result, c.bot_name, c.bot_level, coalesce(u.display_name, 'Player') AS owner,
-        EXISTS (SELECT 1 FROM characters o WHERE o.status = 'verified' AND lower(o.name) = lower(c.name) AND o.user_id != c.user_id) AS clash
-      FROM characters c JOIN users u ON u.id = c.user_id WHERE c.status = 'waiting' ORDER BY c.created_at LIMIT 50`).all();
+        EXISTS (SELECT 1 FROM characters o WHERE o.status = 'verified' AND o.season = ? AND lower(o.name) = lower(c.name) AND o.user_id != c.user_id) AS clash
+      FROM characters c JOIN users u ON u.id = c.user_id WHERE c.status = 'waiting' ORDER BY c.created_at LIMIT 50`).bind(season(env)).all();
     const recent = await env.DB.prepare(`
       SELECT c.id, c.name, c.cls, c.level, c.reviewed_at, coalesce(u.display_name, 'Player') AS owner
       FROM characters c JOIN users u ON u.id = c.user_id WHERE c.status = 'verified' AND c.reviewed_by = 'bot' ORDER BY c.reviewed_at DESC LIMIT 20`).all();
@@ -144,9 +155,10 @@ export async function characterRoutes(req, env, ctx, url, path) {
     if (!ok) return fail('Already reviewed or removed.', 409);
     if (p[2] === 'approve') {
       // Only one account holds a name's badge. Approving here takes it from any other account.
+      const sNow = season(env);
       await env.DB.batch([
-        env.DB.prepare(`UPDATE characters SET status = 'rejected', reason = 'Verified on another account', reviewed_at = ?, reviewed_by = ? WHERE status = 'verified' AND lower(name) = lower(?) AND user_id != ?`).bind(now, ctx.user.id, c.name, c.user_id),
-        env.DB.prepare(`UPDATE characters SET status = 'verified', reason = NULL, reviewed_at = ?, reviewed_by = ? WHERE id = ?`).bind(now, ctx.user.id, c.id)
+        env.DB.prepare(`UPDATE characters SET status = 'rejected', reason = 'Verified on another account', reviewed_at = ?, reviewed_by = ? WHERE status = 'verified' AND season = ? AND lower(name) = lower(?) AND user_id != ?`).bind(now, ctx.user.id, sNow, c.name, c.user_id),
+        env.DB.prepare(`UPDATE characters SET status = 'verified', reason = NULL, season = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?`).bind(sNow, now, ctx.user.id, c.id)
       ]);
     } else {
       const reason = cleanText(b.reason, { max: 80, field: 'Reason', allowEmpty: true }) || 'Screenshot did not match';

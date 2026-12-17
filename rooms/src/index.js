@@ -4,7 +4,7 @@ import { listRooms, createRoom, myRoomLink, mySeat, takeSeat, seatAction, report
 import { boardPage, postPage, hostPage, notFoundPage } from './pages.js';
 import { authRoutes, currentUser } from './auth.js';
 import { characterRoutes } from './characters.js';
-import { profilePage } from './account-pages.js';
+import { profilePage, charactersPage } from './account-pages.js';
 
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -49,6 +49,7 @@ async function route(req, env, ctx, url, path) {
   if (path === '/' && m === 'GET') return boardPage(env, ctx);
   if (path === '/post' && m === 'GET') return postPage(env, ctx);
   if ((p = path.match(/^\/u\/([A-Za-z0-9_-]{1,40})$/)) && m === 'GET') return profilePage(env, ctx, p[1]);
+  if (path === '/characters' && m === 'GET') return charactersPage(env, ctx);
   if ((p = path.match(/^\/manage\/([A-Za-z0-9_-]+)$/)) && m === 'GET') return hostPage(env, ctx, p[1]);
 
   if (path === '/api/rooms' && m === 'GET') return listRooms(env, url);

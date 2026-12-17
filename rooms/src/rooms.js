@@ -2,7 +2,7 @@
 import {
   ROOM_TTL_MS, SEAT_PENDING_MS, MODES, TYPES, MAPS, RARITIES, PARTY_MIN, PARTY_MAX, ARENA_SETTINGS, REGIONS, LANGS,
   json, fail, randomId, sha256, cleanText, cleanName, cleanCode, pick, int,
-  UserError, ipHash, rateLimited, verifyTurnstile, readJson
+  UserError, ipHash, rateLimited, verifyTurnstile, readJson, season
 } from './util.js';
 
 // A seat counts while it is checked by the host, or while it is new and inside the host's 60-second window.
@@ -27,7 +27,7 @@ function publicRoom(r, now) {
   };
 }
 
-const HOST_VERIFIED_SQL = `(SELECT 1 FROM characters c WHERE c.user_id = r.host_user_id AND c.status = 'verified' AND lower(c.name) = lower(r.host_name) LIMIT 1)`;
+const HOST_VERIFIED_SQL = (s) => `(SELECT 1 FROM characters c WHERE c.user_id = r.host_user_id AND c.status = 'verified' AND c.season = ${s} AND lower(c.name) = lower(r.host_name) LIMIT 1)`;
 
 export async function listRooms(env, url) {
   const now = Date.now();
@@ -39,7 +39,8 @@ export async function listRooms(env, url) {
   if (Object.values(TYPES).flat().includes(q('type'))) add('team', q('type'));
   if (Object.values(MAPS).flat().includes(q('map'))) add('map', q('map'));
   if (REGIONS.includes(q('region'))) add('region', q('region'));
-  const sql = `SELECT r.*, (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id AND ${ACTIVE_SEAT}) AS taken, ${HOST_VERIFIED_SQL} AS host_verified
+  const sNow = season(env);
+  const sql = `SELECT r.*, (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id AND ${ACTIVE_SEAT}) AS taken, ${HOST_VERIFIED_SQL(sNow)} AS host_verified
     FROM rooms r WHERE ${where.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`;
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
   return json({ now, rooms: results.map((r) => publicRoom(r, now)) });
@@ -74,8 +75,8 @@ export async function createRoom(req, env, ctx) {
   const ip = await ipHash(req, env);
   const b = await readJson(req);
   await verifyTurnstile(env, b.turnstile, req);
-  const character = await env.DB.prepare("SELECT id, name FROM characters WHERE id = ? AND user_id = ? AND status = 'verified'")
-    .bind(String(b.hostCharacterId || ''), ctx.user.id).first();
+  const character = await env.DB.prepare("SELECT id, name FROM characters WHERE id = ? AND user_id = ? AND status = 'verified' AND season = ?")
+    .bind(String(b.hostCharacterId || ''), ctx.user.id, season(env)).first();
   if (!character) throw new UserError('Only verified characters can host. Pick one of your verified characters.', 403);
   const mode = pick(b.mode, MODES, 'mode');
   const type = pick(b.type, TYPES[mode], 'room type');
@@ -160,7 +161,7 @@ export async function takeSeat(req, env, ctx, roomId) {
   let characterId = null;
   if (ctx.user) {
     // A signed-in player whose name matches one of their verified characters gets the badge on this seat.
-    const c = await env.DB.prepare("SELECT id FROM characters WHERE user_id = ? AND status = 'verified' AND lower(name) = lower(?) LIMIT 1").bind(ctx.user.id, name).first();
+    const c = await env.DB.prepare("SELECT id FROM characters WHERE user_id = ? AND status = 'verified' AND season = ? AND lower(name) = lower(?) LIMIT 1").bind(ctx.user.id, season(env), name).first();
     if (c) characterId = c.id;
   }
   const now = Date.now();
