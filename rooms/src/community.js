@@ -146,35 +146,71 @@ async function apiMessagesPost(req, env, ctx, otherId) {
 
 // ---- Published kits -------------------------------------------------------
 
+// Tags players can apply to published kits. The first few are pre-seeded so
+// they show up in suggestions before anyone uses them; the rest are the
+// in-game classes.
+const PRESET_TAGS = ['Normals', 'High Roller', 'Arena', 'Bard', 'Cleric', 'Fighter', 'Rogue', 'Ranger', 'Warlock', 'Wizard'];
+
+function cleanTags(input) {
+  if (!Array.isArray(input)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const t of input.slice(0, 8)) {
+    const tag = cleanText(String(t || ''), { max: 30, field: 'Tag', allowEmpty: true }).trim();
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+  }
+  return out;
+}
+
+const kitTags = (k) => { try { return JSON.parse(k.tags || '[]'); } catch { return []; } };
+
 async function apiKitsList(env, ctx, url) {
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
   const per = 30;
   const sNow = season(env);
   const q = cleanText(url.searchParams.get('q') || '', { max: 60, field: 'Search', allowEmpty: true });
   const cls = cleanText(url.searchParams.get('cls') || '', { max: 30, field: 'Class', allowEmpty: true });
+  const tag = cleanText(url.searchParams.get('tag') || '', { max: 30, field: 'Tag', allowEmpty: true });
   const sort = url.searchParams.get('sort') || 'new';
   const order = { new: 'k.created_at DESC', old: 'k.created_at ASC', cost: 'k.cost ASC', costdesc: 'k.cost DESC', gs: 'k.gear_score DESC' }[sort] || 'k.created_at DESC';
   const where = [];
   const args = [];
   if (q) { where.push('k.name LIKE ?'); args.push(`%${q}%`); }
   if (cls) { where.push('k.cls = ?'); args.push(cls); }
-  const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at,
+  if (tag) { where.push(`EXISTS(SELECT 1 FROM json_each(k.tags) je WHERE je.value = ?)`); args.push(tag); }
+  const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at, k.tags,
       u.display_name AS poster, u.avatar_updated, u.id AS poster_id,
       EXISTS(SELECT 1 FROM characters c WHERE c.user_id = u.id AND c.status = 'verified' AND c.season = ${sNow}) AS poster_verified
     FROM published_kits k JOIN users u ON u.id = k.user_id${where.length ? ' WHERE ' + where.join(' AND ') : ''}
     ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(...args, per, (page - 1) * per).all();
   const { results: classRows } = await env.DB.prepare(`SELECT DISTINCT cls FROM published_kits WHERE cls IS NOT NULL AND cls != '' ORDER BY cls`).all();
+  const { results: tagRows } = await env.DB.prepare(`SELECT je.value AS tag, COUNT(*) AS n FROM published_kits k, json_each(k.tags) je GROUP BY je.value`).all();
   return json({
     kits: kits.map((k) => ({
       id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin,
-      gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at,
+      gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at, tags: kitTags(k),
       poster: k.poster, posterId: k.poster_id, posterVerified: !!k.poster_verified,
       posterAvatar: k.avatar_updated ? `${env.BASE_PATH}/api/avatar/${k.poster_id}?v=${k.avatar_updated}` : null
     })),
     classes: classRows.map((r) => r.cls),
+    tags: tagRows.map((r) => r.tag),
     page, hasMore: kits.length === per
   });
+}
+
+// Tag suggestions for the publish dialog: every tag ever used, most-used
+// first, with the pre-seeded tags always present.
+async function apiKitTags(env, ctx) {
+  const { results } = await env.DB.prepare(`SELECT je.value AS tag, COUNT(*) AS n FROM published_kits k, json_each(k.tags) je GROUP BY je.value`).all();
+  const counts = new Map(results.map((r) => [r.tag.toLowerCase(), { tag: r.tag, count: r.n }]));
+  for (const t of PRESET_TAGS) if (!counts.has(t.toLowerCase())) counts.set(t.toLowerCase(), { tag: t, count: 0 });
+  const tags = [...counts.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  return json({ tags });
 }
 
 async function apiKitGet(env, ctx, id) {
@@ -182,7 +218,8 @@ async function apiKitGet(env, ctx, id) {
   if (!k) return fail('Kit not found.', 404);
   return json({
     id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin,
-    payload: k.payload, gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at, poster: k.poster
+    payload: k.payload, gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at,
+    tags: kitTags(k), poster: k.poster
   });
 }
 
@@ -193,15 +230,17 @@ async function apiKitPublish(req, env, ctx) {
   const description = cleanText(b.description, { max: 500, field: 'Description', allowEmpty: true }) || null;
   const payload = String(b.payload || '');
   if (!payload || payload.length > 180000) throw new UserError('Kit data is missing or too large.');
+  const tags = cleanTags(b.tags);
   const id = randomId(12);
-  await env.DB.prepare(`INSERT INTO published_kits (id, user_id, name, description, cls, skin, payload, gear_score, cost, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`)
+  await env.DB.prepare(`INSERT INTO published_kits (id, user_id, name, description, cls, skin, payload, gear_score, cost, tags, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id, ctx.user.id, name, description,
       cleanText(b.cls || '', { max: 30, field: 'Class', allowEmpty: true }) || null,
       cleanText(b.skin || '', { max: 60, field: 'Skin', allowEmpty: true }) || null,
       payload,
       Number.isInteger(b.gearScore) ? b.gearScore : null,
       Number.isFinite(b.cost) ? Math.round(b.cost) : null,
+      tags.length ? JSON.stringify(tags) : null,
       Date.now()).run();
   return json({ ok: true, id }, 201);
 }
@@ -223,6 +262,7 @@ export async function communityRoutes(req, env, ctx, url, path) {
   if ((p = path.match(/^\/api\/friends\/([A-Za-z0-9_-]+)\/(accept|decline|remove)$/)) && m === 'POST') return apiFriendAction(env, ctx, p[1], p[2]);
   if ((p = path.match(/^\/api\/friends\/([A-Za-z0-9_-]+)\/messages$/)) && (m === 'GET' || m === 'POST')) return m === 'GET' ? apiMessagesGet(env, ctx, p[1], url) : apiMessagesPost(req, env, ctx, p[1]);
   if (path === '/api/kits' && m === 'GET') return apiKitsList(env, ctx, url);
+  if (path === '/api/kits/tags' && m === 'GET') return apiKitTags(env, ctx);
   if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'GET') return apiKitGet(env, ctx, p[1]);
   if (path === '/api/kits' && m === 'POST') return apiKitPublish(req, env, ctx);
   if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'DELETE') return apiKitDelete(env, ctx, p[1]);
