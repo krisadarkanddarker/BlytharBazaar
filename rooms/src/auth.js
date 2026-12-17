@@ -1,5 +1,5 @@
 // Sign-in: Google, Discord and emailed one-time links. Sessions live in D1; the cookie holds a random id.
-import { json, fail, randomId, sha256, cookie, UserError, readJson, verifyTurnstile, ipHash, rateLimited, cleanName, cleanText, pick, REGIONS } from './util.js';
+import { json, fail, randomId, sha256, cookie, UserError, readJson, verifyTurnstile, ipHash, rateLimited, cleanName, cleanText, pick, REGIONS, season } from './util.js';
 import { accountPage, emailConfirmPage, messagePage } from './account-pages.js';
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -124,7 +124,7 @@ async function sendLoginEmail(env, to, link) {
 export async function apiMe(env, ctx) {
   const u = ctx.user;
   if (!u) return json({ user: null });
-  const verified = await env.DB.prepare(`SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND status = 'verified'`).bind(u.id).first();
+  const verified = await env.DB.prepare(`SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND status = 'verified' AND season = ?`).bind(u.id, season(env)).first();
   return json({
     user: {
       id: u.id,

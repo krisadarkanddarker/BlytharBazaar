@@ -1,5 +1,5 @@
 // Account, email-link confirm, admin review and simple message pages.
-import { esc, randomId, REGIONS } from './util.js';
+import { esc, randomId, REGIONS, season } from './util.js';
 import { layout, notFoundPage } from './pages.js';
 
 export const CLASSES = ['Fighter', 'Barbarian', 'Rogue', 'Ranger', 'Wizard', 'Cleric', 'Bard', 'Warlock', 'Druid', 'Sorcerer'];
@@ -43,7 +43,7 @@ catch(x){$('#err').textContent=x.message;}b.disabled=false;if(window.turnstile)t
 <p class="lead">Verify up to ${MAX_CHARACTERS} characters. A reviewer checks the screenshot, then your rooms and seats show ✓ Verified.</p></div>
 <div class="row" style="align-items:flex-start;gap:24px">
 <section class="panel" style="flex:999 1 560px;display:flex;flex-direction:column;gap:16px">
-<div class="row" style="justify-content:space-between"><h2>Your characters</h2><span class="muted" id="count"></span></div>
+<div class="row" style="justify-content:space-between"><h2>Your characters</h2><span class="muted"><span id="count"></span> · <a href="${ctx.base}/characters">Manage characters →</a></span></div>
 <div id="chars" class="grid"></div>
 <div id="verify" style="display:flex;flex-direction:column;gap:14px;border-top:1px solid rgba(232,195,90,.2);padding-top:16px">
 <h3>Verify by screenshot</h3>
@@ -159,12 +159,40 @@ try{await api('/api/admin/unlock',{method:'POST',body:{code:f.code.value}});loca
   return layout(env, ctx, { title: 'Admin', nonce, body, script, active: 'account' });
 }
 
+// Verified characters page: every reviewed character, slot count, level edits, removals.
+export function charactersPage(env, ctx) {
+  const nonce = randomId(12);
+  if (!ctx.user) {
+    return layout(env, ctx, { title: 'Characters', nonce, active: 'account', body: `<h1>Characters</h1><p class="lead">Sign in first.</p><p><a class="btn" href="${ctx.base}/account">Sign in</a></p>` });
+  }
+  const sNow = season(env);
+  const body = `
+<div style="display:flex;flex-direction:column;gap:10px"><div class="eyebrow">ACCOUNT</div><h1>Characters</h1>
+<p class="lead">Season ${sNow} — the ✓ Verified badge only counts for the current season. When a new season starts, verify your characters again. Levels change every week; update them here any time.</p></div>
+<div class="row" style="justify-content:space-between;align-items:center"><h2>Your characters</h2><span class="muted" id="count"></span></div>
+<div id="chars" class="grid"></div>
+<p class="muted">Need a new one? <a href="${ctx.base}/account">Verify a character on your account page</a>.</p>`;
+  const script = `
+const S=${sNow};
+const LABEL={verified:'✓ Verified',waiting:'Waiting for review',rejected:'Not approved'};
+function state(c){if(c.status==='verified')return c.season===S?{t:'✓ Verified · Season '+c.season,c:'#6fcf8a'}:{t:'Season '+c.season+' — verify again for Season '+S,c:'#f0a35a'};return{t:LABEL[c.status]||c.status,c:c.status==='waiting'?'#f0a35a':'#9fa898'};}
+async function load(){const d=await api('/api/characters');const live=d.characters.filter((c)=>c.status==='verified'&&c.season===d.season||c.status==='waiting');
+$('#count').textContent=live.filter((c)=>c.status==='verified').length+' of '+d.max+' verified';
+$('#chars').innerHTML=d.characters.length?d.characters.map((c)=>{const s=state(c);const lv=c.status==='verified'?'<span class="row" style="gap:6px;align-items:center"><span class="muted small">Lv.</span><input type="number" min="1" max="999" value="'+c.level+'" data-lv="'+c.id+'" style="width:76px;padding:6px 8px;border-radius:8px;border:1px solid rgba(232,195,90,.3);background:#0a1610;color:#f3ead2"><button class="linkbtn" data-save="'+c.id+'" type="button">Save</button></span>':'level '+c.level;
+return '<div class="card" style="--c:'+s.c+'"><h3>'+h(c.name)+'</h3><div class="muted">'+h(c.cls)+' · '+lv+'</div><div>'+s.t+(c.reason?' <span class="muted small">('+h(c.reason)+')</span>':'')+'</div><button class="linkbtn" data-rm="'+c.id+'" type="button">Remove</button></div>';}).join(''):'<p class="muted">No characters yet.</p>';}
+$('#chars').addEventListener('click',async(e)=>{const sv=e.target.closest('[data-save]');const rm=e.target.closest('[data-rm]');
+if(sv){const inp=document.querySelector('[data-lv="'+sv.dataset.save+'"]');try{await api('/api/characters/'+sv.dataset.save+'/level',{method:'POST',body:{level:+inp.value}});load();}catch(x){alert(x.message);}}
+else if(rm&&confirm('Remove this character?')){try{await api('/api/characters/'+rm.dataset.rm+'/remove',{method:'POST'});load();}catch(x){alert(x.message);}}});
+load();`;
+  return layout(env, ctx, { title: 'Characters', nonce, body, script, active: 'account' });
+}
+
 // Public profile: what other players see. Never shows email, sign-in method, screenshots or room codes.
 export async function profilePage(env, ctx, id) {
   const u = await env.DB.prepare('SELECT id, display_name, region, about, discord_name, created_at FROM users WHERE id = ?').bind(id).first();
   if (!u) return notFoundPage(env, ctx);
   const [chars, hosted, joined] = await Promise.all([
-    env.DB.prepare("SELECT name, cls, level FROM characters WHERE user_id = ? AND status = 'verified' ORDER BY level DESC, lower(name)").bind(id).all(),
+    env.DB.prepare("SELECT name, cls, level FROM characters WHERE user_id = ? AND status = 'verified' AND season = ? ORDER BY level DESC, lower(name)").bind(id, season(env)).all(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM rooms WHERE host_user_id = ?').bind(id).first(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM seats WHERE user_id = ? AND status = 'confirmed'").bind(id).first()
   ]);

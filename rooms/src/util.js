@@ -26,6 +26,11 @@ export const ARENA_SETTINGS = [
 export const REGIONS = ['NA East', 'NA West', 'EU West', 'EU Central', 'Asia', 'Oceania', 'South America'];
 export const LANGS = ['English', 'Spanish', 'Portuguese', 'German', 'French', 'Russian', 'Korean', 'Japanese', 'Chinese', 'Other'];
 
+// Current game season. Verified characters only count while their season
+// matches this; bump SEASON in wrangler.toml when a new season starts and
+// everyone re-verifies. Patch notes announce the new season.
+export const season = (env) => Math.max(1, parseInt(env.SEASON || '11', 10) || 11);
+
 export const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 

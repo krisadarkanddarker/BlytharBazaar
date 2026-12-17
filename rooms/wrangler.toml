@@ -30,6 +30,9 @@ BASE_PATH = "/rooms"
 SITE_URL = "https://blytharbazaar.com"
 TURNSTILE_SITE_KEY = "0x4AAAAAAGzesF-kHEcVwjny" # real key, made 2026-12-17 for blytharbazaar.com (widget "Blythar Bazaar room board"); secret stays on Cloudflare
 ADMIN_EMAILS = "krisadarkanddarker@gmail.com"
+# Current game season — verified characters must match it. Bump when a new
+# season starts (patch notes announce it); everyone re-verifies.
+SEASON = "11"
 EMAIL_FROM = "Blythar Bazaar <no-reply@blytharbazaar.com>"
 # Most screenshots the bot reads per day; the rest wait for admin review.
 BOT_DAILY_LIMIT = "300"
