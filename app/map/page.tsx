@@ -10,6 +10,7 @@ import {
   describeConstraints, baseMonster, prettyId, SpawnRow,
 } from '../lib/mapData';
 import { CatIcon } from './icons';
+import { usePins, PinsPanel, PinIcon, Pin } from './pins';
 
 // ---------- data helpers ----------
 
@@ -120,6 +121,9 @@ export default function MapPage() {
   zoomRef.current = zoom;
   const drag = useRef<{ x: number; y: number; sl: number; st: number } | null>(null);
   const dragMoved = useRef(false);
+  const [pinMode, setPinMode] = useState(false);
+  const [activeCat, setActiveCat] = useState('');
+  const [editPin, setEditPin] = useState<string | null>(null);
   const [selected, setSelected] = useState<Marker | null>(null);
   const [full, setFull] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -381,6 +385,26 @@ export default function MapPage() {
   // Room names grow a little as you zoom in, so they stay readable.
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
 
+  // ----- pins (signed-in accounts only) -----
+  const pinState = usePins(mapId);
+  const floorRoomIds = useMemo(() => new Set((detail?.modules || []).filter(m => (m.floor ?? 1) === floor).map(m => m.id)), [detail, floor]);
+  const floorPins = useMemo(() => pinState.visiblePins.filter(p => p.floor === floor && floorRoomIds.has(p.room)), [pinState.visiblePins, floor, floorRoomIds]);
+  const roomName = (id: string) => { const m = (detail?.modules || []).find(x => x.id === id); return m ? m.name || prettyId(m.id) : prettyId(id); };
+  const addPin = async (room: string, fx: number, fy: number) => {
+    if (!activeCat) return;
+    let id = '';
+    await pinState.run(async () => {
+      const d = await pinState.call<{ id: string }>('/pins', 'POST', { categoryId: activeCat, map: mapId, floor, room, fx: Math.min(1, Math.max(0, fx)), fy: Math.min(1, Math.max(0, fy)) });
+      id = d.id;
+    });
+    if (id) setEditPin(id);
+  };
+  const goToPin = (p: Pin, scroll = true) => {
+    setEditPin(p.id);
+    if (scroll) document.getElementById(`tile-${p.room}`)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  };
+  useEffect(() => { setPinMode(false); }, [mapId]);
+
   // Drag with the mouse to move around the board (touch screens scroll natively).
   const onBoardDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
@@ -530,7 +554,7 @@ export default function MapPage() {
       ) : (
         <>
           <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-5 lg:items-start">
-          {/* side panel: map picker, search, floors, layers */}
+          {/* side panel: map picker, search, floors, layers, pins */}
           <aside className="lg:sticky lg:top-3 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto lg:pr-1 relative z-20">
             {/* map + mode picker (raised so the search list sits over the panels below) */}
             <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-3 relative z-20">
@@ -698,6 +722,18 @@ export default function MapPage() {
                     )}
                   </div>
                 </div>
+                <PinsPanel
+                  st={pinState}
+                  floorPins={floorPins}
+                  roomName={roomName}
+                  pinMode={pinMode}
+                  setPinMode={setPinMode}
+                  activeCat={activeCat}
+                  setActiveCat={setActiveCat}
+                  editPin={editPin}
+                  setEditPin={setEditPin}
+                  goToPin={goToPin}
+                />
               </>
             )}
           </aside>
@@ -835,7 +871,7 @@ export default function MapPage() {
                     onPointerUp={() => { drag.current = null; }}
                     onPointerLeave={() => { drag.current = null; }}
                     onClickCapture={e => { if (dragMoved.current) { e.stopPropagation(); e.preventDefault(); dragMoved.current = false; } }}
-                    className={`relative overflow-auto rounded-xl border border-[#e6c65a]/25 bg-black/30 p-1.5 h-[70vh] lg:h-[calc(100vh-7rem)] select-none cursor-grab`}
+                    className={`relative overflow-auto rounded-xl border border-[#e6c65a]/25 bg-black/30 p-1.5 h-[70vh] lg:h-[calc(100vh-7rem)] select-none ${pinMode ? 'cursor-crosshair' : 'cursor-grab'}`}
                     style={{ touchAction: 'pan-x pan-y' }}
                   >
                   <div style={{ containerType: 'inline-size', width: `${zoom * 100}%`, margin: zoom < 1 ? '0 auto' : undefined }}>
@@ -857,7 +893,14 @@ export default function MapPage() {
                           <button
                             key={m.id}
                             id={`tile-${m.id}`}
-                            onClick={() => openRoom(m.id)}
+                            onClick={e => {
+                              if (pinMode) {
+                                const r = e.currentTarget.getBoundingClientRect();
+                                addPin(m.id, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+                                return;
+                              }
+                              openRoom(m.id);
+                            }}
                             title={m.name || prettyId(m.id)}
                             className={`relative text-left rounded-md overflow-hidden border bg-black/50 hover:border-[#e6c65a]/70 transition-colors ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/80' : 'border-white/10'}`}
                             style={{ gridColumn: `span ${Math.min(sy, cols)}`, gridRow: `span ${sx}` }}
@@ -882,6 +925,12 @@ export default function MapPage() {
                             })}
                             {!loaded && <span className="absolute top-1 right-1 text-[10px] px-1.5 py-0.5 rounded bg-black/70 text-white/60">Loading</span>}
                             {h && <span className="absolute top-1 left-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#facc15] text-black">{h.points.length || '?'} found</span>}
+                            {floorPins.filter(p => p.room === m.id).map(p => (
+                              <span key={p.id} title={p.note || pinState.catById.get(p.categoryId)?.name || 'Pin'} onClick={e => { e.stopPropagation(); goToPin(p, false); }}
+                                className="absolute z-10 cursor-pointer" style={{ left: `${p.fx * 100}%`, top: `${p.fy * 100}%`, transform: 'translate(-50%, -100%)' }}>
+                                <PinIcon color={pinState.catById.get(p.categoryId)?.color || '#999'} size={editPin === p.id ? 28 : 22} ring={editPin === p.id} />
+                              </span>
+                            ))}
                             {showNames && (
                               <span className="absolute inset-0 flex flex-col items-center justify-center text-center px-1 pointer-events-none"
                                 style={{ textShadow: '0 0 2px #000, 0 0 5px #000, 0 1px 3px #000' }}>

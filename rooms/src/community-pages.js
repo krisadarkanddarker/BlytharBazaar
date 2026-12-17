@@ -52,7 +52,7 @@ load();setInterval(()=>{if(!document.hidden)load();},15000);`;
   return layout(env, ctx, { title: 'Friends', nonce, body, script, active: 'account' });
 }
 
-const KIND_LABEL = { friend: 'Friends', dm: 'Messages', seat: 'Seats', room: 'Rooms', watch: 'Watchlist' };
+const KIND_LABEL = { friend: 'Friends', dm: 'Messages', seat: 'Seats', room: 'Rooms', watch: 'Watchlist', pins: 'Map pins' };
 
 export function notificationsPage(env, ctx) {
   const nonce = randomId(12);
