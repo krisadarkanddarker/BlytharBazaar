@@ -226,7 +226,7 @@ const kitTags = (k) => { try { return JSON.parse(k.tags || '[]'); } catch { retu
 
 async function apiKitsList(env, ctx, url) {
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
-  const per = 30;
+  const per = Math.min(200, Math.max(1, parseInt(url.searchParams.get('per') || '30', 10) || 30));
   const sNow = season(env);
   const q = cleanText(url.searchParams.get('q') || '', { max: 60, field: 'Search', allowEmpty: true });
   const cls = cleanText(url.searchParams.get('cls') || '', { max: 30, field: 'Class', allowEmpty: true });
