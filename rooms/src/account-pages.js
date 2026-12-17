@@ -251,9 +251,9 @@ export async function profilePage(env, ctx, id) {
     env.DB.prepare('SELECT COUNT(*) AS n FROM rooms WHERE host_user_id = ?').bind(id).first(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM seats WHERE user_id = ? AND status IN ('in','confirmed')").bind(id).first(),
     env.DB.prepare('SELECT COUNT(*) AS n, AVG(stars) AS avg FROM ratings WHERE target_user_id = ?').bind(id).first(),
-    env.DB.prepare('SELECT name, mode, team, map, created_at, closed, expires_at FROM rooms WHERE host_user_id = ? ORDER BY created_at DESC LIMIT 10').bind(id).all(),
+    env.DB.prepare('SELECT name, mode, team, map, created_at, closed, expires_at FROM rooms WHERE host_user_id = ? ORDER BY created_at DESC LIMIT 50').bind(id).all(),
     env.DB.prepare(`SELECT r.name, r.mode, r.team, r.map, s.created_at AS at, s.status FROM seats s JOIN rooms r ON r.id = s.room_id
-      WHERE s.user_id = ? AND s.status IN ('in','confirmed') ORDER BY s.created_at DESC LIMIT 10`).bind(id).all()
+      WHERE s.user_id = ? AND s.status IN ('in','confirmed') ORDER BY s.created_at DESC LIMIT 50`).bind(id).all()
   ]);
   const list = chars.results || [];
   const own = ctx.user?.id === u.id;
@@ -263,6 +263,14 @@ export async function profilePage(env, ctx, id) {
   const since = new Date(u.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const stat = (n, label) => `<div class="panel" style="flex:1 1 140px;display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;color:#f3ead2">${n}</span><span class="muted small">${label}</span></div>`;
   const roomRow = (r, when, status) => `<div class="histrow"><span style="flex:1;min-width:0;color:#f3ead2">${esc(r.name || `${r.team} · ${r.map}`)}<span class="muted small"> · ${esc(r.mode)} · ${esc(r.type || r.team)} · ${esc(r.map)}</span></span><span class="muted small">${esc(when)}${status ? ' · ' + esc(status) : ''}</span></div>`;
+  // Show the 6 most recent rows; the rest sit behind a "Show all" toggle.
+  const roomList = (rows, key) => {
+    if (!rows.length) return '<p class="muted">None yet.</p>';
+    if (rows.length <= 6) return rows.map((r) => r.html).join('');
+    return rows.slice(0, 6).map((r) => r.html).join('') +
+      `<div data-extra="${key}" hidden>${rows.slice(6).map((r) => r.html).join('')}</div>` +
+      `<button class="linkbtn" type="button" data-more="${key}" style="align-self:flex-start">Show all ${rows.length}</button>`;
+  };
   const fmtDate = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const avatar = u.avatar_updated
     ? `<img src="${ctx.base}/api/avatar/${esc(u.id)}?v=${u.avatar_updated}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid rgba(232,195,90,.4)">`
@@ -286,9 +294,9 @@ ${list.length ? `<div class="grid">${list.map((c) => `<div class="card" style="-
 </section>
 <div class="row" style="align-items:flex-start;gap:24px">
 <section class="panel" style="flex:1 1 320px;display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Rooms hosted</h2>
-${(hostedRooms.results || []).length ? hostedRooms.results.map((r) => roomRow({ ...r, type: r.team }, fmtDate(r.created_at), r.closed || r.expires_at <= Date.now() ? 'ended' : 'live')).join('') : '<p class="muted">None yet.</p>'}</section>
+${roomList((hostedRooms.results || []).map((r) => ({ html: roomRow({ ...r, type: r.team }, fmtDate(r.created_at), r.closed || r.expires_at <= Date.now() ? 'ended' : 'live') })), 'hosted')}</section>
 <section class="panel" style="flex:1 1 320px;display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Games joined</h2>
-${(joinedRooms.results || []).length ? joinedRooms.results.map((r) => roomRow(r, fmtDate(r.at), r.status === 'confirmed' ? 'in' : 'was in')).join('') : '<p class="muted">None yet.</p>'}</section></div>
+${roomList((joinedRooms.results || []).map((r) => ({ html: roomRow(r, fmtDate(r.at), r.status === 'confirmed' ? 'in' : 'was in') })), 'joined')}</section></div>
 <section class="panel" style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="font-size:20px">Kits</h2><a class="linkbtn" href="/community-kits?author=${esc(u.id)}" style="font-size:14px">See all kits</a></div><div id="pkits"><p class="muted">Loading…</p></div></section>
 <section class="panel" style="display:flex;flex-direction:column;gap:12px"><h2 style="font-size:20px">Comments</h2>
 <div id="comments"><p class="muted">Loading…</p></div>
@@ -312,6 +320,7 @@ if(blocking&&!confirm("Block "+(${JSON.stringify(u.display_name || 'this player'
 try{if(blocking){await api('/api/me/blocks',{method:'POST',body:{userId:PID}});}else{await api('/api/me/blocks/'+PID,{method:'DELETE'});}location.reload();}catch(x){alert(x.message);}});
 const cf=$('#cform');if(cf)cf.addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#cerr').textContent='';const b=f.querySelector('[type=submit]');b.disabled=true;
 try{await api('/api/users/'+PID+'/comments',{method:'POST',body:{body:f.body.value}});f.body.value='';loadComments();}catch(x){$('#cerr').textContent=x.message;}b.disabled=false;});
+document.addEventListener('click',(e)=>{const b=e.target.closest('[data-more]');if(!b)return;const ex=document.querySelector('[data-extra="'+b.dataset.more+'"]');if(!ex)return;ex.hidden=!ex.hidden;if(!b.dataset.full)b.dataset.full=b.textContent;b.textContent=ex.hidden?b.dataset.full:'Show less';});
 loadComments();loadKits();`;
   return layout(env, ctx, { title: `${u.display_name || 'Player'} · Profile`, nonce, body, script, active: 'account' });
 }
