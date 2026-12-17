@@ -12,7 +12,8 @@ button,select,input,textarea{font-family:inherit;font-size:16px}
 .wrap{max-width:1200px;margin:0 auto;padding:32px 24px 64px;display:flex;flex-direction:column;gap:28px}
 .top{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px 20px;border:1px solid rgba(232,195,90,.22);border-radius:14px;background:rgba(7,17,12,.9)}
 .top>.row{min-height:46px}
-.brand{font-size:22px;color:#e8c35a;text-decoration:none;font-weight:600;display:inline-flex;align-items:center}
+.brand{font-size:22px;color:#e8c35a;text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:8px}
+.brand img{width:30px;height:30px;object-fit:contain}
 .nav{display:flex;align-items:center;gap:20px;min-height:34px;font-size:15px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .nav::-webkit-scrollbar{display:none}
 .nav a{color:#c9c3b0;text-decoration:none;white-space:nowrap}.nav a[aria-current]{color:#e8c35a;border-bottom:2px solid #e8c35a;padding-bottom:4px}
@@ -105,7 +106,7 @@ function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', t
 ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>' : ''}
 </head><body><div class="wrap">
 <header class="top">
-<div class="row" style="justify-content:space-between;width:100%"><a class="brand" href="${esc(site)}/">Blythar Bazaar</a>
+<div class="row" style="justify-content:space-between;width:100%"><a class="brand" href="${esc(site)}/"><img src="/Blythar.png" alt="">Blythar Bazaar</a>
 ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${b}/notifications" data-notiflink title="Notifications" style="text-decoration:none">Notifications <span class="pill wait" data-notifcount hidden style="padding:1px 7px;font-size:12px">0</span></a><a class="acctbtn" href="${b}/friends" style="text-decoration:none">Friends</a><span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
 <div class="acctmenu" data-acctmenu hidden>
 <a href="${b}/u/${esc(user.id)}">View Profile</a>
