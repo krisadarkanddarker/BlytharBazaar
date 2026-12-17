@@ -22,6 +22,7 @@ const ACCOUNT_URL = '/rooms/account';
 export default function Header() {
   const pathname = usePathname();
   const [hasAlert, setHasAlert] = useState(false);
+  const [unread, setUnread] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const acctRef = useRef<HTMLDivElement>(null);
   // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
@@ -38,6 +39,24 @@ export default function Header() {
     window.addEventListener('focus', onFocus);
     return () => { cancelled = true; window.removeEventListener('focus', onFocus); };
   }, []);
+
+  // Poll the rooms notifications feed for the unread badge (bell lives here too).
+  useEffect(() => {
+    if (!me) { setUnread(0); return; }
+    let cancelled = false;
+    const check = () => {
+      if (document.hidden) return;
+      fetch('/rooms/api/me/notifications?unread=1', { credentials: 'include' })
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (!cancelled && d) setUnread(d.unread || 0); })
+        .catch(() => {});
+    };
+    check();
+    const t = setInterval(check, 60000);
+    const onFocus = () => check();
+    window.addEventListener('focus', onFocus);
+    return () => { cancelled = true; clearInterval(t); window.removeEventListener('focus', onFocus); };
+  }, [me?.id]);
 
   const signOut = async () => {
     try { await fetch('/rooms/api/auth/logout', { method: 'POST', credentials: 'include' }); } catch { /* ignore */ }
@@ -91,7 +110,13 @@ export default function Header() {
           <div className="hidden md:flex items-center gap-1">
             {/* Desktop account */}
             {me !== undefined && me && (
-              <a href="/rooms/friends" className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-[15px] font-semibold transition-colors">Friends</a>
+              <>
+                <a href="/rooms/friends" className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-[15px] font-semibold transition-colors">Friends</a>
+                <a href="/rooms/notifications" title="Notifications" className="relative px-2.5 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 transition-colors" aria-label={`Notifications${unread ? ` (${unread} unread)` : ''}`}>
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
+                  {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#e8c35a] text-[#14110a] text-[11px] font-bold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}
+                </a>
+              </>
             )}
             {me !== undefined && (
               me ? (
@@ -166,6 +191,7 @@ export default function Header() {
               <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account')} block`}>Edit Page</a>
               <a href="/rooms/characters" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/characters')} block`}>Verified Characters</a>
               <a href="/rooms/friends" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/friends')} block`}>Friends</a>
+              <a href="/rooms/notifications" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/notifications')} block`}>Notifications{unread ? ` (${unread})` : ''}</a>
               <a href="/community-kits" onClick={() => setMenuOpen(false)} className={`${linkClass('/community-kits')} block`}>Kits</a>
               <button onClick={() => { setMenuOpen(false); signOut(); }} className="block w-full text-left px-3 py-2 text-white/70 hover:text-red-300">Sign out</button>
             </>
