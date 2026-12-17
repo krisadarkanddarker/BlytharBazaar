@@ -320,6 +320,13 @@ export default function KitBuilder() {
   const [copied, setCopied] = useState(false);
   const [me, setMe] = useState<any>(undefined);
   const [savedKits, setSavedKits] = useState<{ name: string; kit: string; cls: string }[]>([]);
+  const [pubOpen, setPubOpen] = useState(false);
+  const [pubForm, setPubForm] = useState({ name: '', description: '' });
+  const [pubMsg, setPubMsg] = useState('');
+  const [sendOpen, setSendOpen] = useState(false);
+  const [friends, setFriends] = useState<any[] | null>(null);
+  const [kitsOpen, setKitsOpen] = useState(false);
+  const [communityKits, setCommunityKits] = useState<any[] | null>(null);
   useEffect(() => {
     getMe().then(u => {
       setMe(u);
@@ -685,6 +692,72 @@ export default function KitBuilder() {
     await putAccountData('kits', next);
   };
 
+  // Publish the current build to the public kits list (rooms worker).
+  const kitPayload = () => new URLSearchParams(window.location.search).get('kit') || '';
+  const kitMeta = () => ({
+    payload: kitPayload(),
+    cls: classes.find(c => c.id === cls)?.name || cls || null,
+    skin: skins.find(s => s.id === skin)?.name || skin || null,
+    gearScore,
+    cost: totalCost,
+  });
+  const publishKit = async () => {
+    setPubMsg('');
+    const payload = kitPayload();
+    if (!payload) { setPubMsg('Build a kit first — there is nothing to publish yet.'); return; }
+    try {
+      const r = await fetch('/rooms/api/kits', {
+        method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, ...kitMeta() })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Publish failed.');
+      setPubMsg('Published! Find it on the Kits page.');
+      setPubForm({ name: '', description: '' });
+    } catch (x: any) { setPubMsg(x.message); }
+  };
+
+  const openSend = async () => {
+    setSendOpen(true);
+    if (friends === null) {
+      try {
+        const r = await fetch('/rooms/api/friends', { credentials: 'include' });
+        const d = r.ok ? await r.json() : { friends: [] };
+        setFriends(d.friends || []);
+      } catch { setFriends([]); }
+    }
+  };
+  const sendKitTo = async (f: any) => {
+    try {
+      const r = await fetch(`/rooms/api/friends/${f.id}/messages`, {
+        method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kit: { name: pubForm.name || 'Shared kit', ...kitMeta() } })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Send failed.');
+      setSendOpen(false);
+      alert(`Kit sent to ${f.name}.`);
+    } catch (x: any) { alert(x.message); }
+  };
+
+  const toggleKits = async () => {
+    setKitsOpen(o => !o);
+    if (communityKits === null) {
+      try {
+        const r = await fetch('/rooms/api/kits');
+        const d = r.ok ? await r.json() : { kits: [] };
+        setCommunityKits(d.kits || []);
+      } catch { setCommunityKits([]); }
+    }
+  };
+  const useCommunityKit = async (id: string) => {
+    try {
+      const r = await fetch(`/rooms/api/kits/${id}`);
+      const d = r.ok ? await r.json() : null;
+      if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}`;
+    } catch { /* ignore */ }
+  };
+
   const totalCost = bagCost + Object.values(kit).reduce((s, p) => s + (p.lowestAsk ?? p.fairValue ?? 0), 0);
   const kitSize = Object.keys(kit).length;
   // Sum of each equipped item's gear_score from the API (the game's own total may weight things differently)
@@ -715,6 +788,13 @@ export default function KitBuilder() {
               Save kit
             </button>
           )}
+          {me && (
+            <>
+              <button onClick={() => setPubOpen(true)} className="mt-3 ml-2 px-4 py-1.5 rounded border border-green-400/40 bg-green-400/10 text-green-300 text-sm font-bold hover:bg-green-400/20 transition-colors">Publish kit</button>
+              <button onClick={openSend} className="mt-3 ml-2 px-4 py-1.5 rounded border border-[#d4b45f]/40 bg-[#d4b45f]/10 text-[#d4b45f] text-sm font-bold hover:bg-[#d4b45f]/20 transition-colors">Send to friend</button>
+            </>
+          )}
+          <button onClick={toggleKits} className="mt-3 ml-2 px-4 py-1.5 rounded border border-purple-300/40 bg-purple-300/10 text-purple-200 text-sm font-bold hover:bg-purple-300/20 transition-colors">{kitsOpen ? 'Hide community kits' : 'Community kits'}</button>
           {me && savedKits.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <span className="text-white/40 text-xs">Saved kits:</span>
@@ -727,6 +807,71 @@ export default function KitBuilder() {
             </div>
           )}
         </header>
+
+        {/* Community kits — published builds from the room board */}
+        {kitsOpen && (
+          <div className="mb-6 bg-[#0f1d15]/95 border border-purple-300/20 rounded-xl p-4 shadow-2xl">
+            <h3 className="text-white font-bold mb-3">Community kits <span className="text-white/40 font-normal text-xs">published by players — also on the <a className="text-purple-200 underline" href="/rooms/kits">Kits page</a></span></h3>
+            {communityKits === null ? <Loader /> : communityKits.length === 0 ? (
+              <p className="text-white/40 italic text-sm">No kits published yet — build one and hit Publish kit.</p>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {communityKits.map(k => (
+                  <div key={k.id} className="rounded-lg border border-white/10 bg-white/5 p-3 flex flex-col gap-2">
+                    <div>
+                      <p className="text-[#f3ecd0] font-bold text-sm">{k.name}</p>
+                      <p className="text-white/50 text-xs">by {k.poster}{k.posterVerified ? ' ✓' : ''}</p>
+                    </div>
+                    <p className="text-white/60 text-xs">{[k.cls, k.gearScore != null ? `GS ${k.gearScore}` : null, k.cost != null ? `${k.cost.toLocaleString()}g` : null].filter(Boolean).join(' · ')}</p>
+                    {k.description && <p className="text-white/50 text-xs line-clamp-2">{k.description}</p>}
+                    <button onClick={() => useCommunityKit(k.id)} className="mt-auto px-3 py-1.5 rounded bg-purple-300/15 border border-purple-300/40 text-purple-100 text-xs font-bold hover:bg-purple-300/25 transition-colors">Use this kit</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Publish kit modal */}
+        {pubOpen && (
+          <div className="fixed inset-0 z-[9998] bg-black/70 flex items-center justify-center p-4" onClick={() => setPubOpen(false)}>
+            <div className="bg-[#0f1d15] border border-[#e6c65a]/30 rounded-xl p-5 w-full max-w-md" onClick={e => e.stopPropagation()}>
+              <h3 className="text-[#f3ecd0] font-bold text-lg mb-3" style={{ fontFamily: "Cinzel, serif" }}>Publish kit</h3>
+              <p className="text-white/50 text-xs mb-3">Class, gear score ({gearScore}) and cost ({totalCost.toLocaleString()}g) are filled in automatically.</p>
+              <div className="space-y-3">
+                <input value={pubForm.name} onChange={e => setPubForm(f => ({ ...f, name: e.target.value }))} maxLength={60} placeholder="Kit name" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
+                <textarea value={pubForm.description} onChange={e => setPubForm(f => ({ ...f, description: e.target.value }))} maxLength={500} rows={3} placeholder="Description (optional)" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
+                {pubMsg && <p className="text-green-300 text-xs">{pubMsg}</p>}
+                <div className="flex gap-2 justify-end">
+                  <button onClick={() => setPubOpen(false)} className="px-4 py-1.5 rounded border border-white/20 text-white/70 text-sm">Cancel</button>
+                  <button onClick={publishKit} className="px-4 py-1.5 rounded bg-green-500/20 border border-green-400/50 text-green-300 text-sm font-bold">Publish</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Send to friend modal */}
+        {sendOpen && (
+          <div className="fixed inset-0 z-[9998] bg-black/70 flex items-center justify-center p-4" onClick={() => setSendOpen(false)}>
+            <div className="bg-[#0f1d15] border border-[#e6c65a]/30 rounded-xl p-5 w-full max-w-sm" onClick={e => e.stopPropagation()}>
+              <h3 className="text-[#f3ecd0] font-bold text-lg mb-3" style={{ fontFamily: "Cinzel, serif" }}>Send kit to a friend</h3>
+              {friends === null ? <Loader /> : friends.length === 0 ? (
+                <p className="text-white/50 text-sm">No friends yet — <a className="text-[#e6c65a] underline" href="/rooms/friends">add some on the Friends page</a>.</p>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto">
+                  {friends.map(f => (
+                    <button key={f.id} onClick={() => sendKitTo(f)} className="w-full flex items-center gap-3 px-3 py-2 rounded-lg bg-white/5 border border-white/10 hover:border-[#e6c65a]/40 text-left">
+                      {f.avatar ? <img src={f.avatar} className="w-7 h-7 rounded-full object-cover" alt="" /> : <span className="w-7 h-7 rounded-full bg-[#1b3326] text-[#e6c65a] flex items-center justify-center text-xs font-bold">{(f.name || '?').charAt(0)}</span>}
+                      <span className="text-white/90 text-sm font-semibold">{f.name}{f.verified ? <span className="text-green-400 text-xs ml-1">✓</span> : null}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="flex justify-end mt-3"><button onClick={() => setSendOpen(false)} className="px-4 py-1.5 rounded border border-white/20 text-white/70 text-sm">Close</button></div>
+            </div>
+          </div>
+        )}
 
         {/* Book: left page = class, perks, skills, spells; right page = gear */}
         <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/15 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)] grid lg:grid-cols-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] overflow-hidden">
