@@ -1,4 +1,4 @@
-// Friends page (list, requests, chat) and the public published-kits list.
+// Friends page (list, requests, chat).
 import { esc, randomId } from './util.js';
 import { layout } from './pages.js';
 
@@ -51,25 +51,4 @@ load();`;
   return layout(env, ctx, { title: 'Friends', nonce, body, script, active: 'account' });
 }
 
-export function kitsPage(env, ctx) {
-  const nonce = randomId(12);
-  const site = env.SITE_URL || '';
-  const body = `
-<div style="display:flex;flex-direction:column;gap:10px"><div class="eyebrow">COMMUNITY</div>
-<div class="row" style="justify-content:space-between;align-items:flex-end"><div><h1>Published Kits</h1>
-<p class="lead">Loadouts players built and shared. Open one to load it straight into the Kit Builder.</p></div>
-<a class="btn" href="${site}/kit-builder">Create a kit</a></div></div>
-<div id="kits" class="grid"></div><p class="muted" id="more"></p>`;
-  const script = `
-let page=1;
-async function load(){const d=await api('/api/kits?page='+page);page++;
-$('#kits').insertAdjacentHTML('beforeend',d.kits.map((k)=>'<div class="card" style="--c:#bea8f2"><div class="row" style="gap:8px"><span class="avatar sm" style="--c:#bea8f2">'+(k.posterAvatar?'<img src="'+h(k.posterAvatar)+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover">':h((k.poster||'?').charAt(0)))+'</span><div style="flex:1;min-width:0"><h3 style="font-size:17px">'+h(k.name)+'</h3><div class="small muted"><a href="'+RB.base+'/u/'+h(k.posterId)+'" style="color:#c9c3b0">'+h(k.poster)+'</a>'+(k.posterVerified?' <span class="verified">✓ Verified</span>':'')+'</div></div></div>'+
-'<div class="muted small">'+(k.cls?h(k.cls):'')+(k.gearScore!=null?' · GS '+k.gearScore:'')+(k.cost!=null?' · '+k.cost.toLocaleString()+'g':'')+'</div>'+
-(k.description?'<p class="small" style="margin:0;color:#c9c3b0">'+h(k.description)+'</p>':'')+
-'<button class="btn" data-use="'+h(k.id)+'" type="button">Use this kit</button></div>').join(''));
-$('#more').innerHTML=d.hasMore?'<button class="linkbtn" id="next" type="button">Load more</button>':'<span class="muted">Showing all '+$('#kits').children.length+' kits.</span>';}
-document.addEventListener('click',async(e)=>{if(e.target.id==='next'){load();return;}const b=e.target.closest('[data-use]');if(!b)return;b.disabled=true;
-try{const k=await api('/api/kits/'+b.dataset.use);location.href=${JSON.stringify(site)}+'/kit-builder?kit='+encodeURIComponent(k.payload);}catch(x){alert(x.message);b.disabled=false;}});
-load();`;
-  return layout(env, ctx, { title: 'Published Kits', nonce, body, script, active: 'rooms' });
-}
+
