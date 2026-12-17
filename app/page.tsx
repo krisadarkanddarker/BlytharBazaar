@@ -159,11 +159,18 @@ export default function Home() {
       const key = watchKey(w);
       (async () => {
         try {
-          const params = new URLSearchParams({ item_id: w.itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
-          for (const [slug, val] of Object.entries(w.attrs || {})) params.set(`secondary[${slug}]`, `${val}:9999`);
+          // The market API only supports exact-match attribute filters, so we
+          // pull the cheapest listings and match rolled stats client-side.
+          const params = new URLSearchParams({ item_id: w.itemId, limit: '50', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
           const r = await fetch(`/api/ddb/v2/market?${params}`);
           const d = r.ok ? await r.json() : { body: [] };
-          const p = d.body?.[0]?.price;
+          const wanted = Object.entries(w.attrs || {});
+          const match = (d.body || []).find((l: any) => {
+            const attrs = l.attributes || {};
+            return wanted.every(([slug, val]) =>
+              Object.keys(attrs).some(k => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
+          });
+          const p = match?.price;
           if (p != null) setWatchPrices(prev => ({ ...prev, [key]: p }));
         } catch { /* ignore */ }
       })();

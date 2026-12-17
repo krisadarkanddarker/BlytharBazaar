@@ -43,6 +43,10 @@ const RARITY_COLOR: Record<string, string> = {
 };
 const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
 
+// "Gold Coin ×40, Iron Ore ×3" from a costs/materials list.
+const costText = (list: any[]) =>
+  (list || []).map(c => `${c.name || prettyId(c.item_id || '')}${c.amount > 1 ? ` ×${c.amount}` : ''}`).join(', ') || '—';
+
 // Deep link into the map page filtered to one entity's pins.
 const mapLink = (mapId: string, roomId: string, focusName?: string, focusCat?: string) =>
   `/map?map=${encodeURIComponent(mapId)}&room=${encodeURIComponent(roomId)}` +
@@ -476,6 +480,7 @@ function LootTab() {
   const [err, setErr] = useState('');
   const [attempts, setAttempts] = useState(25);
   const [party, setParty] = useState(1);
+  const [mode, setMode] = useState('best');
   const [fams, setFams] = useState<{ key: string; label: string; modes: MapRow[] }[]>([]);
   const [contDetail, setContDetail] = useState<{ id: string; name: string; locs: any[] } | null>(null);
   const [contLoading, setContLoading] = useState('');
@@ -537,21 +542,40 @@ function LootTab() {
     } catch (e: any) { setErr(e.message); }
   };
 
-  // Best available rate for the calculator: prefer High Roller tier, else drop_rate.
+  // Rate for a drop under a gamemode tier; 'best' takes the highest active tier.
+  const rateFor = (d: any, m: string) => {
+    const tiers = (d.tiers || []).filter((t: any) => t.active);
+    if (m === 'best') return Math.max(d.drop_rate ?? 0, d.conditional_drop_rate ?? 0, ...tiers.map((t: any) => t.rate ?? 0));
+    const t = tiers.find((t: any) => t.code === m);
+    return t?.rate ?? d.drop_rate ?? d.conditional_drop_rate ?? 0;
+  };
+
+  // Best available rate for the calculator across every monster that drops it.
   const calc = useMemo(() => {
     if (!sources?.drops?.length) return null;
-    const d = sources.drops[0];
-    const hr = (d.tiers || []).find((t: any) => t.code === 'hr' && t.active);
-    const n = (d.tiers || []).find((t: any) => t.code === 'normal' && t.active);
-    const p = hr?.rate ?? n?.rate ?? d.drop_rate ?? d.conditional_drop_rate ?? 0;
-    if (!p) return null;
+    let best: any = null, bp = 0;
+    for (const d of sources.drops) {
+      const p = rateFor(d, mode);
+      if (p > bp) { bp = p; best = d; }
+    }
+    if (!bp) return null;
     const rolls = Math.max(1, attempts) * Math.max(1, party);
-    return { p, chance: 1 - Math.pow(1 - p, rolls), expected: rolls * p, monster: d.name, luck: d.luck_applies };
-  }, [sources, attempts, party]);
+    return { p: bp, chance: 1 - Math.pow(1 - bp, rolls), expected: rolls * bp, monster: best.name, luck: best.luck_applies };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sources, attempts, party, mode]);
 
-  const drops: any[] = sources?.drops || [];
+  const drops: any[] = useMemo(() =>
+    [...(sources?.drops || [])].sort((a, b) => rateFor(b, 'best') - rateFor(a, 'best')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sources]);
   const containers: any[] = sources?.containers || [];
   const spawns: any[] = sources?.world_spawns || [];
+  const merch = sources?.merchants || {};
+  const merchBuy: any[] = merch.buy || [];
+  const merchCraft: any[] = merch.craft || [];
+  const usedIn: any[] = sources?.used_in || [];
+  const quests = sources?.quests || {};
+  const questRows: any[] = [...(quests.rewarded_by || []), ...(quests.required_by || [])];
 
   return (
     <div>
@@ -578,10 +602,14 @@ function LootTab() {
       {item && (
         <div className="max-w-4xl mx-auto flex flex-col gap-4">
           <div className="bb-panel p-4 flex items-center gap-3">
-            {item.icon_url && <img src={item.icon_url} alt="" className="w-12 h-12 object-contain" />}
+            {item.icon_url && <img src={item.icon_url} alt="" className="w-14 h-14 object-contain" />}
             <div className="min-w-0 flex-1">
-              <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: 'Cinzel, serif' }}>{item.name}</h3>
-              <a href={`/item-check?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#bea8f2] text-xs font-bold hover:underline">Open in Item Check →</a>
+              <h3 className="text-lg font-bold" style={{ fontFamily: 'Cinzel, serif', color: RARITY_COLOR[item.rarity] || '#f3ecd0' }}>{item.name}</h3>
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+                <a href={`/item-check?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#bea8f2] font-bold hover:underline">Item Check →</a>
+                <a href={`/market?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#6cc7d4] font-bold hover:underline">Market →</a>
+                {item.rarity && <span className="font-bold" style={{ color: RARITY_COLOR[item.rarity] }}>{item.rarity}</span>}
+              </div>
             </div>
             <button onClick={() => { setItem(null); setSources(null); }} className="text-white/50 hover:text-white text-xl">×</button>
           </div>
@@ -599,6 +627,15 @@ function LootTab() {
                     {calc.luck ? ' (Luck applies)' : ''} — per drop attempt.
                   </p>
                   <div className="flex flex-wrap items-center gap-3 mb-3">
+                    <label className="text-xs text-white/60">Mode
+                      <select value={mode} onChange={e => setMode(e.target.value)} className="ml-1 px-2 py-1 bg-[#0a1610] border border-[#e8c35a]/40 rounded text-sm text-[#f3ecd0]">
+                        <option value="best">Best rate</option>
+                        <option value="normal">Normal</option>
+                        <option value="hr">High Roller</option>
+                        <option value="s2r">Squire to Riches</option>
+                        <option value="adv">Adventure</option>
+                      </select>
+                    </label>
                     <label className="text-xs text-white/60">Runs <input type="number" min={1} max={1000} value={attempts} onChange={e => setAttempts(Math.max(1, +e.target.value || 1))} className="w-20 ml-1 px-2 py-1 bg-[#0a1610] border border-[#e8c35a]/40 rounded text-sm text-[#f3ecd0]" /></label>
                     <label className="text-xs text-white/60">Party size <input type="number" min={1} max={6} value={party} onChange={e => setParty(Math.min(6, Math.max(1, +e.target.value || 1)))} className="w-16 ml-1 px-2 py-1 bg-[#0a1610] border border-[#e8c35a]/40 rounded text-sm text-[#f3ecd0]" /></label>
                     <span className="text-white/40 text-xs">= {attempts * party} rolls</span>
@@ -631,10 +668,20 @@ function LootTab() {
                         {mid
                           ? <a href={`/compendium?tab=monsters&open=${encodeURIComponent(mid)}`} className="text-sm font-semibold text-[#f3ecd0] hover:text-[#e8c35a] hover:underline" title="Open this monster in the Compendium">{d.name || mid}</a>
                           : <span className="text-sm font-semibold text-[#f3ecd0]">{d.name || 'Unknown'}</span>}
-                        <span className="text-xs text-white/60">{pct(d.drop_rate ?? d.conditional_drop_rate ?? 0)}{d.luck_applies ? ' · luck applies' : ''}</span>
+                        <span className="text-xs text-white/60">{pct(rateFor(d, 'best'))}{d.luck_applies ? ' · luck applies' : ''}</span>
                         {(d.tiers || []).filter((t: any) => t.active).map((t: any) => (
                           <span key={t.code} className="text-[10px] px-1.5 py-0.5 rounded border" style={{ borderColor: t.color || '#888', color: t.color || '#aaa' }}>{t.label}: {pct(t.rate)}</span>
                         ))}
+                        {(d.rarities || []).length > 0 && (
+                          <details className="w-full text-[11px]">
+                            <summary className="cursor-pointer text-white/40 hover:text-white/70 select-none">by rarity</summary>
+                            <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 pl-2">
+                              {d.rarities.map((r: any) => (
+                                <span key={r.rarity} style={{ color: RARITY_COLOR[r.rarity] || '#d1d5db' }}>{r.rarity} {pct(r.drop_rate)}</span>
+                              ))}
+                            </div>
+                          </details>
+                        )}
                       </div>
                     );
                   })}
@@ -660,7 +707,10 @@ function LootTab() {
                 </div>
                 {contDetail && (
                   <div className="mt-3 pt-3 border-t border-white/10">
-                    <p className="text-sm font-semibold text-[#f3ecd0] mb-2">{contDetail.name} — spawn rooms</p>
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-sm font-semibold text-[#f3ecd0]">{contDetail.name} — spawn rooms</p>
+                      <a href={`/compendium?tab=containers&c=${encodeURIComponent(contDetail.id)}`} className="text-[#bea8f2] text-xs font-bold hover:underline">Open in Compendium →</a>
+                    </div>
                     {contDetail.locs.length === 0 && <p className="text-white/40 text-xs">No spawn data.</p>}
                     <div className="space-y-2">
                       {contDetail.locs.map((l: any, i: number) => {
@@ -708,6 +758,57 @@ function LootTab() {
                   ))}
                 </div>
               </div>
+
+              {/* merchants */}
+              {(merchBuy.length > 0 || merchCraft.length > 0) && (
+                <div className="bb-panel p-4">
+                  <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Merchants</p>
+                  <div className="space-y-2">
+                    {merchBuy.map((m, i) => (
+                      <div key={`b${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <span className="text-[#f3ecd0] font-semibold">{m.name || prettyId(m.merchant_id)}</span>
+                        <span className="text-xs text-white/60">sells for {costText(m.costs || m.materials || [])}{m.item_count > 1 ? ` ×${m.item_count}` : ''}{m.rarity && m.rarity !== 'common' ? ` · ${m.rarity}` : ''}</span>
+                      </div>
+                    ))}
+                    {merchCraft.map((m, i) => (
+                      <div key={`c${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <span className="text-[#f3ecd0] font-semibold">{m.name || prettyId(m.merchant_id)}</span>
+                        <span className="text-xs text-white/60">crafts it: {costText(m.costs || m.materials || [])}</span>
+                        <a href="/crafting" className="text-[#bea8f2] text-xs font-bold hover:underline">Crafting →</a>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* crafting uses + quests */}
+              {(usedIn.length > 0 || questRows.length > 0) && (
+                <div className="bb-panel p-4">
+                  <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Also</p>
+                  <div className="space-y-2">
+                    {usedIn.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold text-white/60 mb-1">Crafting material for</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {usedIn.map((u, i) => (
+                            <ItemLink key={u.item_id || i} id={u.archetype || u.item_id} name={`${u.name || u.item_id}${u.amount > 1 ? ` ×${u.amount}` : ''}`} icon={u.icon_url} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {questRows.length > 0 && (
+                      <div>
+                        <p className="text-xs font-semibold text-white/60 mb-1">Quests</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {questRows.map((qq, i) => (
+                            <span key={i} className={locChip}>{qq.name || prettyId(qq.id || qq.quest_id)}</span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -726,8 +827,9 @@ function ContainerCard({ c, onOpen }: { c: any; onOpen: () => void }) {
         : <span className="w-11 h-11 rounded bg-white/5 shrink-0 flex items-center justify-center text-white/25 text-lg" style={{ fontFamily: 'Cinzel, serif' }}>?</span>}
       <div className="min-w-0 flex-1">
         <p className="text-[#f3ecd0] font-bold text-sm truncate">{c.name}</p>
-        <p className="text-[11px] text-white/40">{c.model_url ? '3D model · ' : ''}loot container</p>
+        <p className="text-[11px] text-white/40 truncate">{c.model_url ? '3D model · ' : ''}{(c.dungeons || []).map((d: string) => prettyId(d)).join(', ') || 'loot container'}</p>
       </div>
+      {c.spawn_count > 1 && <span className="text-[11px] text-white/40 shrink-0" title="Spawn points">×{c.spawn_count}</span>}
     </button>
   );
 }
@@ -853,6 +955,9 @@ function ContainersTab() {
   const [rows, setRows] = useState<any[] | null>(null);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
+  const [dun, setDun] = useState('');
+  const [modelOnly, setModelOnly] = useState(false);
+  const [sort, setSort] = useState<'name' | 'spawns'>('name');
   const [open, setOpen] = useState<any | null>(null);
   const openParam = useRef<string | null>(null);
 
@@ -871,17 +976,42 @@ function ContainersTab() {
     return () => { dead = true; };
   }, []);
 
+  const dungeons = useMemo(() => {
+    const s = new Set<string>();
+    (rows || []).forEach(c => (c.dungeons || []).forEach((d: string) => s.add(d)));
+    return [...s].sort();
+  }, [rows]);
+
   const list = useMemo(() => {
     if (!rows) return [];
     const term = q.trim().toLowerCase();
-    const g = term ? rows.filter(c => (c.name || '').toLowerCase().includes(term) || c.id.toLowerCase().includes(term.replace(/\s+/g, '_'))) : rows;
-    return g.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [rows, q]);
+    const g = rows.filter(c => {
+      if (term && !(c.name || '').toLowerCase().includes(term) && !c.id.toLowerCase().includes(term.replace(/\s+/g, '_'))) return false;
+      if (dun && !(c.dungeons || []).includes(dun)) return false;
+      if (modelOnly && !c.model_url) return false;
+      return true;
+    });
+    g.sort((a, b) => sort === 'spawns'
+      ? (b.spawn_count || 0) - (a.spawn_count || 0) || (a.name || '').localeCompare(b.name || '')
+      : (a.name || '').localeCompare(b.name || ''));
+    return g;
+  }, [rows, q, dun, modelOnly, sort]);
+
+  const selCls = 'px-2 py-1.5 bg-[#0a1610] border border-[#e8c35a]/30 rounded text-xs text-[#f3ecd0]';
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search containers — chests, corpses, plants…" className={`${inputCls} w-64`} />
+        <select value={dun} onChange={e => setDun(e.target.value)} className={selCls}>
+          <option value="">All dungeons</option>
+          {dungeons.map(d => <option key={d} value={d}>{prettyId(d)}</option>)}
+        </select>
+        <button onClick={() => setModelOnly(m => !m)} className={chip(modelOnly, '#6cc7d4')} style={chipStyle(modelOnly, '#6cc7d4')}>3D model</button>
+        <select value={sort} onChange={e => setSort(e.target.value as 'name' | 'spawns')} className={selCls}>
+          <option value="name">Sort: A–Z</option>
+          <option value="spawns">Sort: most spawns</option>
+        </select>
         <span className="text-white/40 text-xs ml-auto">{list.length} containers</span>
       </div>
       {rows === null && !err && <p className="text-white/50 text-center py-10">Opening the containers…</p>}
