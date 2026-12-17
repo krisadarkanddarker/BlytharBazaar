@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  loadCraftCatalog, craftCosts, recipeProfit, marketValue,
+  loadCraftCatalog, craftCosts, recipeProfit, loadMarketPrices,
+  marketCostMap, marketFairMap,
   loadWatchedCrafts, loadCraftHistory, pushCraftHistory,
 } from '../lib/crafting';
 
@@ -26,20 +27,19 @@ export default function CraftTicker() {
     computing.current = true;
     try {
       const cat = await loadCraftCatalog();
-      const costs = craftCosts(cat);
+      const infos = await loadMarketPrices(
+        [...new Set(keys.flatMap(k => {
+          const r = cat.recipes.find(x => x.key === k);
+          return r ? [r.resultId, ...r.materials.map(m => m.itemId)] : [];
+        }))],
+      );
+      const costs = craftCosts(cat, marketCostMap(infos));
+      const fair = marketFairMap(infos);
       const out: Row[] = [];
       for (const k of keys) {
         const r = cat.recipes.find(x => x.key === k);
         if (!r) continue;
-        // Market values for items merchant prices don't cover.
-        const market = new Map<string, number>();
-        const ids = [r.resultId, ...r.materials.map(m => m.itemId)];
-        await Promise.all(ids.map(async id => {
-          if (cat.prices.buy.has(id) || cat.prices.sell.has(id)) return;
-          const v = await marketValue(id);
-          if (v != null) market.set(id, v);
-        }));
-        const p = recipeProfit(r, costs, cat.prices, market);
+        const p = recipeProfit(r, costs, cat.prices, fair);
         if (p.missing.length) continue;
         pushCraftHistory(k, p.profit);
         out.push({

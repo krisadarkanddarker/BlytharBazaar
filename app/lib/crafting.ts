@@ -139,20 +139,88 @@ export function pushCraftHistory(key: string, profit: number) {
 }
 
 // Market fair value via price-checks (cached upstream). Returns gold per unit.
-const marketCache = new Map<string, Promise<number | null>>();
-export function marketValue(itemId: string): Promise<number | null> {
+export type MarketInfo = { ask: number | null; fair: number | null };
+
+const marketCache = new Map<string, Promise<MarketInfo | null>>();
+export function marketInfo(itemId: string): Promise<MarketInfo | null> {
   let p = marketCache.get(itemId);
   if (!p) {
     p = ddb(`v2/price-checks?item_id=${encodeURIComponent(itemId)}&locale=en`)
       .then(j => {
         const v = bodyOf(j)?.valuation;
-        const val = v?.fair_value ?? v?.lowest_ask ?? null;
-        return typeof val === 'number' && val > 0 ? val : null;
+        if (!v) return null;
+        const ask = typeof v.lowest_ask === 'number' && v.lowest_ask > 0 ? v.lowest_ask : null;
+        const fair = typeof v.fair_value === 'number' && v.fair_value > 0 ? v.fair_value : ask;
+        return { ask, fair };
       })
       .catch(() => null);
     marketCache.set(itemId, p);
   }
   return p;
+}
+// Back-compat: single number = fair value.
+export function marketValue(itemId: string): Promise<number | null> {
+  return marketInfo(itemId).then(m => m?.fair ?? null);
+}
+
+// Bulk market pricing with a localStorage cache (~10 min TTL) so repeat visits
+// and the home ticker don't re-hit the rate-limited upstream.
+const MKT_KEY = 'bb_craft_market_v1';
+const MKT_TTL = 10 * 60_000;
+type MktStore = { ts: number; data: Record<string, [number | null, number | null]> };
+function loadMktStore(): MktStore {
+  try { if (typeof localStorage === 'undefined') return { ts: 0, data: {} }; const s = JSON.parse(localStorage.getItem(MKT_KEY) || '{}'); return { ts: s.ts || 0, data: s.data || {} }; } catch { return { ts: 0, data: {} }; }
+}
+function saveMktStore(s: MktStore) {
+  try { localStorage.setItem(MKT_KEY, JSON.stringify(s)); } catch { /* ignore */ }
+}
+
+// Fetch market info for many items, 6 at a time, reporting progress.
+// `costOf` picks which field counts as acquisition cost (ask, falling back to fair).
+export async function loadMarketPrices(
+  ids: string[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<Map<string, MarketInfo>> {
+  const out = new Map<string, MarketInfo>();
+  const store = loadMktStore();
+  const fresh = Date.now() - store.ts < MKT_TTL;
+  const queue = [...new Set(ids)].filter(id => {
+    if (fresh && store.data[id]) {
+      const [ask, fair] = store.data[id];
+      out.set(id, { ask, fair });
+      return false;
+    }
+    return true;
+  });
+  const total = queue.length;
+  let done = 0;
+  onProgress?.(0, total);
+  const worker = async () => {
+    while (queue.length) {
+      const id = queue.shift()!;
+      const info = await marketInfo(id);
+      if (info) {
+        out.set(id, info);
+        store.data[id] = [info.ask, info.fair];
+      }
+      done++;
+      onProgress?.(done, total);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  store.ts = Date.now();
+  saveMktStore(store);
+  return out;
+}
+
+// All item ids a catalog touches (results + materials).
+export function catalogItemIds(cat: { recipes: Recipe[] }): string[] {
+  const s = new Set<string>();
+  for (const r of cat.recipes) {
+    s.add(r.resultId);
+    for (const m of r.materials) s.add(m.itemId);
+  }
+  return [...s];
 }
 
 export type CostMaps = {
@@ -163,9 +231,22 @@ export type CostMaps = {
   unknown: Set<string>;
 };
 
+// Derive per-item maps from MarketInfo: cost = lowest ask (what you pay),
+// value = fair value (what it's worth).
+export function marketCostMap(infos: Map<string, MarketInfo>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const [id, i] of infos) { const c = i.ask ?? i.fair; if (c != null) m.set(id, c); }
+  return m;
+}
+export function marketFairMap(infos: Map<string, MarketInfo>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const [id, i] of infos) { const v = i.fair ?? i.ask; if (v != null) m.set(id, v); }
+  return m;
+}
+
 // Cheapest way to obtain one unit of `itemId`, recursively allowing crafted
-// intermediates. `market` optionally supplies live valuations; merchant prices
-// and recipes come from the catalog. Depth-limited against cycles.
+// intermediates. `market` optionally supplies live buy costs (lowest ask);
+// merchant prices and recipes come from the catalog. Depth-limited vs cycles.
 export function craftCosts(
   catalog: { recipes: Recipe[]; prices: PriceMaps; byResult: Map<string, Recipe[]> },
   market?: Map<string, number>,
@@ -225,7 +306,7 @@ export function recipeProfit(
   r: Recipe,
   costs: CostMaps,
   prices: PriceMaps,
-  market?: Map<string, number>,
+  marketFair?: Map<string, number>,
 ): Profit {
   let matCost = 0;
   const missing: Mat[] = [];
@@ -234,11 +315,11 @@ export function recipeProfit(
     if (c == null) missing.push(m);
     else matCost += c * m.amount;
   }
-  // Revenue: merchant sell-back first (guaranteed), else market fair value.
+  // Revenue: market fair value first, merchant sell-back as fallback.
+  const mv = marketFair?.get(r.resultId);
   const ms = prices.sell.get(r.resultId);
-  const mv = market?.get(r.resultId);
-  const revenue = ms ?? mv ?? 0;
-  const valueSrc = ms != null ? 'merchant' : mv != null ? 'market' : 'none';
+  const revenue = mv ?? ms ?? 0;
+  const valueSrc = mv != null ? 'market' : ms != null ? 'merchant' : 'none';
   const profit = revenue - matCost;
   return { recipe: r, matCost, revenue, profit, margin: revenue > 0 ? profit / revenue : 0, missing, valueSrc };
 }
