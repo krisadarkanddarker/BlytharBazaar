@@ -52,15 +52,15 @@ load();setInterval(()=>{if(!document.hidden)load();},15000);`;
   return layout(env, ctx, { title: 'Friends', nonce, body, script, active: 'account' });
 }
 
-const KIND_LABEL = { friend: 'Friends', dm: 'Messages', seat: 'Seats', room: 'Rooms' };
+const KIND_LABEL = { friend: 'Friends', dm: 'Messages', seat: 'Seats', room: 'Rooms', watch: 'Watchlist' };
 
 export function notificationsPage(env, ctx) {
   const nonce = randomId(12);
   if (!ctx.user) {
-    return layout(env, ctx, { title: 'Alerts', nonce, active: 'account', body: `<h1>Alerts</h1><p class="lead">Sign in to see friend requests, messages and room updates.</p><p><a class="btn" href="${ctx.base}/account">Sign in</a></p>` });
+    return layout(env, ctx, { title: 'Notifications', nonce, active: 'account', body: `<h1>Notifications</h1><p class="lead">Sign in to see friend requests, messages and room updates.</p><p><a class="btn" href="${ctx.base}/account">Sign in</a></p>` });
   }
   const body = `
-<div style="display:flex;flex-direction:column;gap:10px"><div class="eyebrow">ALERTS</div>
+<div style="display:flex;flex-direction:column;gap:10px"><div class="eyebrow">NOTIFICATIONS</div>
 <div class="row" style="justify-content:space-between;align-items:center"><div><h1>Notifications</h1>
 <p class="lead">Friend requests, messages, seat confirmations and room updates.</p></div>
 <button class="btn quiet" id="readall" type="button">Mark all read</button></div></div>
@@ -72,7 +72,7 @@ async function load(){try{const d=await api('/api/me/notifications');
 $('#notifs').innerHTML=d.notifications.length?d.notifications.map((n)=>'<div class="row" style="justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid rgba(232,195,90,.12)'+(n.read?'':';background:rgba(232,195,90,.06)')+'"><div style="min-width:0"><span class="tag plain" style="margin-right:8px">'+h(KIND[n.kind]||n.kind)+'</span><span style="color:#f3ead2">'+h(n.text)+'</span></div><span class="row" style="gap:10px;flex:none"><span class="muted small">'+ago2(n.at)+'</span>'+(n.link?'<a class="linkbtn" href="'+h(n.link)+'">Open</a>':'')+'</span></div>').join(''):'<p class="muted">Nothing yet — friend requests, messages and room updates show up here.</p>';}catch(x){showFail($('#notifs'),x.message,load);}}
 $('#readall').addEventListener('click',async()=>{try{await api('/api/me/notifications/read',{method:'POST',body:{all:true}});load();document.querySelectorAll('[data-notifcount]').forEach((el)=>{el.hidden=true;});}catch(x){alert(x.message);}});
 load();`;
-  return layout(env, ctx, { title: 'Alerts', nonce, body, script, active: 'account' });
+  return layout(env, ctx, { title: 'Notifications', nonce, body, script, active: 'account' });
 }
 
 
