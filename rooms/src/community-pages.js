@@ -33,7 +33,7 @@ function personBtn(u,extra){return '<button class="linkbtn" data-p="'+u.id+'" st
 let loading=false;
 async function load(){if(loading)return;loading=true;try{const d=await api('/api/friends');D=d;
 $('#reqs').innerHTML=(d.incoming.length||d.outgoing.length)?(d.incoming.map((u)=>'<div class="panel row" style="padding:10px;gap:8px">'+personBtn(u)+'<span class="row" style="gap:6px"><button class="btn green" data-act="accept" data-id="'+u.id+'" style="padding:6px 10px;min-height:0">Accept</button><button class="btn quiet" data-act="decline" data-id="'+u.id+'" style="padding:6px 10px;min-height:0">Decline</button></span></div>').join('')+d.outgoing.map((u)=>'<div class="panel row" style="padding:10px;gap:8px">'+personBtn(u)+'<span class="muted small">waiting…</span><button class="linkbtn" data-act="remove" data-id="'+u.id+'">Cancel</button></div>').join('')):'<p class="muted">No requests.</p>';
-$('#flist').innerHTML=d.friends.length?d.friends.map((u)=>personBtn(u,(u.unread?'<span class="pill wait">'+u.unread+'</span>':''))).join(''):'<p class="muted">No friends yet — add someone by their display name.</p>';}finally{loading=false;}}
+$('#flist').innerHTML=d.friends.length?d.friends.map((u)=>personBtn(u,(u.unread?'<span class="pill wait">'+u.unread+'</span>':'')+'<a class="linkbtn" href="'+RB.base+'/u/'+u.id+'" style="font-size:13px">Profile</a><button class="linkbtn" data-act="remove" data-id="'+u.id+'" title="Remove friend">Remove</button>')).join(''):'<p class="muted">No friends yet — add someone by their display name.</p>';}finally{loading=false;}}
 $('#addf').addEventListener('submit',async(e)=>{e.preventDefault();$('#aerr').textContent='';$('#aok').textContent='';try{const d=await api('/api/friends/requests',{method:'POST',body:{name:e.target.name.value}});e.target.name.value='';$('#aok').textContent=d.accepted?'They had already asked you — you are now friends!':'Request sent.';load();}catch(x){$('#aerr').textContent=x.message;}});
 document.addEventListener('click',async(e)=>{const a=e.target.closest('[data-act]');if(a){try{await api('/api/friends/'+a.dataset.id+'/'+a.dataset.act,{method:'POST',body:{}});load();}catch(x){alert(x.message);}return;}
 const p=e.target.closest('[data-p]');if(p){cur=p.dataset.p;last=0;clearInterval(timer);const f=(D?D.friends.concat(D.incoming):[]).find((x)=>x.id===cur)||{id:cur,name:'Friend'};
@@ -50,6 +50,29 @@ async function poll(){if(!cur)return;try{const d=await api('/api/friends/'+cur+'
 $('#cform').addEventListener('submit',async(e)=>{e.preventDefault();const inp=$('#din');const t=inp.value.trim();if(!t)return;$('#derr').textContent='';try{await api('/api/friends/'+cur+'/messages',{method:'POST',body:{text:t}});inp.value='';await poll();}catch(x){$('#derr').textContent=x.message;}});
 load();setInterval(()=>{if(!document.hidden)load();},15000);`;
   return layout(env, ctx, { title: 'Friends', nonce, body, script, active: 'account' });
+}
+
+const KIND_LABEL = { friend: 'Friends', dm: 'Messages', seat: 'Seats', room: 'Rooms' };
+
+export function notificationsPage(env, ctx) {
+  const nonce = randomId(12);
+  if (!ctx.user) {
+    return layout(env, ctx, { title: 'Alerts', nonce, active: 'account', body: `<h1>Alerts</h1><p class="lead">Sign in to see friend requests, messages and room updates.</p><p><a class="btn" href="${ctx.base}/account">Sign in</a></p>` });
+  }
+  const body = `
+<div style="display:flex;flex-direction:column;gap:10px"><div class="eyebrow">ALERTS</div>
+<div class="row" style="justify-content:space-between;align-items:center"><div><h1>Notifications</h1>
+<p class="lead">Friend requests, messages, seat confirmations and room updates.</p></div>
+<button class="btn quiet" id="readall" type="button">Mark all read</button></div></div>
+<div id="notifs" class="panel" style="display:flex;flex-direction:column;gap:4px"><p class="muted">Loading…</p></div>`;
+  const script = `
+const KIND=${JSON.stringify(KIND_LABEL)};
+function ago2(t){const m=Math.round((Date.now()-t)/60000);if(m<1)return'just now';if(m<60)return m+'m ago';const h2=Math.round(m/60);if(h2<24)return h2+'h ago';return Math.round(h2/24)+'d ago';}
+async function load(){const d=await api('/api/me/notifications');
+$('#notifs').innerHTML=d.notifications.length?d.notifications.map((n)=>'<div class="row" style="justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid rgba(232,195,90,.12)'+(n.read?'':';background:rgba(232,195,90,.06)')+'"><div style="min-width:0"><span class="tag plain" style="margin-right:8px">'+h(KIND[n.kind]||n.kind)+'</span><span style="color:#f3ead2">'+h(n.text)+'</span></div><span class="row" style="gap:10px;flex:none"><span class="muted small">'+ago2(n.at)+'</span>'+(n.link?'<a class="linkbtn" href="'+h(n.link)+'">Open</a>':'')+'</span></div>').join(''):'<p class="muted">Nothing yet — friend requests, messages and room updates show up here.</p>';}
+$('#readall').addEventListener('click',async()=>{try{await api('/api/me/notifications/read',{method:'POST',body:{all:true}});load();document.querySelectorAll('[data-notifcount]').forEach((el)=>{el.hidden=true;});}catch(x){alert(x.message);}});
+load();`;
+  return layout(env, ctx, { title: 'Alerts', nonce, body, script, active: 'account' });
 }
 
 

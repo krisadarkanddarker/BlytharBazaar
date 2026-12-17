@@ -2,7 +2,7 @@
 import {
   ROOM_TTL_MS, SEAT_PENDING_MS, MODES, TYPES, MAPS, RARITIES, PARTY_MIN, PARTY_MAX, ARENA_SETTINGS, REGIONS, LANGS,
   json, fail, randomId, sha256, cleanText, cleanName, cleanCode, pick, int,
-  UserError, ipHash, rateLimited, verifyTurnstile, readJson, season
+  UserError, ipHash, rateLimited, verifyTurnstile, readJson, season, notify, discordPing
 } from './util.js';
 
 // A seat counts while it is checked by the host, or while it is new and inside the host's 60-second window.
@@ -23,6 +23,7 @@ function publicRoom(r, now) {
     host: r.host_name, hostVerified: !!r.host_verified, hostProfile: r.host_user_id || null, region: r.region, lang: r.lang,
     party: r.max_players, filled: Math.min(r.max_players, r.players_now + (r.taken || 0)),
     extras: parseExtras(r.extras), verifiedOnly: !!r.verified_only, started: !!r.started,
+    hostRating: r.host_rating != null ? Math.round(r.host_rating * 10) / 10 : null,
     createdAt: r.created_at, expiresAt: r.expires_at, msLeft: Math.max(0, r.expires_at - now)
   };
 }
@@ -39,8 +40,12 @@ export async function listRooms(env, url) {
   if (Object.values(TYPES).flat().includes(q('type'))) add('team', q('type'));
   if (Object.values(MAPS).flat().includes(q('map'))) add('map', q('map'));
   if (REGIONS.includes(q('region'))) add('region', q('region'));
+  if (q('verified') === '1') where.push('r.verified_only = 1');
+  const minRating = parseInt(q('minRating') || '0', 10);
+  if (minRating >= 1 && minRating <= 5) where.push(`(SELECT AVG(rt.stars) FROM ratings rt WHERE rt.target_user_id = r.host_user_id) >= ?${binds.push(minRating)}`);
   const sNow = season(env);
-  const sql = `SELECT r.*, (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id AND ${ACTIVE_SEAT}) AS taken, ${HOST_VERIFIED_SQL(sNow)} AS host_verified
+  const sql = `SELECT r.*, (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id AND ${ACTIVE_SEAT}) AS taken, ${HOST_VERIFIED_SQL(sNow)} AS host_verified,
+      (SELECT AVG(rt.stars) FROM ratings rt WHERE rt.target_user_id = r.host_user_id) AS host_rating
     FROM rooms r WHERE ${where.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`;
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
   return json({ now, rooms: results.map((r) => publicRoom(r, now)) });
@@ -119,23 +124,23 @@ export async function myRoomLink(env, ctx) {
 }
 
 async function activeSeatFor(env, guest, now) {
-  return env.DB.prepare(`SELECT s.*, r.code, r.name AS room_name, r.host_name, r.team AS room_type, r.map AS room_map, r.expires_at AS room_expires FROM seats s JOIN rooms r ON r.id = s.room_id
+  return env.DB.prepare(`SELECT s.*, r.code, r.name AS room_name, r.host_name, r.team AS room_type, r.map AS room_map, r.expires_at AS room_expires, r.host_user_id FROM seats s JOIN rooms r ON r.id = s.room_id
       WHERE s.guest = ?2 AND ${ACTIVE_SEAT} AND r.closed = 0 AND r.expires_at > ?1 ORDER BY s.created_at DESC LIMIT 1`).bind(now, guest).first();
 }
 
 function seatView(s, now) {
-  return { id: s.id, roomId: s.room_id, roomName: s.room_name, roomType: s.room_type, roomMap: s.room_map, host: s.host_name, name: s.name,
+  return { id: s.id, roomId: s.room_id, roomName: s.room_name, roomType: s.room_type, roomMap: s.room_map, host: s.host_name, hostUserId: s.host_user_id || null, name: s.name,
     status: s.status === 'in' ? 'confirmed' : s.status, code: s.code, msLeft: s.status === 'pending' ? Math.max(0, s.deadline_at - now) : null,
     roomMsLeft: s.room_expires ? Math.max(0, s.room_expires - now) : null };
 }
 
 // Everyone in a room sees who else is in it: the host first, then each player in join order.
 async function roomPlayers(env, seat, now) {
-  const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.status, s.character_id FROM seats s
+  const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.status, s.character_id, s.user_id FROM seats s
       WHERE s.room_id = ?2 AND ${ACTIVE_SEAT} ORDER BY s.created_at`).bind(now, seat.room_id).all();
   const hv = await env.DB.prepare(`SELECT ${HOST_VERIFIED_SQL} AS v FROM rooms r WHERE r.id = ?`).bind(seat.room_id).first();
-  return [{ name: seat.host_name, host: true, verified: !!hv?.v, status: 'host' },
-    ...results.map((p) => ({ name: p.name, you: p.id === seat.id, verified: !!p.character_id, status: p.status === 'pending' ? 'pending' : 'confirmed' }))];
+  return [{ name: seat.host_name, host: true, verified: !!hv?.v, status: 'host', userId: seat.host_user_id || null },
+    ...results.map((p) => ({ name: p.name, you: p.id === seat.id, verified: !!p.character_id, status: p.status === 'pending' ? 'pending' : 'confirmed', userId: p.user_id || null }))];
 }
 
 export async function mySeat(env, ctx) {
@@ -183,6 +188,12 @@ export async function takeSeat(req, env, ctx, roomId) {
     .bind(now, seatId, roomId, name, ctx.guest, ctx.user?.id || null, characterId, ip, now + SEAT_PENDING_MS, room.max_players).run();
   if (!res.meta.changes) throw new UserError('The room just filled up.', 409);
   const s = await activeSeatFor(env, ctx.guest, now);
+  // Let the host know — in-app always, Discord too if they set a webhook.
+  if (room.host_user_id) {
+    const label = room.name || `${room.team} · ${room.map}`;
+    await notify(env, room.host_user_id, 'seat', `${name} requested a seat in "${label}".`, `${env.BASE_PATH}/manage/${room.id}`);
+    await discordPing(env, room.host_user_id, `🔔 **${name}** requested a seat in **${label}** — ${env.BASE_PATH}/`);
+  }
   return json({ seat: seatView(s, now) }, 201);
 }
 
@@ -216,13 +227,13 @@ export async function hostView(env, token) {
   const room = await roomByToken(env, token);
   if (!room) return fail(HOST_LINK_GONE, 404);
   const now = Date.now();
-  const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.status, s.deadline_at, s.updated_at, s.character_id FROM seats s
+  const { results } = await env.DB.prepare(`SELECT s.id, s.name, s.status, s.deadline_at, s.updated_at, s.character_id, s.user_id FROM seats s
       WHERE s.room_id = ?2 AND ${ACTIVE_SEAT} ORDER BY s.created_at`).bind(now, room.id).all();
   const hv = await env.DB.prepare(`SELECT ${HOST_VERIFIED_SQL} AS v FROM rooms r WHERE r.id = ?`).bind(room.id).first();
   return json({
     room: { ...publicRoom({ ...room, taken: results.length, host_verified: hv?.v }, now), code: room.code, closed: !!room.closed,
       live: !room.closed && room.expires_at > now, reports: room.reports },
-    seats: results.map((s) => ({ id: s.id, name: s.name, status: s.status === 'in' ? 'confirmed' : s.status, verified: !!s.character_id,
+    seats: results.map((s) => ({ id: s.id, name: s.name, status: s.status === 'in' ? 'confirmed' : s.status, verified: !!s.character_id, userId: s.user_id || null,
       msLeft: s.status === 'pending' ? Math.max(0, s.deadline_at - now) : null, updatedAt: s.updated_at }))
   });
 }
@@ -242,17 +253,28 @@ export async function hostAction(env, token, action, seatId) {
     await env.DB.prepare('UPDATE rooms SET expires_at = ?, reminded_30 = 0, reminded_10 = 0 WHERE id = ?').bind(now + ROOM_TTL_MS, room.id).run();
   } else if (action === 'close') {
     await env.DB.prepare('UPDATE rooms SET closed = 1 WHERE id = ?').bind(room.id).run();
+    // Tell everyone in the room the game is over so the review popup has context.
+    const { results: parts } = await env.DB.prepare(`SELECT DISTINCT user_id FROM seats WHERE room_id = ? AND user_id IS NOT NULL AND status IN ('in','confirmed')`).bind(room.id).all();
+    for (const p of parts) await notify(env, p.user_id, 'room', `"${room.name || `${room.team} · ${room.map}`}" ended — rate your game when you get a chance.`, `${env.BASE_PATH}/`);
+    if (room.host_user_id && !parts.some((p) => p.user_id === room.host_user_id)) await notify(env, room.host_user_id, 'room', `Your room "${room.name || `${room.team} · ${room.map}`}" ended.`, `${env.BASE_PATH}/`);
   } else if (action === 'start') {
     if (room.closed) return fail('This room is closed.', 409);
     await env.DB.prepare('UPDATE rooms SET started = 1 WHERE id = ?').bind(room.id).run();
+    const { results: players } = await env.DB.prepare(`SELECT DISTINCT user_id FROM seats WHERE ${ACTIVE_SEAT} AND room_id = ?2 AND user_id IS NOT NULL`).bind(now, room.id).all();
+    for (const p of players) await notify(env, p.user_id, 'room', `"${room.name || `${room.team} · ${room.map}`}" just started — good luck!`, `${env.BASE_PATH}/`);
+    if (room.host_user_id) await discordPing(env, room.host_user_id, `🚀 Room "${room.name || `${room.team} · ${room.map}`}" started with ${players.length} confirmed player(s).`);
   } else if (action === 'confirm') {
     const r = await env.DB.prepare(`UPDATE seats SET status = 'confirmed', updated_at = ?1 WHERE id = ?2 AND room_id = ?3
         AND (status IN ('in','confirmed') OR (status = 'pending' AND deadline_at > ?1))`).bind(now, seatId, room.id).run();
     if (!r.meta.changes) return fail('That player already timed out or left.', 404);
+    const seat = await env.DB.prepare('SELECT user_id FROM seats WHERE id = ?').bind(seatId).first();
+    if (seat?.user_id) await notify(env, seat.user_id, 'seat', `The host confirmed your seat in "${room.name || `${room.team} · ${room.map}`}".`, `${env.BASE_PATH}/`);
   } else if (action === 'kick') {
     const r = await env.DB.prepare(`UPDATE seats SET status = 'kicked', updated_at = ?1 WHERE id = ?2 AND room_id = ?3
         AND (status IN ('in','confirmed') OR (status = 'pending' AND deadline_at > ?1))`).bind(now, seatId, room.id).run();
     if (!r.meta.changes) return fail('That player is already gone.', 404);
+    const seat = await env.DB.prepare('SELECT user_id FROM seats WHERE id = ?').bind(seatId).first();
+    if (seat?.user_id) await notify(env, seat.user_id, 'seat', `Your seat in "${room.name || `${room.team} · ${room.map}`}" was removed by the host.`, `${env.BASE_PATH}/`);
   } else return fail('Unknown action.', 404);
   return hostView(env, token);
 }
@@ -265,11 +287,13 @@ async function readChat(env, roomId, after) {
   const VER = `CASE WHEN m.is_host = 1
       THEN EXISTS(SELECT 1 FROM characters c WHERE c.id = r.host_character_id AND c.status = 'verified' AND c.season = ?1)
       ELSE EXISTS(SELECT 1 FROM seats s JOIN characters c ON c.id = s.character_id WHERE s.id = m.seat_id AND c.status = 'verified' AND c.season = ?1) END`;
-  const COLS = `m.id, m.name, m.is_host, m.body, m.created_at, ${VER} AS verified`;
+  const UID = `CASE WHEN m.is_host = 1 THEN r.host_user_id
+      ELSE (SELECT s2.user_id FROM seats s2 WHERE s2.id = m.seat_id) END`;
+  const COLS = `m.id, m.name, m.is_host, m.body, m.created_at, ${VER} AS verified, ${UID} AS user_id`;
   const { results } = a
     ? await env.DB.prepare(`SELECT ${COLS} FROM room_messages m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ?2 AND m.id > ?3 ORDER BY m.id LIMIT 100`).bind(sNow, roomId, a).all()
     : await env.DB.prepare(`SELECT * FROM (SELECT ${COLS} FROM room_messages m JOIN rooms r ON r.id = m.room_id WHERE m.room_id = ?2 ORDER BY m.id DESC LIMIT 100) ORDER BY m.id`).bind(sNow, roomId).all();
-  return results.map((m) => ({ id: m.id, name: m.name, host: !!m.is_host, verified: !!m.verified, text: m.body, at: m.created_at }));
+  return results.map((m) => ({ id: m.id, name: m.name, host: !!m.is_host, verified: !!m.verified, userId: m.user_id || null, text: m.body, at: m.created_at }));
 }
 
 async function postChat(req, env, roomId, seatId, name, isHost) {

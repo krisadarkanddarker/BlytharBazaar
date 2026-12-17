@@ -88,6 +88,23 @@ ${u.avatar_updated ? `<img id="avprev" src="${ctx.base}/api/avatar/${esc(u.id)}?
 <input type="file" id="avfile" accept="image/png,image/jpeg,image/webp" style="font-size:14px">
 <div class="row"><button class="btn ghost" id="avup" type="button">Upload</button>${u.avatar_updated ? '<button class="linkbtn" id="avrm" type="button">Remove</button>' : ''}<span class="err" id="averr" role="alert"></span></div>
 </div></div></div>
+<div class="panel" style="display:flex;flex-direction:column;gap:10px">
+<h2 style="font-size:20px">Email alerts</h2>
+${u.email ? `<label class="inline"><input type="checkbox" id="pref-rooms" style="width:18px;height:18px;accent-color:#e8c35a"> Room reminders <span class="muted small">(before your rooms end)</span></label>
+<label class="inline"><input type="checkbox" id="pref-alerts" style="width:18px;height:18px;accent-color:#e8c35a"> Price alerts <span class="muted small">(watchlist target hits)</span></label>
+<p class="muted small" style="margin:0">Sent to ${esc(u.email)}. Turn either off anytime.</p>` : '<p class="muted small" style="margin:0">Email alerts need an email on your account — sign in with Google or an email link.</p>'}</div>
+<div class="panel" style="display:flex;flex-direction:column;gap:10px">
+<h2 style="font-size:20px">Discord notifications</h2>
+<p class="muted small" style="margin:0">Get seat requests, room starts and endings pinged in a Discord channel. In Discord: channel settings → Integrations → Webhooks → Copy Webhook URL.</p>
+<div class="row" style="gap:8px"><input type="url" id="hook" placeholder="https://discord.com/api/webhooks/…" style="flex:1;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid rgba(232,195,90,.3);background:#0a1610;color:#f3ead2"><button class="btn ghost" id="hooksave" type="button">Save</button></div>
+<p class="err" id="hookerr" role="alert"></p><p class="ok" id="hooksok" role="status"></p></div>
+<div class="panel" style="display:flex;flex-direction:column;gap:10px">
+<h2 style="font-size:20px">Blocked players</h2>
+<div id="blocks"><p class="muted small">Loading…</p></div></div>
+<div class="panel" style="display:flex;flex-direction:column;gap:10px">
+<h2 style="font-size:20px">Your data</h2>
+<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn ghost" id="export" type="button">Download my data</button><button class="btn quiet" id="del" type="button" style="color:#e88">Delete account</button></div>
+<p class="muted small" style="margin:0">Export downloads everything we store about you as JSON. Deleting removes your account, characters, friends, messages and kits — this cannot be undone.</p></div>
 <div class="panel row" style="justify-content:space-between">
 <span class="muted small">${u.email ? esc(u.email) : u.discord_id ? 'Signed in with Discord' : ''}</span>
 <a href="${ctx.base}/u/${esc(u.id)}">View your profile</a>
@@ -121,6 +138,19 @@ const fd=new FormData();fd.set('file',f);
 try{const r=await fetch(RB.base+'/api/account/avatar',{method:'POST',body:fd,credentials:'same-origin'});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Upload failed.');location.reload();}
 catch(x){$('#averr').textContent=x.message;avu.disabled=false;}});
 const avr=$('#avrm');if(avr)avr.addEventListener('click',async()=>{if(!confirm('Remove your avatar?'))return;try{await api('/api/account/avatar',{method:'DELETE'});location.reload();}catch(x){$('#averr').textContent=x.message;}});
+// Email prefs + Discord webhook + blocked list + data export/delete.
+(async()=>{try{const d=await api('/api/account/prefs');const pr=d.emailPrefs||{};
+$('#pref-rooms').checked=pr.rooms!==false;$('#pref-alerts').checked=pr.alerts!==false;
+const save=async()=>{try{await api('/api/account/prefs',{method:'POST',body:{emailPrefs:{rooms:$('#pref-rooms').checked,alerts:$('#pref-alerts').checked}}});$('#pok').textContent='Preferences saved.';}catch(x){$('#perr').textContent=x.message;}};
+$('#pref-rooms').addEventListener('change',save);$('#pref-alerts').addEventListener('change',save);
+const lb=await api('/api/me/blocks');const bel=$('#blocks');
+bel.innerHTML=lb.blocked.length?lb.blocked.map((b)=>'<div class="row" style="justify-content:space-between;padding:6px 0"><a href="'+RB.base+'/u/'+h(b.id)+'" style="color:#f3ead2">'+h(b.name||'Player')+'</a><button class="linkbtn" data-unblock="'+h(b.id)+'" type="button">Unblock</button></div>').join(''):'<p class="muted small" style="margin:0">Nobody blocked.</p>';
+bel.addEventListener('click',async(e)=>{const b=e.target.closest('[data-unblock]');if(!b)return;try{await api('/api/me/blocks/'+b.dataset.unblock,{method:'DELETE'});location.reload();}catch(x){alert(x.message);}});}catch(x){}})();
+const hs=$('#hooksave');if(hs)hs.addEventListener('click',async()=>{$('#hookerr').textContent='';$('#hooksok').textContent='';hs.disabled=true;
+try{await api('/api/account/webhook',{method:'POST',body:{url:$('#hook').value}});$('#hooksok').textContent='Saved.';}catch(x){$('#hookerr').textContent=x.message;}hs.disabled=false;});
+const ex=$('#export');if(ex)ex.addEventListener('click',async()=>{ex.disabled=true;try{const r=await fetch(RB.base+'/api/me/export',{credentials:'same-origin'});if(!r.ok)throw new Error('Export failed.');const blob=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='blythar-account.json';a.click();URL.revokeObjectURL(a.href);}catch(x){alert(x.message);}ex.disabled=false;});
+const del=$('#del');if(del)del.addEventListener('click',async()=>{if(!confirm('Delete your account? Everything tied to it is removed permanently.'))return;if(!confirm('Are you absolutely sure? This cannot be undone.'))return;del.disabled=true;
+try{await api('/api/me',{method:'DELETE'});location.href=RB.base+'/';}catch(x){alert(x.message);del.disabled=false;}});
 $('#out').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST'});location.href=RB.base+'/';});
 load();`;
   return layout(env, ctx, { title: 'Your account', nonce, body, script, active: 'account' });
@@ -227,6 +257,9 @@ export async function profilePage(env, ctx, id) {
   ]);
   const list = chars.results || [];
   const own = ctx.user?.id === u.id;
+  const blocked = ctx.user && !own
+    ? await env.DB.prepare('SELECT 1 FROM user_blocks WHERE user_id = ? AND blocked_id = ?').bind(ctx.user.id, u.id).first()
+    : null;
   const since = new Date(u.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const stat = (n, label) => `<div class="panel" style="flex:1 1 140px;display:flex;flex-direction:column;gap:4px"><span style="font-size:30px;color:#f3ead2">${n}</span><span class="muted small">${label}</span></div>`;
   const roomRow = (r, when, status) => `<div class="histrow"><span style="flex:1;min-width:0;color:#f3ead2">${esc(r.name || `${r.team} · ${r.map}`)}<span class="muted small"> · ${esc(r.mode)} · ${esc(r.type || r.team)} · ${esc(r.map)}</span></span><span class="muted small">${esc(when)}${status ? ' · ' + esc(status) : ''}</span></div>`;
@@ -244,7 +277,8 @@ ${avatar}
 <p class="lead" style="margin:0">${u.region ? esc(u.region) + ' · ' : ''}Member since ${esc(since)}</p>
 ${u.discord_name ? `<p style="margin:0;color:#c9c3b0;font-size:15px">Discord: <span style="color:#f3ead2">@${esc(u.discord_name)}</span></p>` : ''}</div></div></div>
 ${u.about ? `<section class="panel" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">About</h2><p style="margin:0;line-height:1.5;color:#f3ead2">${esc(u.about)}</p></section>` : ''}
-${own ? `<div class="panel row" style="justify-content:space-between"><span>This is how other players see you.</span><a href="${ctx.base}/account">Edit on your account page</a></div>` : ''}
+${own ? `<div class="panel row" style="justify-content:space-between"><span>This is how other players see you.</span><a href="${ctx.base}/account">Edit on your account page</a></div>`
+: ctx.user ? `<div class="panel row" style="justify-content:flex-end"><button class="linkbtn" id="blkbtn" type="button" data-blocked="${blocked ? '1' : ''}">${blocked ? 'Unblock ' + esc(u.display_name || 'player') : 'Block ' + esc(u.display_name || 'player')}</button></div>` : ''}
 <div class="row" style="gap:16px;align-items:stretch;flex-wrap:wrap">${stat(list.length, 'Verified characters')}${stat(hosted?.n || 0, 'Rooms hosted')}${stat(joined?.n || 0, 'Games joined')}</div>
 <section class="panel" style="display:flex;flex-direction:column;gap:10px"><div class="row" style="justify-content:space-between"><h2 style="font-size:20px">Ratings</h2><button class="linkbtn" id="histbtn" type="button">Star history</button></div>${stars}<div id="hist" hidden></div></section>
 <section style="display:flex;flex-direction:column;gap:16px"><h2>Characters</h2>
@@ -269,6 +303,9 @@ function ago2(t){const m=Math.round((Date.now()-t)/60000);return m<1?'just now':
 $('#histbtn').addEventListener('click',async()=>{const el=$('#hist');if(!el.hidden){el.hidden=true;return;}el.hidden=false;el.innerHTML='<p class="muted">Loading…</p>';
 try{const d=await api('/api/users/'+PID+'/ratings');el.innerHTML=d.history.length?d.history.map((r)=>'<div class="histrow"><span class="stars" style="font-size:14px">'+starsHtml(r.stars)+'</span><span style="flex:1;min-width:0;color:#f3ead2">'+h(r.from)+(r.feedback?' <span class="muted small">— '+h(r.feedback)+'</span>':'')+'</span><span class="muted small">'+ago2(r.at)+'</span></div>').join(''):'<p class="muted">No ratings yet.</p>';}catch(x){el.innerHTML='<p class="err">'+h(x.message)+'</p>';}});
 $('#comments').addEventListener('click',async(e)=>{const b=e.target.closest('[data-del]');if(!b)return;if(!confirm('Delete this comment?'))return;try{await api('/api/comments/'+b.dataset.del,{method:'DELETE'});loadComments();}catch(x){alert(x.message);}});
+const blk=$('#blkbtn');if(blk)blk.addEventListener('click',async()=>{const blocking=!blk.dataset.blocked;
+if(blocking&&!confirm('Block '+(${JSON.stringify(u.display_name || 'this player')})+'? You won\'t see their comments, kits or messages, and they can\'t message you.'))return;
+try{if(blocking){await api('/api/me/blocks',{method:'POST',body:{userId:PID}});}else{await api('/api/me/blocks/'+PID,{method:'DELETE'});}location.reload();}catch(x){alert(x.message);}});
 const cf=$('#cform');if(cf)cf.addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#cerr').textContent='';const b=f.querySelector('[type=submit]');b.disabled=true;
 try{await api('/api/users/'+PID+'/comments',{method:'POST',body:{body:f.body.value}});f.body.value='';loadComments();}catch(x){$('#cerr').textContent=x.message;}b.disabled=false;});
 loadComments();`;

@@ -246,6 +246,83 @@ export async function authRoutes(req, env, ctx, url, path) {
     await env.DB.prepare('UPDATE users SET display_name = ?, region = ?, about = ? WHERE id = ?').bind(name, region, about, ctx.user.id).run();
     return json({ ok: true });
   }
+  if (path === '/api/account/prefs' && m === 'GET') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    let prefs = {};
+    try { prefs = JSON.parse(ctx.user.email_prefs || '{}') || {}; } catch { prefs = {}; }
+    return json({ emailPrefs: prefs, discordWebhookSet: !!ctx.user.discord_webhook });
+  }
+  if (path === '/api/account/prefs' && m === 'POST') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    const b = await readJson(req);
+    const p = b.emailPrefs && typeof b.emailPrefs === 'object' ? b.emailPrefs : {};
+    const prefs = {};
+    for (const k of ['rooms', 'alerts']) prefs[k] = p[k] !== false;
+    await env.DB.prepare('UPDATE users SET email_prefs = ? WHERE id = ?').bind(JSON.stringify(prefs), ctx.user.id).run();
+    return json({ ok: true });
+  }
+  if (path === '/api/account/webhook' && m === 'POST') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    const b = await readJson(req);
+    const url = String(b.url || '').trim();
+    if (url && !/^https:\/\/(canary\.|ptb\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+/.test(url)) {
+      throw new UserError('That does not look like a Discord webhook URL. In Discord: channel settings → Integrations → Webhooks → Copy Webhook URL.');
+    }
+    await env.DB.prepare('UPDATE users SET discord_webhook = ? WHERE id = ?').bind(url || null, ctx.user.id).run();
+    return json({ ok: true });
+  }
+  if (path === '/api/me/export' && m === 'GET') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    const u = ctx.user;
+    const [characters, kits, friends, blocks, dms, notifs] = await Promise.all([
+      env.DB.prepare('SELECT name, cls, level, status, season, created_at FROM characters WHERE user_id = ?').bind(u.id).all(),
+      env.DB.prepare('SELECT name, description, cls, skin, gear_score, cost, tags, created_at FROM published_kits WHERE user_id = ?').bind(u.id).all(),
+      env.DB.prepare(`SELECT u2.display_name AS name, f.status, f.created_at FROM friendships f JOIN users u2 ON u2.id = CASE WHEN f.user_id = ? THEN f.friend_id ELSE f.user_id END WHERE f.user_id = ? OR f.friend_id = ?`).bind(u.id, u.id, u.id).all(),
+      env.DB.prepare('SELECT u.display_name AS name, b.created_at FROM user_blocks b JOIN users u ON u.id = b.blocked_id WHERE b.user_id = ?').bind(u.id).all(),
+      env.DB.prepare('SELECT from_id, to_id, body, created_at FROM direct_messages WHERE from_id = ? OR to_id = ? ORDER BY id DESC LIMIT 500').bind(u.id, u.id).all(),
+      env.DB.prepare('SELECT kind, text, link, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 500').bind(u.id).all()
+    ]);
+    // Account data blobs the market site saved (watchlist, searches, kits).
+    const data = {};
+    try {
+      const keys = await env.SHOTS.list({ prefix: `data:${u.id}:` });
+      for (const k of (keys.keys || []).slice(0, 20)) {
+        const raw = await env.SHOTS.get(k.name);
+        if (raw) data[k.name.slice(`data:${u.id}:`.length)] = JSON.parse(raw);
+      }
+    } catch { /* KV list failed — export what we have */ }
+    return json({
+      exportedAt: Date.now(),
+      account: { id: u.id, displayName: u.display_name, email: u.email, region: u.region, about: u.about, discordName: u.discord_name, memberSince: u.created_at },
+      characters: characters.results || [], publishedKits: kits.results || [],
+      friends: friends.results || [], blocked: blocks.results || [],
+      directMessages: dms.results || [], notifications: notifs.results || [], siteData: data
+    });
+  }
+  if (path === '/api/me' && m === 'DELETE') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    const u = ctx.user;
+    const uid = u.id;
+    // Everything tied to the account goes; content they posted keeps no link to them.
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(uid).run();
+    if (u.email) await env.DB.prepare('DELETE FROM login_links WHERE email = ?').bind(u.email).run();
+    await env.DB.prepare('DELETE FROM user_blocks WHERE user_id = ? OR blocked_id = ?').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM friendships WHERE user_id = ? OR friend_id = ?').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM direct_messages WHERE from_id = ? OR to_id = ?').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM notifications WHERE user_id = ?').bind(uid).run();
+    await env.DB.prepare('DELETE FROM profile_comments WHERE author_user_id = ? OR profile_user_id = ?').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM ratings WHERE rater_user_id = ? OR target_user_id = ?').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM published_kits WHERE user_id = ?').bind(uid).run();
+    await env.DB.prepare('DELETE FROM characters WHERE user_id = ?').bind(uid).run();
+    try { await env.SHOTS.delete(`avatar:${uid}`); } catch { /* ignore */ }
+    try {
+      const keys = await env.SHOTS.list({ prefix: `data:${uid}:` });
+      for (const k of keys.keys || []) await env.SHOTS.delete(k.name);
+    } catch { /* ignore */ }
+    await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(uid).run();
+    ctx.setCookies.push(cookie('rb_session', '', { maxAge: 0, path: ctx.base }));
+    return json({ ok: true });
+  }
   return null;
 }
 

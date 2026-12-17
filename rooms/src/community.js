@@ -1,5 +1,5 @@
 // Friends, direct messages and published kits.
-import { json, fail, randomId, UserError, readJson, cleanText, cleanName, ipHash, rateLimited, season } from './util.js';
+import { json, fail, randomId, UserError, readJson, cleanText, cleanName, ipHash, rateLimited, season, notify } from './util.js';
 
 function needUser(ctx) { if (!ctx.user) throw new UserError('Sign in first.', 401); }
 
@@ -47,6 +47,7 @@ async function apiFriendRequest(req, env, ctx) {
   const name = cleanName(b.name, 'Player name');
   const target = await env.DB.prepare(`SELECT id, display_name FROM users WHERE lower(display_name) = lower(?) AND id != ?`).bind(name, ctx.user.id).first();
   if (!target) throw new UserError(`No player named "${name}". Check the spelling — it's their display name.`);
+  if (await isBlocked(env, ctx.user.id, target.id)) throw new UserError("You can't add this player.");
   const now = Date.now();
   // Existing row in either direction?
   const a = await env.DB.prepare('SELECT id, status, user_id FROM friendships WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)')
@@ -58,11 +59,13 @@ async function apiFriendRequest(req, env, ctx) {
     // They asked first — accept it instead of duplicating.
     await env.DB.prepare(`UPDATE friendships SET status = 'accepted' WHERE id = ?`).bind(reverse.id).run();
     await env.DB.prepare(`INSERT OR IGNORE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)`).bind(ctx.user.id, target.id, now).run();
+    await notify(env, target.id, 'friend', `${ctx.user.display_name || 'A player'} accepted your friend request.`, `${env.BASE_PATH}/friends`);
     return json({ ok: true, accepted: true });
   }
   const existing = rows.find((r) => r.user_id === ctx.user.id && r.friend_id === target.id);
   if (existing) throw new UserError('Request already sent.');
   await env.DB.prepare(`INSERT INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'pending', ?)`).bind(ctx.user.id, target.id, now).run();
+  await notify(env, target.id, 'friend', `${ctx.user.display_name || 'A player'} wants to be your friend.`, `${env.BASE_PATH}/friends`);
   return json({ ok: true });
 }
 
@@ -79,6 +82,7 @@ async function apiFriendAction(env, ctx, otherId, action) {
     }
     await env.DB.prepare(`INSERT OR IGNORE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)`).bind(ctx.user.id, otherId, now).run();
     await env.DB.prepare(`INSERT OR IGNORE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)`).bind(otherId, ctx.user.id, now).run();
+    await notify(env, otherId, 'friend', `${ctx.user.display_name || 'A player'} accepted your friend request.`, `${env.BASE_PATH}/friends`);
   } else {
     const r = await env.DB.prepare(`DELETE FROM friendships WHERE ((user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?))`).bind(ctx.user.id, otherId, otherId, ctx.user.id).run();
     if (!r.meta.changes) return fail('Not found.', 404);
@@ -89,6 +93,53 @@ async function apiFriendAction(env, ctx, otherId, action) {
 async function areFriends(env, a, b) {
   const r = await env.DB.prepare(`SELECT 1 FROM friendships WHERE status = 'accepted' AND ((user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)) LIMIT 1`).bind(a, b, b, a).first();
   return !!r;
+}
+
+// ---- Blocks ---------------------------------------------------------------
+
+async function isBlocked(env, a, b) {
+  const r = await env.DB.prepare(`SELECT 1 FROM user_blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?) LIMIT 1`).bind(a, b, b, a).first();
+  return !!r;
+}
+
+// Author ids hidden from a viewer on a given profile: people the viewer or the
+// profile owner blocked, plus anyone who blocked the viewer.
+async function hiddenAuthors(env, viewerId, ownerId) {
+  const ids = new Set([viewerId, ownerId].filter(Boolean));
+  const { results } = await env.DB.prepare(`SELECT blocked_id AS id FROM user_blocks WHERE user_id IN (${[...ids].map(() => '?').join(',')})
+    UNION SELECT user_id AS id FROM user_blocks WHERE blocked_id = ?`).bind(...ids, viewerId || '').all();
+  return new Set(results.map((r) => r.id));
+}
+
+async function apiBlocksGet(env, ctx) {
+  needUser(ctx);
+  const sNow = season(env);
+  const { results } = await env.DB.prepare(`SELECT u.id, u.display_name, u.avatar_updated,
+      EXISTS(SELECT 1 FROM characters c WHERE c.user_id = u.id AND c.status = 'verified' AND c.season = ${sNow}) AS verified
+    FROM user_blocks b JOIN users u ON u.id = b.blocked_id WHERE b.user_id = ? ORDER BY b.created_at DESC`).bind(ctx.user.id).all();
+  return json({
+    blocked: results.map((u) => ({
+      id: u.id, name: u.display_name, verified: !!u.verified,
+      avatar: u.avatar_updated ? `${env.BASE_PATH}/api/avatar/${u.id}?v=${u.avatar_updated}` : null
+    }))
+  });
+}
+
+async function apiBlock(req, env, ctx, otherId) {
+  needUser(ctx);
+  if (otherId === ctx.user.id) throw new UserError("You can't block yourself.");
+  const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(otherId).first();
+  if (!target) throw new UserError('Player not found.', 404);
+  await env.DB.prepare('INSERT OR IGNORE INTO user_blocks (user_id, blocked_id, created_at) VALUES (?,?,?)').bind(ctx.user.id, otherId, Date.now()).run();
+  // Blocking also ends the friendship and hides existing DMs.
+  await env.DB.prepare('DELETE FROM friendships WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)').bind(ctx.user.id, otherId, otherId, ctx.user.id).run();
+  return json({ ok: true });
+}
+
+async function apiUnblock(env, ctx, otherId) {
+  needUser(ctx);
+  await env.DB.prepare('DELETE FROM user_blocks WHERE user_id = ? AND blocked_id = ?').bind(ctx.user.id, otherId).run();
+  return json({ ok: true });
 }
 
 // ---- Direct messages ------------------------------------------------------
@@ -103,6 +154,7 @@ function msgView(m) {
 
 async function apiMessagesGet(env, ctx, otherId, url) {
   needUser(ctx);
+  if (await isBlocked(env, ctx.user.id, otherId)) throw new UserError('You can only message friends.', 403);
   if (!(await areFriends(env, ctx.user.id, otherId))) throw new UserError('You can only message friends.', 403);
   const after = Number(url.searchParams.get('after')) || 0;
   const { results } = after
@@ -115,6 +167,7 @@ async function apiMessagesGet(env, ctx, otherId, url) {
 
 async function apiMessagesPost(req, env, ctx, otherId) {
   needUser(ctx);
+  if (await isBlocked(env, ctx.user.id, otherId)) throw new UserError('You can only message friends.', 403);
   if (!(await areFriends(env, ctx.user.id, otherId))) throw new UserError('You can only message friends.', 403);
   const ip = await ipHash(req, env);
   if (await rateLimited(env, ip, 'dm', 60, 60 * 1000)) throw new UserError('Slow down a little before sending more messages.', 429);
@@ -141,6 +194,8 @@ async function apiMessagesPost(req, env, ctx, otherId) {
   if (!text && !kit && !roomId) throw new UserError('Write a message or attach something.');
   const r = await env.DB.prepare('INSERT INTO direct_messages (from_id, to_id, body, kit, room_id, created_at) VALUES (?,?,?,?,?,?)')
     .bind(ctx.user.id, otherId, text, kit, roomId, Date.now()).run();
+  const preview = text || (kit ? `sent you a kit: ${JSON.parse(kit).name}` : 'shared a room with you');
+  await notify(env, otherId, 'dm', `${ctx.user.display_name || 'A friend'} ${preview}.`, `${env.BASE_PATH}/friends`);
   return json({ ok: true, id: r.meta.last_row_id }, 201);
 }
 
@@ -182,6 +237,7 @@ async function apiKitsList(env, ctx, url) {
   if (q) { where.push('k.name LIKE ?'); args.push(`%${q}%`); }
   if (cls) { where.push('k.cls = ?'); args.push(cls); }
   if (tag) { where.push(`EXISTS(SELECT 1 FROM json_each(k.tags) je WHERE je.value = ?)`); args.push(tag); }
+  if (ctx.user) { where.push(`NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id = ? AND b.blocked_id = u.id) OR (b.user_id = u.id AND b.blocked_id = ?))`); args.push(ctx.user.id, ctx.user.id); }
   const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at, k.tags,
       u.display_name AS poster, u.avatar_updated, u.id AS poster_id,
       EXISTS(SELECT 1 FROM characters c WHERE c.user_id = u.id AND c.status = 'verified' AND c.season = ${sNow}) AS poster_verified
@@ -252,12 +308,39 @@ async function apiKitDelete(env, ctx, id) {
   return json({ ok: true });
 }
 
+// ---- Notifications ---------------------------------------------------------
+
+async function apiNotificationsGet(env, ctx, url) {
+  needUser(ctx);
+  const unreadOnly = url.searchParams.get('unread') === '1';
+  const { results } = await env.DB.prepare(`SELECT id, kind, text, link, created_at, read_at FROM notifications
+    WHERE user_id = ?${unreadOnly ? ' AND read_at IS NULL' : ''} ORDER BY id DESC LIMIT 50`).bind(ctx.user.id).all();
+  const { results: c } = await env.DB.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL').bind(ctx.user.id).all();
+  return json({
+    unread: c[0]?.n || 0,
+    notifications: results.map((n) => ({ id: n.id, kind: n.kind, text: n.text, link: n.link, at: n.created_at, read: !!n.read_at }))
+  });
+}
+
+async function apiNotificationsRead(req, env, ctx) {
+  needUser(ctx);
+  const b = await readJson(req);
+  if (b.all) await env.DB.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').bind(Date.now(), ctx.user.id).run();
+  else if (b.id) await env.DB.prepare('UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?').bind(Date.now(), Number(b.id), ctx.user.id).run();
+  return json({ ok: true });
+}
+
 // ---- Router ---------------------------------------------------------------
 
 export async function communityRoutes(req, env, ctx, url, path) {
   const m = req.method;
   let p;
   if (path === '/api/friends' && m === 'GET') return apiFriendsGet(env, ctx);
+  if (path === '/api/me/blocks' && m === 'GET') return apiBlocksGet(env, ctx);
+  if (path === '/api/me/blocks' && m === 'POST') return apiBlock(req, env, ctx, String((await readJson(req)).userId || ''));
+  if ((p = path.match(/^\/api\/me\/blocks\/([A-Za-z0-9_-]+)$/)) && m === 'DELETE') return apiUnblock(env, ctx, p[1]);
+  if (path === '/api/me/notifications' && m === 'GET') return apiNotificationsGet(env, ctx, url);
+  if (path === '/api/me/notifications/read' && m === 'POST') return apiNotificationsRead(req, env, ctx);
   if (path === '/api/friends/requests' && m === 'POST') return apiFriendRequest(req, env, ctx);
   if ((p = path.match(/^\/api\/friends\/([A-Za-z0-9_-]+)\/(accept|decline|remove)$/)) && m === 'POST') return apiFriendAction(env, ctx, p[1], p[2]);
   if ((p = path.match(/^\/api\/friends\/([A-Za-z0-9_-]+)\/messages$/)) && (m === 'GET' || m === 'POST')) return m === 'GET' ? apiMessagesGet(env, ctx, p[1], url) : apiMessagesPost(req, env, ctx, p[1]);

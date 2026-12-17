@@ -95,7 +95,7 @@ ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.j
 </head><body><div class="wrap">
 <header class="top" style="flex-direction:column;align-items:stretch;gap:10px">
 <div class="row" style="justify-content:space-between;width:100%"><a class="brand" href="${esc(site)}/">Blythar Bazaar</a>
-${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${b}/friends" style="text-decoration:none">Friends</a><span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
+${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${b}/notifications" data-notiflink title="Notifications" style="text-decoration:none">Alerts <span class="pill wait" data-notifcount hidden style="padding:1px 7px;font-size:12px">0</span></a><a class="acctbtn" href="${b}/friends" style="text-decoration:none">Friends</a><span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
 <div class="acctmenu" data-acctmenu hidden>
 <a href="${b}/u/${esc(user.id)}">View Profile</a>
 <a href="${b}/account">Edit Page</a>
@@ -140,6 +140,12 @@ if(btn){e.stopPropagation();if(menu)menu.hidden=!menu.hidden;return;}
 if(menu&&!menu.hidden&&!e.target.closest('[data-acctmenu]'))menu.hidden=true;});
 document.addEventListener('click',async function(e){var o=e.target.closest('[data-signout]');if(!o)return;
 try{await api('/api/auth/logout',{method:'POST',body:{}});}catch(x){}location.href=RB.base+'/';});
+// Unread notification badge in the header — polls quietly, hides when signed out.
+(function(){var els=document.querySelectorAll('[data-notifcount]');if(!els.length)return;
+function tick(){fetch(RB.base+'/api/me/notifications?unread=1',{credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+if(!d){els.forEach(function(el){el.hidden=true;});return;}
+els.forEach(function(el){el.hidden=!d.unread;el.textContent=d.unread>99?'99+':d.unread;});}).catch(function(){});}
+tick();setInterval(function(){if(!document.hidden)tick();},60000);})();
 // Weekly nudge to review character levels. Shows at most once every 7 days per
 // browser, only for signed-in players who have a live character.
 (function(){try{var KEY='rb_level_nag';if(Date.now()-(+localStorage.getItem(KEY)||0)<7*864e5)return;
@@ -153,7 +159,7 @@ function chatBox(el,path){let last=0,stopped=false,timer;
 el.innerHTML='<div class="chatlog" data-log aria-live="polite"><p class="muted small" data-empty style="margin:0">No messages yet. Say hi.</p></div><form data-chat-form class="row" style="flex-wrap:nowrap;gap:8px;margin-top:8px"><label class="sr" for="chat-in">Message</label><input id="chat-in" type="text" maxlength="200" autocomplete="off" placeholder="Message the room" style="flex:1;min-width:0"><button class="btn" type="submit">Send</button></form><p class="err" data-cerr></p>';
 const log=el.querySelector('[data-log]'),inp=el.querySelector('input'),err=el.querySelector('[data-cerr]');
 function add(ms){if(!ms.length)return;const e=log.querySelector('[data-empty]');if(e)e.remove();const near=log.scrollHeight-log.scrollTop-log.clientHeight<40;
-ms.forEach((m)=>{if(m.id<=last)return;last=m.id;const d=document.createElement('div');d.className='msg';d.innerHTML='<span class="who'+(m.host?' host':'')+'">'+(m.host?'👑 ':'')+h(m.name)+'</span>'+(m.verified?' <span class="verified">✓ Verified</span>':'')+' '+h(m.text);log.appendChild(d);});
+ms.forEach((m)=>{if(m.id<=last)return;last=m.id;const d=document.createElement('div');d.className='msg';d.innerHTML='<span class="who'+(m.host?' host':'')+'">'+(m.host?'👑 ':'')+(m.userId?'<a href="'+RB.base+'/u/'+h(m.userId)+'" style="color:inherit">'+h(m.name)+'</a>':h(m.name))+'</span>'+(m.verified?' <span class="verified">✓ Verified</span>':'')+' '+h(m.text);log.appendChild(d);});
 if(near||ms.length)log.scrollTop=log.scrollHeight;}
 async function poll(){if(stopped)return;try{const d=await api(path+'?after='+last);add(d.messages);err.textContent='';}catch(x){err.textContent=x.message;}if(!stopped)timer=setTimeout(poll,4000);}
 el.querySelector('form').addEventListener('submit',async(e)=>{e.preventDefault();const t=inp.value.trim();if(!t)return;err.textContent='';
@@ -243,6 +249,8 @@ export function boardPage(env, ctx) {
 <label class="inline">Region <select id="f-region"><option value="">Any</option>${REGIONS.map((r) => `<option>${esc(r)}</option>`).join('')}</select></label>
 <label class="inline">Sort <select id="f-sort"><option value="new">Newest</option><option value="soon">Ending soon</option><option value="players">Most players</option></select></label>
 <label class="inline"><input type="checkbox" id="f-open" style="width:18px;height:18px;accent-color:#e8c35a"> Open to join only</label>
+<label class="inline"><input type="checkbox" id="f-ver" style="width:18px;height:18px;accent-color:#e8c35a"> Verified only</label>
+<label class="inline">Host rating <select id="f-rate"><option value="0">Any</option><option value="3">3★+</option><option value="4">4★+</option><option value="4.5">4.5★+</option></select></label>
 <span class="muted" style="margin-left:auto" id="shown" aria-live="polite"></span>
 </div></section>
 <div id="sections"></div>
@@ -255,8 +263,8 @@ export function boardPage(env, ctx) {
 const S={mode:'All',rooms:[],seat:null,ended:null,taking:null,at:Date.now(),chatFor:null};
 async function load(){try{const [a,b]=await Promise.all([api('/api/rooms'),api('/api/me/seat')]);S.rooms=a.rooms;S.seat=b.seat;S.ended=b.ended;S.at=Date.now();S.loadErr='';}catch(e){S.loadErr=e.message;}render();}
 function left(r){return r.msLeft-(Date.now()-S.at);}
-function filtered(){const ty=$('#f-type').value,mp=$('#f-map').value,reg=$('#f-region').value,open=$('#f-open').checked;
-return S.rooms.filter((r)=>(!ty||r.type===ty)&&(!mp||r.map===mp)&&(!reg||r.region===reg)&&(!open||(r.filled<r.party&&!r.started)));}
+function filtered(){const ty=$('#f-type').value,mp=$('#f-map').value,reg=$('#f-region').value,open=$('#f-open').checked,ver=$('#f-ver').checked,minR=parseFloat($('#f-rate').value);
+return S.rooms.filter((r)=>(!ty||r.type===ty)&&(!mp||r.map===mp)&&(!reg||r.region===reg)&&(!open||(r.filled<r.party&&!r.started))&&(!ver||r.verifiedOnly)&&(minR===0||(r.hostRating!=null&&r.hostRating>=minR)));}
 function sorted(list){const k=$('#f-sort').value;return list.slice().sort(k==='soon'?(a,b)=>a.msLeft-b.msLeft:k==='players'?(a,b)=>b.filled-a.filled:(a,b)=>b.createdAt-a.createdAt);}
 function card(r){const c=COLORS[r.mode];const mine=S.seat&&S.seat.roomId===r.id;const full=r.filled>=r.party&&!mine;const other=S.seat&&!mine;const closed=r.started&&!mine;
 const pips=Array.from({length:r.party},(_,i)=>'<span class="pip'+(i<r.filled?' on':'')+'"></span>').join('');
@@ -291,12 +299,12 @@ if(!s){el.hidden=true;el.innerHTML='';if(S.chat){S.chat.stop();S.chat=null;}S.ch
 $('#ended').innerHTML=S.ended?'<div class="panel" style="border-color:#f0a35a">'+(S.ended.reason==='kicked'?'The host removed you from '+h(S.ended.roomName)+'.':S.ended.reason==='timeout'?'The host didn\\'t tick you in within 60 seconds, so you were dropped from '+h(S.ended.roomName)+'. You can join again if there is room.':h(S.ended.roomName)+' was closed by its host.')+'</div>':'';return;}
 $('#ended').innerHTML='';el.hidden=false;
 if(S.chatFor!==s.id){S.chatFor=s.id;
-el.innerHTML='<div class="row" style="justify-content:space-between"><div style="display:flex;flex-direction:column;gap:4px"><div class="eyebrow">YOUR ROOM</div><h2 style="font-size:22px">'+h(s.roomName||s.roomType+' · '+s.roomMap)+'</h2><span class="small muted">Host: 👑 '+h(s.host)+' · You: '+h(s.name)+'</span></div><button class="btn quiet" data-leave="'+h(s.id)+'">Leave room</button></div>'+
+el.innerHTML='<div class="row" style="justify-content:space-between"><div style="display:flex;flex-direction:column;gap:4px"><div class="eyebrow">YOUR ROOM</div><h2 style="font-size:22px">'+h(s.roomName||s.roomType+' · '+s.roomMap)+'</h2><span class="small muted">Host: 👑 '+(s.hostUserId?'<a href="'+RB.base+'/u/'+h(s.hostUserId)+'" style="color:#f3ead2">'+h(s.host)+'</a>':h(s.host))+' · You: '+h(s.name)+'</span></div><button class="btn quiet" data-leave="'+h(s.id)+'">Leave room</button></div>'+
 '<div class="codebox mine"><div style="flex:1"><div class="small muted" style="letter-spacing:.15em">ROOM CODE</div><div class="code">'+h(s.code)+'</div></div><button class="btn" data-copy="'+h(s.code)+'">Copy</button></div>'+
 '<div class="seatbox" data-seatstate role="status"></div><div class="seatbox pending" data-roomend hidden></div><div data-players></div><div data-chat></div>';
 S.chat=chatBox(el.querySelector('[data-chat]'),'/api/rooms/'+s.roomId+'/chat');}
 const box=el.querySelector('[data-seatstate]');const sl=s.status==='pending'?s.msLeft-(Date.now()-S.at):0;
-const pl=s.players||[];el.querySelector('[data-players]').innerHTML='<h3 style="font-size:17px;margin:0 0 8px">Players · '+pl.length+'</h3><ul class="plist">'+pl.map((p)=>'<li><span class="avatar sm" style="--c:'+(p.host?'#e8c35a':p.verified?'#e8c35a':'#9fa898')+'" aria-hidden="true">'+(p.host?'👑':h(p.name.charAt(0)))+'</span><span style="flex:1;min-width:0;overflow-wrap:anywhere;color:#f3ead2">'+h(p.name)+(p.you?' <span class="small muted">(you)</span>':'')+(p.verified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small" style="color:'+(p.host?'#e8c35a':p.status==='pending'?'#f0a35a':'#6fcf8a')+'">'+(p.host?'Host':p.status==='pending'?'Waiting':'In')+'</span></li>').join('')+'</ul>';
+const pl=s.players||[];el.querySelector('[data-players]').innerHTML='<h3 style="font-size:17px;margin:0 0 8px">Players · '+pl.length+'</h3><ul class="plist">'+pl.map((p)=>'<li><span class="avatar sm" style="--c:'+(p.host?'#e8c35a':p.verified?'#e8c35a':'#9fa898')+'" aria-hidden="true">'+(p.host?'👑':h(p.name.charAt(0)))+'</span><span style="flex:1;min-width:0;overflow-wrap:anywhere;color:#f3ead2">'+(p.userId?'<a href="'+RB.base+'/u/'+h(p.userId)+'" style="color:#f3ead2">'+h(p.name)+'</a>':h(p.name))+(p.you?' <span class="small muted">(you)</span>':'')+(p.verified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small" style="color:'+(p.host?'#e8c35a':p.status==='pending'?'#f0a35a':'#6fcf8a')+'">'+(p.host?'Host':p.status==='pending'?'Waiting':'In')+'</span></li>').join('')+'</ul>';
 roomEnd();box.className='seatbox'+(s.status==='pending'?' pending':'');
 box.innerHTML=s.status==='pending'?'<span style="color:#f3ead2">Join the room in Custom Play now. Waiting for the host to tick you in · <span data-seatclock>'+mmss(sl)+'</span></span><span class="small" style="color:#c9c3b0">If the host doesn\\'t tick you in before the timer ends, you are dropped from the room.</span>':'<span style="color:#f3ead2">The host ticked you in. You\\'re in.</span>';}
 function render(){const keep=S.taking&&$('form[data-take="'+S.taking+'"]');
@@ -324,7 +332,7 @@ else if(t.dataset.send){const parts=t.dataset.send.split('|');sendToFriend(parts
 document.addEventListener('submit',async(e)=>{const f=e.target.closest('form[data-take]');if(!f)return;e.preventDefault();const err=f.querySelector('[data-err]');err.textContent='';
 try{const d=await api('/api/rooms/'+f.dataset.take+'/seat',{method:'POST',body:{name:f.elements.name.value,turnstile:f._bot?f._bot():''}});try{localStorage.setItem('rb_name',f.elements.name.value.trim());}catch{}S.seat=d.seat;S.taking=null;S.at=Date.now();document.activeElement.blur();await load();window.scrollTo({top:0,behavior:'smooth'});}
 catch(x){err.textContent=x.message;if(window.turnstile)turnstile.reset();}});
-['#f-type','#f-map','#f-region','#f-sort','#f-open'].forEach((s)=>$(s).addEventListener('change',()=>{S.taking=null;render();}));
+['#f-type','#f-map','#f-region','#f-sort','#f-open','#f-ver','#f-rate'].forEach((s)=>$(s).addEventListener('change',()=>{S.taking=null;render();}));
 setInterval(()=>{document.querySelectorAll('[data-clock]').forEach((el)=>{const r=S.rooms.find((x)=>x.id===el.dataset.clock);if(r)el.textContent=clock(left(r));});
 roomEnd();const sc=$('[data-seatclock]');if(sc&&S.seat){const ms=S.seat.msLeft-(Date.now()-S.at);sc.textContent=mmss(ms);if(ms<=0)load();}},1000);
 setInterval(load,5000);load();`;
@@ -413,9 +421,9 @@ async function load(){try{D=await api('/api/manage/'+T);at=Date.now();draw();if(
 function draw(){const r=D.room;$('#title').textContent=r.name||r.type+' · '+r.map;
 $('#sub').innerHTML=h(r.mode)+' · '+h(r.type)+' · '+h(r.map)+' · Code <span class="code" style="font-size:16px">'+h(r.code)+'</span> · '+r.filled+' of '+r.party+' in · '+(r.live?(r.started?'Started, joining closed · ':'')+'Hides in '+clock(r.msLeft-(Date.now()-at))+(r.reports>=3?' · Hidden from the board after 3 reports':''):'Closed or hidden');
 $('#bump').disabled=!r.live&&r.closed;$('#close').disabled=r.closed;$('#start').disabled=r.started||r.closed;$('#start').textContent=r.started?'Game started':'Start game';
-const hostRow='<div class="panel row" style="background:#0f2219;border-color:#e8c35a"><span class="avatar" style="--c:#e8c35a" aria-hidden="true">👑</span><div style="flex:1 1 220px;display:flex;flex-direction:column"><span style="color:#f3ead2;font-size:17px">'+h(r.host)+(r.hostVerified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small muted">Host</span></div></div>';
+const hostRow='<div class="panel row" style="background:#0f2219;border-color:#e8c35a"><span class="avatar" style="--c:#e8c35a" aria-hidden="true">👑</span><div style="flex:1 1 220px;display:flex;flex-direction:column"><span style="color:#f3ead2;font-size:17px">'+(r.hostProfile?'<a href="'+RB.base+'/u/'+h(r.hostProfile)+'" style="color:#f3ead2">'+h(r.host)+'</a>':h(r.host))+(r.hostVerified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small muted">Host</span></div></div>';
 $('#seats').innerHTML=hostRow+(D.seats.length?D.seats.map((s)=>{const pend=s.status==='pending';const ms=pend?s.msLeft-(Date.now()-at):0;
-return '<div class="panel row" style="background:#0f2219"><span class="avatar" style="--c:'+(s.verified?'#e8c35a':'#9fa898')+'">'+h(s.name.charAt(0))+'</span><div style="flex:1 1 200px;display:flex;flex-direction:column"><span style="color:#f3ead2;font-size:17px">'+h(s.name)+(s.verified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small" style="color:'+(pend?'#f0a35a':'#6fcf8a')+'">'+(pend?'Tick within <span data-left="'+h(s.id)+'">'+mmss(ms)+'</span> or they\\'re dropped':'In the room')+'</span></div>'+
+return '<div class="panel row" style="background:#0f2219"><span class="avatar" style="--c:'+(s.verified?'#e8c35a':'#9fa898')+'">'+h(s.name.charAt(0))+'</span><div style="flex:1 1 200px;display:flex;flex-direction:column"><span style="color:#f3ead2;font-size:17px">'+(s.userId?'<a href="'+RB.base+'/u/'+h(s.userId)+'" style="color:#f3ead2">'+h(s.name)+'</a>':h(s.name))+(s.verified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small" style="color:'+(pend?'#f0a35a':'#6fcf8a')+'">'+(pend?'Tick within <span data-left="'+h(s.id)+'">'+mmss(ms)+'</span> or they\\'re dropped':'In the room')+'</span></div>'+
 (pend?'<button class="btn green" data-confirm="'+h(s.id)+'" aria-label="Tick '+h(s.name)+' as joined" title="They joined the in-game room" style="font-size:22px;min-width:52px">✓</button>':'<span class="pill open">✓ In</span>')+'<button class="btn quiet" data-kick="'+h(s.id)+'">Kick</button></div>';}).join(''):'<div class="panel muted">No one has joined yet.</div>');}
 document.addEventListener('click',async(e)=>{const b=e.target.closest('button');if(!b||b.closest('[data-chat-form]'))return;let path;
 if(b.id==='bump')path='/bump';else if(b.id==='start'){if(!confirm('Start the game? No one new can join after this.'))return;path='/start';}
