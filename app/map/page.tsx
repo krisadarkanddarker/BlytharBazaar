@@ -7,9 +7,10 @@ import LoadError from '../components/LoadError';
 import {
   CATEGORIES, Category, Marker, MapRow, LocationModule,
   toMarkers, defaultBounds, toPercent, extractLocations, groupMaps, modeLabel, modeOf,
-  describeConstraints, baseMonster, prettyId, SpawnRow,
+  describeConstraints, baseMonster, prettyId, SpawnRow, tierMode,
 } from '../lib/mapData';
 import { CatIcon } from './icons';
+import { PinDetails } from './details';
 import { usePins, PinsPanel, PinIcon, Pin } from './pins';
 
 // ---------- data helpers ----------
@@ -131,6 +132,10 @@ export default function MapPage() {
   const [activeCat, setActiveCat] = useState('');
   const [editPin, setEditPin] = useState<string | null>(null);
   const [selected, setSelected] = useState<Marker | null>(null);
+  // A symbol tapped on the floor board, shown in a details card over the board.
+  const [boardSel, setBoardSel] = useState<{ room: string; marker: Marker } | null>(null);
+  // The item row (category|name) to highlight in the side list.
+  const [focusItem, setFocusItem] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reload, setReload] = useState(0);
@@ -399,9 +404,13 @@ export default function MapPage() {
   }, [floorMarkers]);
   const floorTotal = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor).length;
   const floorLoaded = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor && spawnCache.current.has(m.id)).length;
-  const cols = wide ? 4 : 2;
+  const cols = wide ? 3 : 2;
   // Room names grow a little as you zoom in, so they stay readable.
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
+  // Symbols get smaller on screen as you zoom in, so close-up rooms aren't covered.
+  const markSize = Math.min(24, Math.max(7, Math.round((wide ? 16 : 13) / Math.sqrt(zoom))));
+  const oddsMode = tierMode(mapId);
+  const oddsFamily = detail?.type || '';
 
   // ----- pins (signed-in accounts only) -----
   const pinState = usePins(mapId);
@@ -422,6 +431,7 @@ export default function MapPage() {
     if (scroll) document.getElementById(`tile-${p.room}`)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
   };
   useEffect(() => { setPinMode(false); }, [mapId]);
+  useEffect(() => { setBoardSel(null); setFocusItem(null); }, [mapId, floor]);
 
   // Drag with the mouse to move around the board (touch screens scroll natively).
   const onBoardDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -478,6 +488,20 @@ export default function MapPage() {
     setHiddenItems(prev => { const n = new Set(prev); names.forEach(k => (show ? n.delete(k) : n.add(k))); return n; });
     if (show && !layers.has(cat)) setLayers(prev => new Set(prev).add(cat));
   };
+  // Open the symbol's category list and highlight its item row; scroll to it when asked
+  // (the side list sits beside the board on wide screens, above it on phones).
+  const showInList = (m: Marker, scroll: boolean) => {
+    const k = itemKey(m);
+    setOpenCat(m.category);
+    setFocusItem(k);
+    requestAnimationFrame(() => {
+      const row = document.querySelector(`[data-item="${CSS.escape(k)}"]`);
+      if (row && scroll) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else if (row && window.matchMedia('(min-width: 1024px)').matches) row.scrollIntoView({ block: 'nearest' });
+    });
+  };
+  const pickBoardMarker = (room: string, m: Marker) => { setBoardSel({ room, marker: m }); showInList(m, false); };
+  const pickRoomMarker = (m: Marker | null) => { setSelected(m); if (m) showInList(m, false); else setFocusItem(null); };
   const toggleLayer = (k: Category) => setLayers(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const saveChecked = (n: Set<string>) => { setChecked(n); try { localStorage.setItem(CHECK_KEY, JSON.stringify([...n])); } catch { /* ignore */ } };
   const toggleChecked = (m: Marker) => {
@@ -757,8 +781,8 @@ export default function MapPage() {
                               </div>
                               <ul className="max-h-60 overflow-auto">
                                 {items.map(([nm, cnt]) => (
-                                  <li key={nm}>
-                                    <label className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer hover:bg-white/5 text-xs text-[#f3ecd0]">
+                                  <li key={nm} data-item={`${c.key}|${nm}`}>
+                                    <label className={`flex items-center gap-2 px-1 py-1 rounded cursor-pointer hover:bg-white/5 text-xs text-[#f3ecd0] ${focusItem === `${c.key}|${nm}` ? 'bg-[#e6c65a]/20 ring-1 ring-[#e6c65a]' : ''}`}>
                                       <input type="checkbox" checked={on && !hiddenItems.has(`${c.key}|${nm}`)} onChange={() => toggleItem(c.key, nm)} className="accent-[#e6c65a]" />
                                       <span className="flex-1 min-w-0 break-words">{nm}</span>
                                       <span className="text-white/45 shrink-0">{cnt}</span>
@@ -826,7 +850,7 @@ export default function MapPage() {
                     hitPoints={hitByRoom.get(roomId)?.points || []}
                     hitLabel={hit?.label}
                     selected={selected}
-                    onSelect={setSelected}
+                    onSelect={pickRoomMarker}
                     isChecked={m => checked.has(markerKey(roomId, m))}
                     full={full}
                     setFull={setFull}
@@ -839,19 +863,24 @@ export default function MapPage() {
                   />
 
                   {selected && (
-                    <div className="mt-2 rounded-lg border border-white/15 bg-black/40 p-3 text-sm flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[#f3ecd0] font-semibold">{selected.name}</div>
-                        <div className="text-white/55 text-xs">
-                          {CATEGORIES.find(c => c.key === selected.category)?.label}
-                          {selected.note ? ` · ${selected.note}` : ''}
-                          {selected.variant ? ` · spawn set ${selected.variant}` : ''}
-                        </div>
-                        <div className="text-white/35 text-[11px] mt-0.5">x {Math.round(selected.x)}, y {Math.round(selected.y)}, height {Math.round(selected.z)}</div>
+                    <div className="mt-2 rounded-lg border border-white/15 bg-black/40 p-3">
+                      <PinDetails
+                        key={`${roomId}|${selected.key}`}
+                        marker={selected}
+                        mode={oddsMode}
+                        family={oddsFamily}
+                        floor={floor}
+                        onClose={() => pickRoomMarker(null)}
+                        onShowInList={() => showInList(selected, true)}
+                        actions={
+                          <button onClick={() => toggleChecked(selected)} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
+                            {checked.has(markerKey(roomId, selected)) ? 'Unmark' : 'Mark checked'}
+                          </button>
+                        }
+                      />
+                      <div className="text-white/35 text-[11px] mt-1">
+                        {selected.variant ? `Spawn set ${selected.variant} · ` : ''}x {Math.round(selected.x)}, y {Math.round(selected.y)}, height {Math.round(selected.z)}
                       </div>
-                      <button onClick={() => toggleChecked(selected)} className="shrink-0 px-3 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
-                        {checked.has(markerKey(roomId, selected)) ? 'Unmark' : 'Mark checked'}
-                      </button>
                     </div>
                   )}
 
@@ -905,7 +934,7 @@ export default function MapPage() {
                               const done = checked.has(markerKey(roomId, m));
                               return (
                                 <li key={m.key}>
-                                  <button onClick={() => setSelected(m)} className={`w-full text-left flex items-center gap-2 px-1 py-1.5 hover:bg-white/5 ${selected?.key === m.key ? 'bg-white/10' : ''}`}>
+                                  <button onClick={() => pickRoomMarker(m)} className={`w-full text-left flex items-center gap-2 px-1 py-1.5 hover:bg-white/5 ${selected?.key === m.key ? 'bg-white/10' : ''}`}>
                                     <CatIcon cat={cat.key} size={16} />
                                     <span className={`text-sm flex-1 ${done ? 'line-through text-white/40' : 'text-[#f3ecd0]'}`}>{m.name}</span>
                                     {m.note && <span className="text-[11px] text-white/45">{m.note}</span>}
@@ -933,6 +962,7 @@ export default function MapPage() {
                 {floorRooms.length === 0 ? (
                   <p className="text-white/50 text-sm py-6 text-center">No rooms match.</p>
                 ) : (
+                  <div className="relative">
                   <div
                     ref={setBoard}
                     onPointerDown={onBoardDown}
@@ -940,7 +970,7 @@ export default function MapPage() {
                     onPointerUp={() => { drag.current = null; }}
                     onPointerLeave={() => { drag.current = null; }}
                     onClickCapture={e => { if (dragMoved.current) { e.stopPropagation(); e.preventDefault(); dragMoved.current = false; } }}
-                    className={`relative overflow-auto rounded-xl border border-[#e6c65a]/25 bg-black/30 p-1.5 h-[70vh] lg:h-[calc(100vh-7rem)] select-none ${pinMode ? 'cursor-crosshair' : 'cursor-grab'}`}
+                    className={`relative overflow-auto rounded-xl border border-[#e6c65a]/25 bg-black/30 p-1.5 h-[75vh] lg:h-[calc(100vh-4rem)] select-none ${pinMode ? 'cursor-crosshair' : 'cursor-grab'}`}
                     style={{ touchAction: 'pan-x pan-y' }}
                   >
                   <div style={{ containerType: 'inline-size', width: `${zoom * 100}%`, margin: zoom < 1 ? '0 auto' : undefined }}>
@@ -986,9 +1016,26 @@ export default function MapPage() {
                             })}
                             {list.map(k => {
                               const pos = toPercent(k.x, k.y, b);
+                              const on = boardSel?.room === m.id && boardSel.marker.key === k.key;
+                              const label = `${k.name} · ${CATEGORIES.find(c => c.key === k.category)?.label || ''}`;
                               return (
-                                <span key={k.key} className="absolute pointer-events-none" style={{ left: `${pos.left}%`, top: `${pos.top}%`, transform: 'translate(-50%, -50%)' }}>
-                                  <CatIcon cat={k.category} size={wide ? 13 : 11} faded={checked.has(markerKey(m.id, k))} />
+                                <span
+                                  key={k.key}
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-label={label}
+                                  data-marker={k.name}
+                                  onClick={e => { if (pinMode) return; e.stopPropagation(); pickBoardMarker(m.id, k); }}
+                                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickBoardMarker(m.id, k); } }}
+                                  className={`group absolute flex items-center justify-center cursor-pointer ${on ? 'z-20' : 'z-[1] hover:z-20'}`}
+                                  style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: markSize + 6, height: markSize + 6, transform: 'translate(-50%, -50%)' }}
+                                >
+                                  <span style={{ filter: on ? 'drop-shadow(0 0 4px #fff)' : undefined }}>
+                                    <CatIcon cat={k.category} size={on ? markSize + 4 : markSize} faded={checked.has(markerKey(m.id, k))} ring={on} />
+                                  </span>
+                                  <span className="pointer-events-none absolute left-1/2 bottom-full mb-0.5 -translate-x-1/2 whitespace-nowrap rounded bg-black/85 px-1.5 py-0.5 text-[11px] leading-tight text-[#f3ecd0] opacity-0 group-hover:opacity-100 group-focus:opacity-100">
+                                    {label}
+                                  </span>
                                 </span>
                               );
                             })}
@@ -1004,8 +1051,8 @@ export default function MapPage() {
                               <span className="absolute inset-0 flex flex-col items-center justify-center text-center px-1 pointer-events-none"
                                 style={{ textShadow: '0 0 2px #000, 0 0 5px #000, 0 1px 3px #000' }}>
                                 <span className="font-semibold leading-tight text-[#f3ecd0]" style={{ fontSize: nameSize }}>{m.name || prettyId(m.id)}</span>
-                                {(sx > 1 || sy > 1 || m.is_edge_only) && (
-                                  <span className="text-white/85" style={{ fontSize: Math.round(nameSize * 0.78) }}>{[sx > 1 || sy > 1 ? `${sx}x${sy}` : '', m.is_edge_only ? 'Edge room' : ''].filter(Boolean).join(' · ')}</span>
+                                {(sx > 1 || sy > 1) && (
+                                  <span className="text-white/85" style={{ fontSize: Math.round(nameSize * 0.78) }}>{sx}x{sy}</span>
                                 )}
                               </span>
                             )}
@@ -1014,6 +1061,25 @@ export default function MapPage() {
                       })}
                     </div>
                   </div>
+                  </div>
+                  {boardSel && (
+                    <div className="absolute z-30 left-2 right-2 bottom-2 sm:left-auto sm:w-[380px] max-h-[65%] overflow-auto rounded-xl border border-[#e6c65a]/40 bg-[#07130d]/95 p-3 shadow-2xl">
+                      <PinDetails
+                        key={`${boardSel.room}|${boardSel.marker.key}`}
+                        marker={boardSel.marker}
+                        mode={oddsMode}
+                        family={oddsFamily}
+                        floor={floor}
+                        onClose={() => { setBoardSel(null); setFocusItem(null); }}
+                        onShowInList={() => showInList(boardSel.marker, true)}
+                        actions={
+                          <button onClick={() => { const r = boardSel.room; setBoardSel(null); openRoom(r); }} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
+                            Open {roomName(boardSel.room)}
+                          </button>
+                        }
+                      />
+                    </div>
+                  )}
                   </div>
                 )}
               </section>
@@ -1132,7 +1198,7 @@ function RoomView(props: {
           style={{
             aspectRatio: String(ratio),
             width: full ? `min(100%, calc((100vh - 120px) * ${ratio}))` : '100%',
-            maxWidth: full ? undefined : `min(640px, calc(70vh * ${ratio}))`,
+            maxWidth: full ? undefined : `min(820px, calc(75vh * ${ratio}))`,
             touchAction: 'none',
             cursor: scale > 1 ? 'grab' : 'default',
           }}
@@ -1174,7 +1240,8 @@ function RoomView(props: {
               const cat = CATEGORIES.find(c => c.key === m.category)!;
               const sel = selected?.key === m.key;
               const done = isChecked(m);
-              const size = (sel ? 22 : 16) / scale;
+              // Same screen size at any zoom, minus a little as you zoom in.
+              const size = (sel ? 24 : 18) / scale / Math.sqrt(scale);
               return (
                 <button
                   key={m.key}
@@ -1212,7 +1279,7 @@ function RoomView(props: {
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, 'Solmoe KimDaeGeon', system-ui, sans-serif" }}>
-      <div className="max-w-[1400px] mx-auto relative z-10">
+      <div className="max-w-[1800px] mx-auto relative z-10">
         <Header />
         {children}
       </div>

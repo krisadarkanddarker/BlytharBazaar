@@ -39,6 +39,8 @@ export type Marker = {
   z: number;
   variant: string;
   spawnerId: string;
+  propsId?: string;
+  monsterId?: string;
 };
 
 const has = (s: string, words: string[]) => words.some(w => s.includes(w));
@@ -110,6 +112,8 @@ export function toMarkers(rows: SpawnRow[], bossIds: Set<string>): Marker[] {
       z: typeof p.z === 'number' ? p.z : 0,
       variant: r.variant || '',
       spawnerId: r.spawn?.id || r.spawn_id || '',
+      propsId: r.spawn?.props_id || undefined,
+      monsterId: r.spawn?.monster_id || undefined,
     });
   });
   return out;
@@ -231,4 +235,31 @@ export function describeConstraints(c: Record<string, number> | null | undefined
   add('Altars', c.min_altars, c.max_altars);
   add('Keys', c.min_keys, c.max_keys);
   return out;
+}
+
+// ---------- spawn odds (pin details) ----------
+
+// One dungeon tier as DarkerDB lists it on spawner candidates and loot rows.
+export type Tier = { id?: string; code?: number; name?: string; mode?: string; floor?: number; family?: string; spawn_chance?: number };
+
+// Map id suffix -> the mode name DarkerDB uses on tiers.
+const MODE_NAMES: Record<string, string> = { n: 'normal', h_r: 'high_roller', a: 'adventure', a_h_r: 'adventure_high_roller' };
+export const tierMode = (mapId: string) => MODE_NAMES[modeOf(mapId)] || '';
+
+// The tier that matches the map being viewed: same mode, family and floor first,
+// then same mode and floor in another family. Nothing if neither is listed.
+export function pickTier(tiers: Tier[], mode: string, family: string, floor: number): Tier | undefined {
+  const ok = tiers.filter(t => t && typeof t.code === 'number' && t.mode === mode && t.floor === floor);
+  return ok.find(t => t.family === family) || ok[0];
+}
+
+// Percent text: 54.9%, 3.5%, 0.04%, 0.004%.
+export function pct(p: number | undefined | null): string {
+  if (typeof p !== 'number' || !isFinite(p)) return '?';
+  const v = p * 100;
+  if (v >= 10) return `${Math.round(v * 10) / 10}%`;
+  if (v >= 1) return `${(Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '')}%`;
+  if (v >= 0.01) return `${(Math.round(v * 100) / 100).toString()}%`;
+  if (v <= 0) return '0%';
+  return `${Number(v.toPrecision(1))}%`;
 }
