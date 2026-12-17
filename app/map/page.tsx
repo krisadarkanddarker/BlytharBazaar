@@ -70,6 +70,10 @@ function dedupe(list: Marker[]): Marker[] {
 }
 const spawnsPath = (id: string) => `v2/modules/${encodeURIComponent(id)}/spawns?limit=200`;
 
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 4;
+
+
 function useWide() {
   const [wide, setWide] = useState(false);
   useEffect(() => {
@@ -106,6 +110,16 @@ export default function MapPage() {
   const [layers, setLayers] = useState<Set<Category>>(() => new Set(CATEGORIES.filter(c => c.on).map(c => c.key)));
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [hideChecked, setHideChecked] = useState(false);
+  // Board view: room names on/off, zoom level, and the scroll box that pans.
+  const [showNames, setShowNames] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
+  const setBoard = useCallback((el: HTMLDivElement | null) => { boardRef.current = el; setBoardEl(el); }, []);
+  const zoomRef = useRef(1);
+  zoomRef.current = zoom;
+  const drag = useRef<{ x: number; y: number; sl: number; st: number } | null>(null);
+  const dragMoved = useRef(false);
   const [selected, setSelected] = useState<Marker | null>(null);
   const [full, setFull] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -117,6 +131,56 @@ export default function MapPage() {
   const [floorFailed, setFloorFailed] = useState<string[]>([]);
   const [floorRetry, setFloorRetry] = useState(0);
   const wide = useWide();
+
+  // Change zoom and keep the point under (cx, cy) in place; defaults to the box centre.
+  const zoomTo = useCallback((next: number, cx?: number, cy?: number) => {
+    const el = boardRef.current;
+    const prev = zoomRef.current;
+    const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(next * 100) / 100));
+    if (z === prev) return;
+    zoomRef.current = z;
+    setZoom(z);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const px = (cx ?? r.left + r.width / 2) - r.left, py = (cy ?? r.top + r.height / 2) - r.top;
+      const fx = (el.scrollLeft + px) / prev, fy = (el.scrollTop + py) / prev;
+      requestAnimationFrame(() => { el.scrollLeft = fx * z - px; el.scrollTop = fy * z - py; });
+    }
+  }, []);
+
+  // Ctrl + scroll (and trackpad pinch, which arrives as ctrl + wheel) zooms the board;
+  // two-finger pinch zooms it on touch screens. Listeners are non-passive so the page
+  // itself doesn't zoom instead.
+  useEffect(() => {
+    const el = boardEl;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      // One mouse-wheel notch is about 20%; small trackpad pinch steps stay smooth.
+      zoomTo(zoomRef.current * Math.exp(-Math.max(-20, Math.min(20, e.deltaY)) * 0.01), e.clientX, e.clientY);
+    };
+    let pinch: { d: number; z: number } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const onStart = (e: TouchEvent) => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoomRef.current }; };
+    const onMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !pinch) return;
+      e.preventDefault();
+      const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      zoomTo(pinch.z * dist(e.touches) / pinch.d, cx, cy);
+    };
+    const onEnd = (e: TouchEvent) => { if (e.touches.length < 2) pinch = null; };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+    };
+  }, [zoomTo, boardEl]);
 
   // search
   const [q, setQ] = useState('');
@@ -314,6 +378,24 @@ export default function MapPage() {
   const floorTotal = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor).length;
   const floorLoaded = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor && spawnCache.current.has(m.id)).length;
   const cols = wide ? 4 : 2;
+  // Room names grow a little as you zoom in, so they stay readable.
+  const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
+
+  // Drag with the mouse to move around the board (touch screens scroll natively).
+  const onBoardDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const el = boardRef.current; if (!el) return;
+    drag.current = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop };
+    dragMoved.current = false;
+  };
+  const onBoardMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current, el = boardRef.current;
+    if (!d || !el) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!dragMoved.current && Math.hypot(dx, dy) < 5) return;
+    dragMoved.current = true;
+    el.scrollLeft = d.sl - dx; el.scrollTop = d.st - dy;
+  };
 
   // Keep the address bar in step so "Copy link" and refresh land on the same view.
   const shareUrl = useCallback(() => {
@@ -447,134 +529,186 @@ export default function MapPage() {
         <div className="py-16 text-center"><Loader /></div>
       ) : (
         <>
-          {/* map + mode picker (raised so the search list sits over the panels below) */}
-          <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-4 relative z-20">
-            <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
-              <label className="flex-1 min-w-0">
-                <span className="block text-xs text-white/60 mb-1">Map</span>
-                <select
-                  value={currentGroup ? currentGroup.key : mapId}
-                  onChange={e => {
-                    const g = groups.find(x => x.key === e.target.value);
-                    if (g) {
-                      const mode = current ? modeOf(current.id) : 'n';
-                      const keep = g.modes.find(m => modeOf(m.id) === mode) || g.modes[0];
-                      pickMap(keep.id);
-                    } else pickMap(e.target.value);
-                  }}
-                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-[#f3ecd0]"
-                >
-                  <optgroup label="Dungeons">
-                    {groups.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
-                  </optgroup>
-                  {arenas.length > 0 && (
-                    <optgroup label="Arenas">
-                      {arenas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-5 lg:items-start">
+          {/* side panel: map picker, search, floors, layers */}
+          <aside className="lg:sticky lg:top-3 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto lg:pr-1 relative z-20">
+            {/* map + mode picker (raised so the search list sits over the panels below) */}
+            <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-3 relative z-20">
+              <div className="flex flex-col sm:flex-row lg:flex-col gap-3 sm:items-end lg:items-stretch">
+                <label className="flex-1 min-w-0">
+                  <span className="block text-xs text-white/60 mb-1">Map</span>
+                  <select
+                    value={currentGroup ? currentGroup.key : mapId}
+                    onChange={e => {
+                      const g = groups.find(x => x.key === e.target.value);
+                      if (g) {
+                        const mode = current ? modeOf(current.id) : 'n';
+                        const keep = g.modes.find(m => modeOf(m.id) === mode) || g.modes[0];
+                        pickMap(keep.id);
+                      } else pickMap(e.target.value);
+                    }}
+                    className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-[#f3ecd0]"
+                  >
+                    <optgroup label="Dungeons">
+                      {groups.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
                     </optgroup>
-                  )}
-                </select>
-              </label>
-              {currentGroup && currentGroup.modes.length > 1 && (
-                <div>
-                  <span className="block text-xs text-white/60 mb-1">Mode</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {currentGroup.modes.map(m => (
-                      <Chip key={m.id} active={m.id === mapId} onClick={() => pickMap(m.id)}>{modeLabel(m)}</Chip>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* search */}
-            <div className="mt-3 relative" ref={searchBox}>
-              <span className="block text-xs text-white/60 mb-1">Find on this map</span>
-              <input
-                value={q}
-                onChange={e => { setQ(e.target.value); setSearchFocus(true); }}
-                onFocus={() => setSearchFocus(true)}
-                onClick={() => setSearchFocus(true)}
-                onKeyDown={e => { if (e.key === 'Escape') { setSearchFocus(false); (e.target as HTMLInputElement).blur(); } }}
-                placeholder="Item, chest, monster or shrine (e.g. Ornate Chest, Cave Troll)"
-                className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-[#f3ecd0] placeholder:text-white/35"
-              />
-              {searchFocus && (searching || results.length > 0) && q.trim().length >= 2 && (
-                <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-[#e6c65a]/30 bg-[#0f2219] shadow-2xl max-h-72 overflow-auto">
-                  {searching && results.length === 0 && <div className="px-3 py-2 text-sm text-white/50">Searching...</div>}
-                  {results.map(r => (
-                    <button key={`${r.type}:${r.id}`} onClick={() => pickResult(r)} className="w-full text-left px-3 py-2 hover:bg-white/5 flex items-center gap-2">
-                      {r.icon_url ? <img src={r.icon_url} alt="" className="w-7 h-7 object-contain shrink-0" /> : <span className="w-7 h-7 shrink-0" />}
-                      <span className="min-w-0">
-                        <span className="block text-sm text-[#f3ecd0] truncate">{r.name}</span>
-                        <span className="block text-[11px] text-white/45 capitalize">{r.type}{r.subtitle ? ` · ${r.subtitle}` : ''}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {hitLoading && <div className="mt-2 text-sm text-white/60">Looking up where it spawns...</div>}
-            {hitError && <div className="mt-2 text-sm text-red-300">{hitError}</div>}
-            {hit && (
-              <div className="mt-3 rounded-lg border border-[#e6c65a]/30 bg-[#e6c65a]/5 p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="text-sm text-[#f3ecd0]">
-                    <b>{hit.label}</b>{' '}
-                    {hitHere.length
-                      ? `is in ${hitHere.length} room${hitHere.length === 1 ? '' : 's'} on this map.`
-                      : 'has no known spawn rooms on this map.'}
-                    {hitElsewhere > 0 && <span className="text-white/50"> Also in {hitElsewhere} room{hitElsewhere === 1 ? '' : 's'} on other maps.</span>}
-                    {hit.kind === 'item' && <span className="block text-[11px] text-white/45 mt-1">Item results come from the chests and monsters that drop it (the top few) and world spawns.</span>}
-                  </div>
-                  <button onClick={() => setHit(null)} className="text-white/50 hover:text-white text-sm shrink-0">Clear</button>
-                </div>
-                {hitHere.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {hitHere.map(l => {
-                      const m = detail?.modules?.find(x => x.id === l.id);
-                      return (
-                        <Chip key={l.id} active={l.id === roomId} onClick={() => { if (m?.floor && m.floor !== floor) setFloor(m.floor); openRoom(l.id); }}>
-                          {m?.name || l.name}{(detail?.floors?.length || 0) > 1 && m?.floor ? ` (F${m.floor})` : ''} · {l.points.length || '?'}
-                        </Chip>
-                      );
-                    })}
+                    {arenas.length > 0 && (
+                      <optgroup label="Arenas">
+                        {arenas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </optgroup>
+                    )}
+                  </select>
+                </label>
+                {currentGroup && currentGroup.modes.length > 1 && (
+                  <div>
+                    <span className="block text-xs text-white/60 mb-1">Mode</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {currentGroup.modes.map(m => (
+                        <Chip key={m.id} active={m.id === mapId} onClick={() => pickMap(m.id)}>{modeLabel(m)}</Chip>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
-            )}
-          </section>
 
+              {/* search */}
+              <div className="mt-3 relative" ref={searchBox}>
+                <span className="block text-xs text-white/60 mb-1">Find on this map</span>
+                <input
+                  value={q}
+                  onChange={e => { setQ(e.target.value); setSearchFocus(true); }}
+                  onFocus={() => setSearchFocus(true)}
+                  onClick={() => setSearchFocus(true)}
+                  onKeyDown={e => { if (e.key === 'Escape') { setSearchFocus(false); (e.target as HTMLInputElement).blur(); } }}
+                  placeholder="Item, chest, monster or shrine (e.g. Ornate Chest, Cave Troll)"
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-[#f3ecd0] placeholder:text-white/35"
+                />
+                {searchFocus && (searching || results.length > 0) && q.trim().length >= 2 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-[#e6c65a]/30 bg-[#0f2219] shadow-2xl max-h-72 overflow-auto">
+                    {searching && results.length === 0 && <div className="px-3 py-2 text-sm text-white/50">Searching...</div>}
+                    {results.map(r => (
+                      <button key={`${r.type}:${r.id}`} onClick={() => pickResult(r)} className="w-full text-left px-3 py-2 hover:bg-white/5 flex items-center gap-2">
+                        {r.icon_url ? <img src={r.icon_url} alt="" className="w-7 h-7 object-contain shrink-0" /> : <span className="w-7 h-7 shrink-0" />}
+                        <span className="min-w-0">
+                          <span className="block text-sm text-[#f3ecd0] truncate">{r.name}</span>
+                          <span className="block text-[11px] text-white/45 capitalize">{r.type}{r.subtitle ? ` · ${r.subtitle}` : ''}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {hitLoading && <div className="mt-2 text-sm text-white/60">Looking up where it spawns...</div>}
+              {hitError && <div className="mt-2 text-sm text-red-300">{hitError}</div>}
+              {hit && (
+                <div className="mt-3 rounded-lg border border-[#e6c65a]/30 bg-[#e6c65a]/5 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-sm text-[#f3ecd0]">
+                      <b>{hit.label}</b>{' '}
+                      {hitHere.length
+                        ? `is in ${hitHere.length} room${hitHere.length === 1 ? '' : 's'} on this map.`
+                        : 'has no known spawn rooms on this map.'}
+                      {hitElsewhere > 0 && <span className="text-white/50"> Also in {hitElsewhere} room{hitElsewhere === 1 ? '' : 's'} on other maps.</span>}
+                      {hit.kind === 'item' && <span className="block text-[11px] text-white/45 mt-1">Item results come from the chests and monsters that drop it (the top few) and world spawns.</span>}
+                    </div>
+                    <button onClick={() => setHit(null)} className="text-white/50 hover:text-white text-sm shrink-0">Clear</button>
+                  </div>
+                  {hitHere.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {hitHere.map(l => {
+                        const m = detail?.modules?.find(x => x.id === l.id);
+                        return (
+                          <Chip key={l.id} active={l.id === roomId} onClick={() => { if (m?.floor && m.floor !== floor) setFloor(m.floor); openRoom(l.id); }}>
+                            {m?.name || l.name}{(detail?.floors?.length || 0) > 1 && m?.floor ? ` (F${m.floor})` : ''} · {l.points.length || '?'}
+                          </Chip>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+            {detail && !detailError && (
+              <>
+                {/* floors */}
+                {(detail.floors || []).length > 1 && (
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    {(detail.floors || []).map(f => (
+                      <Chip key={f.floor} active={f.floor === floor} onClick={() => setFloor(f.floor)}>
+                        Floor {f.floor}{f.module_type ? ` · ${prettyId(f.module_type)}` : ''}
+                      </Chip>
+                    ))}
+                  </div>
+                )}
+                <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-3 text-sm">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2 mb-2">
+                    <Stat label="Rooms on floor" value={(detail.modules || []).filter(m => (m.floor ?? 1) === floor).length} />
+                    <Stat label="Layout" value={floorInfo?.layout_size ? `Random ${floorInfo.layout_size}x${floorInfo.layout_size}` : 'Fixed'} />
+                    <Stat label="Monster types (map)" value={detail.counts?.monsters ?? '?'} />
+                    <Stat label="Container types (map)" value={detail.counts?.containers ?? '?'} />
+                  </div>
+                  {(floorInfo?.bosses || []).length > 0 && (
+                    <p className="text-[#f3ecd0]"><span className="text-white/55">Bosses: </span>{floorInfo!.bosses!.map(b => b.name || prettyId(b.id)).join(', ')}</p>
+                  )}
+                  {describeConstraints(floorInfo?.constraints).length > 0 && (
+                    <p className="text-white/70 mt-1"><span className="text-white/55">Each layout has </span>{describeConstraints(floorInfo?.constraints).join(' · ')}</p>
+                  )}
+                </section>
+                <div className="bb-panel rounded-xl border border-[#e6c65a]/25 p-2.5 mb-3">
+                  <input
+                    value={roomFilter}
+                    onChange={e => setRoomFilter(e.target.value)}
+                    placeholder="Filter rooms by name"
+                    className="w-full mb-2 bg-black/40 border border-white/15 rounded-lg px-3 py-1.5 text-sm text-[#f3ecd0] placeholder:text-white/35"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {CATEGORIES.map(c => {
+                      const on = layers.has(c.key);
+                      const n = floorCounts.get(c.key) || 0;
+                      return (
+                        <button
+                          key={c.key}
+                          onClick={() => toggleLayer(c.key)}
+                          aria-pressed={on}
+                          className={`flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border text-xs transition-colors ${on ? 'border-[#e6c65a]/60 bg-white/5 text-[#f3ecd0]' : 'border-white/10 text-white/40'} ${n ? '' : 'opacity-50'}`}
+                        >
+                          <CatIcon cat={c.key} size={18} faded={!on} />
+                          {c.label}
+                          <span className="text-white/45">{n}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                    <SmallBtn onClick={() => setLayers(new Set(CATEGORIES.map(c => c.key)))}>Show all</SmallBtn>
+                    <SmallBtn onClick={() => setLayers(new Set())}>Hide all</SmallBtn>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[#f3ecd0]">
+                      <input type="checkbox" checked={hideChecked} onChange={e => setHideChecked(e.target.checked)} className="accent-[#e6c65a]" />
+                      Hide checked
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[#f3ecd0]">
+                      <input type="checkbox" checked={showNames} onChange={e => setShowNames(e.target.checked)} className="accent-[#e6c65a]" />
+                      Room names
+                    </label>
+                    <span className="text-white/45 w-full">
+                      {floorLoaded < floorTotal ? `Loading spawns ${floorLoaded}/${floorTotal}` : 'All spawn sets shown'}
+                    </span>
+                    {floorFailed.length > 0 && (
+                      <SmallBtn onClick={() => setFloorRetry(x => x + 1)}>Retry {floorFailed.length} room{floorFailed.length === 1 ? '' : 's'}</SmallBtn>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </aside>
+
+          <div className="min-w-0">
           {detailError ? (
             <LoadError compact message={detailError} onRetry={() => setReload(x => x + 1)} />
           ) : !detail ? (
             <div className="py-16 text-center"><Loader /></div>
           ) : (
             <>
-              {/* floors */}
-              {(detail.floors || []).length > 1 && (
-                <div className="flex flex-wrap gap-1.5 mb-3">
-                  {(detail.floors || []).map(f => (
-                    <Chip key={f.floor} active={f.floor === floor} onClick={() => setFloor(f.floor)}>
-                      Floor {f.floor}{f.module_type ? ` · ${prettyId(f.module_type)}` : ''}
-                    </Chip>
-                  ))}
-                </div>
-              )}
-              <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-4 text-sm">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
-                  <Stat label="Rooms on floor" value={(detail.modules || []).filter(m => (m.floor ?? 1) === floor).length} />
-                  <Stat label="Layout" value={floorInfo?.layout_size ? `Random ${floorInfo.layout_size}x${floorInfo.layout_size}` : 'Fixed'} />
-                  <Stat label="Monster types (map)" value={detail.counts?.monsters ?? '?'} />
-                  <Stat label="Container types (map)" value={detail.counts?.containers ?? '?'} />
-                </div>
-                {(floorInfo?.bosses || []).length > 0 && (
-                  <p className="text-[#f3ecd0]"><span className="text-white/55">Bosses: </span>{floorInfo!.bosses!.map(b => b.name || prettyId(b.id)).join(', ')}</p>
-                )}
-                {describeConstraints(floorInfo?.constraints).length > 0 && (
-                  <p className="text-white/70 mt-1"><span className="text-white/55">Each layout has </span>{describeConstraints(floorInfo?.constraints).join(' · ')}</p>
-                )}
-              </section>
-
               {/* room view */}
               {roomId && (
                 <section id="room-view" className="mb-5 scroll-mt-4">
@@ -683,55 +817,28 @@ export default function MapPage() {
 
               {/* every room on the floor, each with its spawns */}
               <section>
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between mb-2">
-                  <h2 className="text-lg font-bold text-[#f3ecd0]" style={{ fontFamily: HEADING }}>All rooms on this floor</h2>
-                  <input
-                    value={roomFilter}
-                    onChange={e => setRoomFilter(e.target.value)}
-                    placeholder="Filter rooms by name"
-                    className="sm:w-64 bg-black/40 border border-white/15 rounded-lg px-3 py-1.5 text-sm text-[#f3ecd0] placeholder:text-white/35"
-                  />
+                <div className="flex flex-wrap items-center gap-1.5 mb-2 text-xs">
+                  <h2 className="text-lg font-bold text-[#f3ecd0] mr-auto" style={{ fontFamily: HEADING }}>All rooms on this floor</h2>
+                  <SmallBtn onClick={() => zoomTo(zoom / 1.25)} label="Zoom out">−</SmallBtn>
+                  <span className="w-12 text-center text-[#f3ecd0]">{Math.round(zoom * 100)}%</span>
+                  <SmallBtn onClick={() => zoomTo(zoom * 1.25)} label="Zoom in">+</SmallBtn>
+                  <SmallBtn onClick={() => zoomTo(1)}>Fit</SmallBtn>
+                  <span className="w-full text-white/40 text-[11px]">{wide ? 'Ctrl + scroll or pinch to zoom, drag to move around.' : 'Pinch to zoom, drag to move around.'}</span>
                 </div>
-
-                <div className="bb-panel rounded-xl border border-[#e6c65a]/25 p-2.5 mb-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {CATEGORIES.map(c => {
-                      const on = layers.has(c.key);
-                      const n = floorCounts.get(c.key) || 0;
-                      return (
-                        <button
-                          key={c.key}
-                          onClick={() => toggleLayer(c.key)}
-                          aria-pressed={on}
-                          className={`flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border text-xs transition-colors ${on ? 'border-[#e6c65a]/60 bg-white/5 text-[#f3ecd0]' : 'border-white/10 text-white/40'} ${n ? '' : 'opacity-50'}`}
-                        >
-                          <CatIcon cat={c.key} size={18} faded={!on} />
-                          {c.label}
-                          <span className="text-white/45">{n}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
-                    <SmallBtn onClick={() => setLayers(new Set(CATEGORIES.map(c => c.key)))}>Show all</SmallBtn>
-                    <SmallBtn onClick={() => setLayers(new Set())}>Hide all</SmallBtn>
-                    <label className="flex items-center gap-1.5 cursor-pointer text-[#f3ecd0]">
-                      <input type="checkbox" checked={hideChecked} onChange={e => setHideChecked(e.target.checked)} className="accent-[#e6c65a]" />
-                      Hide checked
-                    </label>
-                    <span className="text-white/45 ml-auto">
-                      {floorLoaded < floorTotal ? `Loading spawns ${floorLoaded}/${floorTotal}` : 'All spawn sets shown'}
-                    </span>
-                    {floorFailed.length > 0 && (
-                      <SmallBtn onClick={() => setFloorRetry(x => x + 1)}>Retry {floorFailed.length} room{floorFailed.length === 1 ? '' : 's'}</SmallBtn>
-                    )}
-                  </div>
-                </div>
-
                 {floorRooms.length === 0 ? (
                   <p className="text-white/50 text-sm py-6 text-center">No rooms match.</p>
                 ) : (
-                  <div style={{ containerType: 'inline-size' }}>
+                  <div
+                    ref={setBoard}
+                    onPointerDown={onBoardDown}
+                    onPointerMove={onBoardMove}
+                    onPointerUp={() => { drag.current = null; }}
+                    onPointerLeave={() => { drag.current = null; }}
+                    onClickCapture={e => { if (dragMoved.current) { e.stopPropagation(); e.preventDefault(); dragMoved.current = false; } }}
+                    className={`relative overflow-auto rounded-xl border border-[#e6c65a]/25 bg-black/30 p-1.5 h-[70vh] lg:h-[calc(100vh-7rem)] select-none cursor-grab`}
+                    style={{ touchAction: 'pan-x pan-y' }}
+                  >
+                  <div style={{ containerType: 'inline-size', width: `${zoom * 100}%`, margin: zoom < 1 ? '0 auto' : undefined }}>
                     <div
                       className="grid gap-1.5"
                       style={{
@@ -749,6 +856,7 @@ export default function MapPage() {
                         return (
                           <button
                             key={m.id}
+                            id={`tile-${m.id}`}
                             onClick={() => openRoom(m.id)}
                             title={m.name || prettyId(m.id)}
                             className={`relative text-left rounded-md overflow-hidden border bg-black/50 hover:border-[#e6c65a]/70 transition-colors ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/80' : 'border-white/10'}`}
@@ -774,21 +882,27 @@ export default function MapPage() {
                             })}
                             {!loaded && <span className="absolute top-1 right-1 text-[10px] px-1.5 py-0.5 rounded bg-black/70 text-white/60">Loading</span>}
                             {h && <span className="absolute top-1 left-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#facc15] text-black">{h.points.length || '?'} found</span>}
-                            <span className="absolute left-0 right-0 bottom-0 px-1.5 pt-3 pb-1 bg-gradient-to-t from-black/90 to-transparent">
-                              <span className="block text-[11px] leading-tight text-[#f3ecd0] truncate">{m.name || prettyId(m.id)}</span>
-                              {(sx > 1 || sy > 1 || m.is_edge_only) && (
-                                <span className="block text-[9px] text-white/55">{[sx > 1 || sy > 1 ? `${sx}x${sy}` : '', m.is_edge_only ? 'Edge room' : ''].filter(Boolean).join(' · ')}</span>
-                              )}
-                            </span>
+                            {showNames && (
+                              <span className="absolute inset-0 flex flex-col items-center justify-center text-center px-1 pointer-events-none"
+                                style={{ textShadow: '0 0 2px #000, 0 0 5px #000, 0 1px 3px #000' }}>
+                                <span className="font-semibold leading-tight text-[#f3ecd0]" style={{ fontSize: nameSize }}>{m.name || prettyId(m.id)}</span>
+                                {(sx > 1 || sy > 1 || m.is_edge_only) && (
+                                  <span className="text-white/85" style={{ fontSize: Math.round(nameSize * 0.78) }}>{[sx > 1 || sy > 1 ? `${sx}x${sy}` : '', m.is_edge_only ? 'Edge room' : ''].filter(Boolean).join(' · ')}</span>
+                                )}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
                   </div>
+                  </div>
                 )}
               </section>
             </>
           )}
+          </div>
+          </div>
         </>
       )}
 
@@ -980,7 +1094,7 @@ function RoomView(props: {
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, 'Solmoe KimDaeGeon', system-ui, sans-serif" }}>
-      <div className="max-w-[900px] mx-auto relative z-10">
+      <div className="max-w-[1400px] mx-auto relative z-10">
         <Header />
         {children}
       </div>
