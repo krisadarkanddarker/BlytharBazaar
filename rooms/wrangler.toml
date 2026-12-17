@@ -40,3 +40,6 @@ DISCORD_CLIENT_ID = "1582929756121211063"
 # Secrets (set with wrangler secret put, never in this file):
 # ADMIN_CODE, IP_SALT, TURNSTILE_SECRET, GOOGLE_CLIENT_SECRET,
 # DISCORD_CLIENT_SECRET, RESEND_API_KEY
+
+# Needed by Cloudflare branch preview builds (npx wrangler preview).
+[previews]
