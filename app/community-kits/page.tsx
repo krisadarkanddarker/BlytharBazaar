@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Header from '../components/Header';
+import LoadError from '../components/LoadError';
 
 const SORTS = [
   { v: 'new', label: 'Newest' },
@@ -22,6 +23,7 @@ export default function CommunityKits() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadErr, setLoadErr] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const params = (p: number) => {
@@ -37,13 +39,15 @@ export default function CommunityKits() {
     if (append) setLoadingMore(true);
     try {
       const r = await fetch(`/rooms/api/kits?${params(p)}`);
-      const d = r.ok ? await r.json() : { kits: [] };
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
       setKits(prev => append ? [...(prev || []), ...(d.kits || [])] : (d.kits || []));
       setHasMore(!!d.hasMore);
       setPage(p + 1);
+      setLoadErr(false);
       if (d.classes) setClasses(d.classes);
     } catch {
-      if (!append) setKits([]);
+      if (!append) { setKits([]); setLoadErr(true); }
     } finally {
       setLoadingMore(false);
     }
@@ -67,7 +71,8 @@ export default function CommunityKits() {
       const r = await fetch(`/rooms/api/kits/${id}`);
       const d = r.ok ? await r.json() : null;
       if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}`;
-    } catch { /* ignore */ }
+      else alert('Could not load that kit — try again.');
+    } catch { alert('Could not load that kit — try again.'); }
   };
 
   const inputCls = 'px-3 py-2 bg-[#0a1610] border border-[#e8c35a]/40 rounded-lg text-sm text-[#f3ead2] placeholder-white/30 focus:outline-none focus:border-[#e8c35a]';
@@ -119,6 +124,8 @@ export default function CommunityKits() {
 
         {kits === null ? (
           <p className="text-center text-white/50">Loading…</p>
+        ) : loadErr ? (
+          <LoadError compact message="The kit vault didn't answer." onRetry={() => { setKits(null); load(1); }} />
         ) : kits.length === 0 ? (
           <p className="text-center text-white/40 italic">{q || cls || tag ? 'No kits match those filters.' : 'No kits published yet — build one in the Kit Builder and hit Publish kit.'}</p>
         ) : (
