@@ -208,6 +208,9 @@ export default function MapPage() {
   const [hit, setHit] = useState<Hit | null>(null);
   const [hitLoading, setHitLoading] = useState(false);
   const [hitError, setHitError] = useState<string | null>(null);
+  // Deep-link filter: show only pins matching one entity (e.g. a monster or chest
+  // picked in the Compendium). `cat` optionally restricts to one layer.
+  const [focus, setFocus] = useState<{ name: string; cat: Category | '' } | null>(null);
   const [shrines, setShrines] = useState<{ id: string; name: string }[]>([]);
 
   // ----- load map list, apply link params -----
@@ -221,6 +224,11 @@ export default function MapPage() {
     if (lp != null) {
       const keys = lp.split(',').filter(k => CATEGORIES.some(c => c.key === k)) as Category[];
       setLayers(new Set(keys));
+    }
+    const fo = initial.current.get('focus');
+    if (fo) {
+      const fc = initial.current.get('focuscat') || '';
+      setFocus({ name: fo, cat: (CATEGORIES.some(c => c.key === fc) ? fc : '') as Category | '' });
     }
   }, []);
 
@@ -340,11 +348,19 @@ export default function MapPage() {
     return [...c.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [allMarkers]);
 
+  // Deep-linked entity filter (from the Compendium): match marker names exactly,
+  // case-insensitive, optionally restricted to one category.
+  const focusMatch = useMemo(() => {
+    if (!focus) return null;
+    const n = focus.name.toLowerCase();
+    return (m: Marker) => m.name.toLowerCase() === n && (!focus.cat || m.category === focus.cat);
+  }, [focus]);
+
   // Markers for the chosen spawn set. "All" drops exact repeats across sets.
-  const roomMarkers = useMemo(
-    () => (variant !== 'all' ? allMarkers.filter(m => m.variant === variant) : dedupe(allMarkers)),
-    [allMarkers, variant],
-  );
+  const roomMarkers = useMemo(() => {
+    const base = variant !== 'all' ? allMarkers.filter(m => m.variant === variant) : dedupe(allMarkers);
+    return focusMatch ? base.filter(focusMatch) : base;
+  }, [allMarkers, variant, focusMatch]);
 
   const counts = useMemo(() => {
     const c = new Map<Category, number>();
@@ -386,12 +402,16 @@ export default function MapPage() {
     const out = new Map<string, Marker[]>();
     floorRooms.forEach(m => {
       const rows = spawnCache.current.get(m.id);
-      if (rows) out.set(m.id, dedupe(toMarkers(rows, bossIds)));
+      if (rows) {
+        let list = dedupe(toMarkers(rows, bossIds));
+        if (focusMatch) list = list.filter(focusMatch);
+        out.set(m.id, list);
+      }
     });
     return out;
     // cacheVer tells us when more rooms have loaded
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [floorRooms, bossIds, cacheVer]);
+  }, [floorRooms, bossIds, cacheVer, focusMatch]);
   const floorCounts = useMemo(() => {
     const c = new Map<Category, number>();
     floorMarkers.forEach(list => list.forEach(m => c.set(m.category, (c.get(m.category) || 0) + 1)));
@@ -469,11 +489,12 @@ export default function MapPage() {
     if (floor) p.set('floor', String(floor));
     if (roomId) p.set('room', roomId);
     if (roomId && variant !== 'all') p.set('v', variant);
+    if (focus) { p.set('focus', focus.name); if (focus.cat) p.set('focuscat', focus.cat); }
     const def = CATEGORIES.filter(c => c.on).map(c => c.key);
     const now = CATEGORIES.filter(c => layers.has(c.key)).map(c => c.key);
     if (def.join(',') !== now.join(',')) p.set('layers', now.join(','));
     return `${window.location.origin}${window.location.pathname}?${p.toString()}`;
-  }, [mapId, floor, roomId, variant, layers]);
+  }, [mapId, floor, roomId, variant, layers, focus]);
 
   useEffect(() => {
     if (!mapId || initial.current) return;
@@ -900,6 +921,14 @@ export default function MapPage() {
             <div className="py-16 text-center"><Loader /></div>
           ) : (
             <>
+              {focus && (
+                <div className="mb-4 flex items-center gap-2 rounded-lg border border-[#e6c65a]/40 bg-[#e6c65a]/10 px-3 py-2 text-sm">
+                  <span className="text-[#f3ecd0] flex-1">
+                    Showing only <b>{focus.name}</b> pins{focus.cat ? ` (${CATEGORIES.find(c => c.key === focus.cat)?.label})` : ''}
+                  </span>
+                  <button onClick={() => setFocus(null)} className="px-2.5 py-1 rounded-md border border-white/20 text-xs text-white/70 hover:bg-white/10">Show everything</button>
+                </div>
+              )}
               {/* room view */}
               {roomId && (
                 <section id="room-view" className="mb-5 scroll-mt-4">
