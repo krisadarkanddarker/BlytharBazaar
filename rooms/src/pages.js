@@ -28,8 +28,8 @@ h3{margin:0;font-size:20px;line-height:1.25;color:#f3ead2;font-weight:600}
 .btn.green{background:#6fcf8a;color:#0a1610}
 .btn.danger{background:transparent;border:1px solid #ef8f74;color:#ef8f74;font-weight:400}
 .btn[disabled]{background:transparent;border:1px solid rgba(216,210,191,.25);color:#9fa898;cursor:not-allowed}
-.panel{padding:20px 22px;border:1px solid rgba(232,195,90,.28);border-radius:14px;background:#0f2219;transition:border-color .2s ease}
-.panel:hover{border-color:rgba(232,195,90,.5)}
+.panel{padding:20px 22px;border:1px solid rgba(232,195,90,.28);border-radius:14px;background:#0f2219;transition:border-color .2s ease,box-shadow .2s ease}
+.panel:hover{border-color:rgba(232,195,90,.5);box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .chip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid rgba(216,210,191,.3);background:transparent;color:#d8d2bf;cursor:pointer;font-size:15px}
 .chip[aria-pressed=true]{background:var(--c,#e8c35a);border-color:var(--c,#e8c35a);color:#14110a}
@@ -40,9 +40,16 @@ label{display:flex;flex-direction:column;gap:6px;font-size:15px;color:#f3ead2}
 label.inline{flex-direction:row;align-items:center;gap:8px}
 .muted{color:#9fa898}.small{font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:16px}
-.card{display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:14px;background:#0f2219;border:1px solid rgba(232,195,90,.28);border-top:4px solid var(--c)}
+.card{display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:14px;background:#0f2219;border:1px solid rgba(232,195,90,.28);border-top:4px solid var(--c);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+.card:hover{transform:translateY(-2px);box-shadow:0 10px 28px rgba(0,0,0,.4)}
 .card.full{opacity:.72}
 .card.flash{outline:2px solid var(--c);outline-offset:3px}
+@keyframes rbRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.card.rise{animation:rbRise .35s ease both}
+main{animation:rbRise .3s ease both}
+.btn,.chip{transition:background .15s ease,border-color .15s ease,color .15s ease,transform .1s ease}
+.btn:active,.chip:active{transform:translateY(1px)}
+@media (prefers-reduced-motion:reduce){.card,.panel,.btn,.chip,main{animation:none!important;transition:none!important}.card:hover,.panel:hover{transform:none}}
 .avatar{width:38px;height:38px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;color:#14110a;background:var(--c)}
 .pill{padding:4px 10px;border-radius:999px;font-size:13px;white-space:nowrap}
 .pill.open{color:#6fcf8a;background:rgba(111,207,138,.14)}.pill.full{color:#b4bcae;background:rgba(159,168,152,.16)}.pill.wait{color:#f0a35a;background:rgba(240,163,90,.14)}
@@ -274,7 +281,8 @@ function left(r){return r.msLeft-(Date.now()-S.at);}
 function filtered(){const ty=$('#f-type').value,mp=$('#f-map').value,reg=$('#f-region').value,open=$('#f-open').checked,ver=$('#f-ver').checked,minR=parseFloat($('#f-rate').value);
 return S.rooms.filter((r)=>(!ty||r.type===ty)&&(!mp||r.map===mp)&&(!reg||r.region===reg)&&(!open||(r.filled<r.party&&!r.started))&&(!ver||r.verifiedOnly)&&(minR===0||(r.hostRating!=null&&r.hostRating>=minR)));}
 function sorted(list){const k=$('#f-sort').value;return list.slice().sort(k==='soon'?(a,b)=>a.msLeft-b.msLeft:k==='players'?(a,b)=>b.filled-a.filled:(a,b)=>b.createdAt-a.createdAt);}
-function card(r){const c=COLORS[r.mode];const mine=S.seat&&S.seat.roomId===r.id;const full=r.filled>=r.party&&!mine;const other=S.seat&&!mine;const closed=r.started&&!mine;
+function card(r,i){const c=COLORS[r.mode];const mine=S.seat&&S.seat.roomId===r.id;const full=r.filled>=r.party&&!mine;const other=S.seat&&!mine;const closed=r.started&&!mine;
+const riseCls=!S.riseDone?' rise':'';const riseStyle=!S.riseDone?';animation-delay:'+Math.min((i||0)*35,420)+'ms':'';
 const pips=Array.from({length:r.party},(_,i)=>'<span class="pip'+(i<r.filled?' on':'')+'"></span>').join('');
 const ms=left(r);const soon=ms<3600000;const free=r.party-r.filled;
 let codeArea;
@@ -288,7 +296,7 @@ if(ex.rarity)bits.push('<span><span class="muted">Max rarity</span> '+h(ex.rarit
 if(ex.gsMin!==undefined)bits.push('<span><span class="muted">Gear score</span> '+ex.gsMin+'–'+ex.gsMax+'</span>');
 if(ex.arena){const a=ex.arena;bits.push('<span><span class="muted">First to</span> '+a.winsToWin+' wins · '+a.rounds+' rounds</span>');bits.push('<span><span class="muted">Round result</span> '+a.roundResult+'s · <span class="muted">Intermission</span> '+a.firstIntermission+'s, then '+a.intermission+'s</span>');}
 const title=r.name||r.type+' · '+r.map;const status=closed?['Started','full']:full?['Full','full']:['Open','open'];
-return '<article id="room-'+h(r.id)+'" class="card'+(full||closed?' full':'')+(S.flash===r.id?' flash':'')+'" style="--c:'+c+'"><div class="row" style="gap:10px;flex-wrap:nowrap"><span class="avatar" aria-hidden="true">'+h(r.host.charAt(0))+'</span><div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="color:#f3ead2"><span aria-label="Host">👑</span> '+(r.hostProfile?'<a href="'+RB.base+'/u/'+h(r.hostProfile)+'" style="color:#f3ead2">'+h(r.host)+'</a>':h(r.host))+(r.hostVerified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small muted">'+h(r.region)+(r.lang?' · '+h(r.lang):'')+'</span></div><span class="pill '+status[1]+'">'+status[0]+'</span></div>'+
+return '<article id="room-'+h(r.id)+'" class="card'+(full||closed?' full':'')+(S.flash===r.id?' flash':'')+riseCls+'" style="--c:'+c+riseStyle+'"><div class="row" style="gap:10px;flex-wrap:nowrap"><span class="avatar" aria-hidden="true">'+h(r.host.charAt(0))+'</span><div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="color:#f3ead2"><span aria-label="Host">👑</span> '+(r.hostProfile?'<a href="'+RB.base+'/u/'+h(r.hostProfile)+'" style="color:#f3ead2">'+h(r.host)+'</a>':h(r.host))+(r.hostVerified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small muted">'+h(r.region)+(r.lang?' · '+h(r.lang):'')+'</span></div><span class="pill '+status[1]+'">'+status[0]+'</span></div>'+
 '<div style="display:flex;flex-direction:column;gap:6px"><h3>'+h(title)+'</h3><div class="row" style="gap:6px"><span class="tag">'+h(r.mode)+'</span><span class="tag plain">'+h(r.type)+'</span><span class="tag plain">'+h(r.map)+'</span>'+(r.verifiedOnly?'<span class="tag" style="--c:#6fcf8a">✓ Verified only</span>':'')+'</div></div>'+
 '<div style="display:flex;flex-direction:column;gap:6px"><div class="pips">'+pips+'</div><div class="small" style="color:#f3ead2">Party of '+r.party+' · '+(free<=0?'Full':free+(free===1?' spot':' spots')+' open')+' · '+r.filled+' in</div></div>'+
 (bits.length?'<div class="small" style="display:flex;flex-direction:column;gap:4px;color:#f3ead2">'+bits.join('')+'</div>':'')+
@@ -327,7 +335,8 @@ $('#chips').innerHTML=['All'].concat(RB.modes).map((k)=>'<button class="chip" da
 if(keep)return;
 const modes=S.mode==='All'?RB.modes:[S.mode];let shown=0;
 $('#sections').innerHTML=(S.loadErr?'<div class="panel" style="text-align:center;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:10px"><div style="font-size:44px" aria-hidden="true">⚔️</div><h2 style="font-size:24px;margin:0">The dungeon gate is sealed</h2><p class="muted" style="margin:0">Couldn\\'t load rooms: '+h(S.loadErr)+'</p><p class="muted small" style="margin:0">The trail went cold — try again, or come back in a moment.</p><button class="btn" id="retryload" type="button">Try again</button></div>':'')+modes.map((m)=>{const rs=sorted(vis.filter((r)=>r.mode===m));shown+=rs.length;
-return '<section style="display:flex;flex-direction:column;gap:16px;margin-bottom:28px"><div class="row" style="padding-bottom:10px;border-bottom:1px solid rgba(232,195,90,.2)"><h2>'+m+' rooms</h2></div>'+(rs.length?'<div class="grid">'+rs.map(card).join('')+'</div>':'<div class="panel muted">No rooms match right now. <a href="'+RB.base+'/post">Host one</a></div>')+'</section>';}).join('');
+return '<section style="display:flex;flex-direction:column;gap:16px;margin-bottom:28px"><div class="row" style="padding-bottom:10px;border-bottom:1px solid rgba(232,195,90,.2)"><h2>'+m+' rooms</h2></div>'+(rs.length?'<div class="grid">'+rs.map((r,i)=>card(r,i)).join('')+'</div>':'<div class="panel muted">No rooms match right now. <a href="'+RB.base+'/post">Host one</a></div>')+'</section>';}).join('');
+S.riseDone=true;
 $('#shown').textContent='Showing '+shown+' rooms';if(!S.loadErr)shareJump();
 const f=$('form[data-take]');if(f){bot(f.querySelector('[data-bot]')).then((get)=>{f._bot=get;});const inp=f.querySelector('input');try{if(!inp.value)inp.value=localStorage.getItem('rb_name')||'';}catch{}inp.focus();}}
 document.addEventListener('click',async(e)=>{const t=e.target.closest('button');if(!t)return;
