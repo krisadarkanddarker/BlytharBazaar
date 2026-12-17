@@ -87,6 +87,9 @@ function useWide() {
   return wide;
 }
 
+// One entry per item name inside a category, for the per-item show/hide lists.
+const itemKey = (m: { category: Category; name: string }) => `${m.category}|${m.name}`;
+
 const markerKey = (room: string, m: Marker) => `${room}|${m.variant}|${Math.round(m.x)}|${Math.round(m.y)}|${m.name}`;
 
 function readParams() {
@@ -111,6 +114,9 @@ export default function MapPage() {
   const [layers, setLayers] = useState<Set<Category>>(() => new Set(CATEGORIES.filter(c => c.on).map(c => c.key)));
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [hideChecked, setHideChecked] = useState(false);
+  // Items hidden one by one inside a category, and which category list is open.
+  const [hiddenItems, setHiddenItems] = useState<Set<string>>(new Set());
+  const [openCat, setOpenCat] = useState<Category | null>(null);
   // Board view: room names on/off, zoom level, and the scroll box that pans.
   const [showNames, setShowNames] = useState(true);
   const [zoom, setZoom] = useState(1);
@@ -340,8 +346,8 @@ export default function MapPage() {
   }, [roomMarkers]);
 
   const shown = useMemo(
-    () => roomMarkers.filter(m => layers.has(m.category) && !(hideChecked && checked.has(markerKey(roomId, m)))),
-    [roomMarkers, layers, hideChecked, checked, roomId],
+    () => roomMarkers.filter(m => layers.has(m.category) && !hiddenItems.has(itemKey(m)) && !(hideChecked && checked.has(markerKey(roomId, m)))),
+    [roomMarkers, layers, hiddenItems, hideChecked, checked, roomId],
   );
 
   const hitHere = useMemo(() => (hit ? hit.all.filter(l => mapModuleIds.has(l.id)) : []), [hit, mapModuleIds]);
@@ -378,6 +384,18 @@ export default function MapPage() {
     const c = new Map<Category, number>();
     floorMarkers.forEach(list => list.forEach(m => c.set(m.category, (c.get(m.category) || 0) + 1)));
     return c;
+  }, [floorMarkers]);
+  // Each category's items on this floor, by name, with how many there are.
+  const floorItems = useMemo(() => {
+    const c = new Map<Category, Map<string, number>>();
+    floorMarkers.forEach(list => list.forEach(m => {
+      if (!c.has(m.category)) c.set(m.category, new Map());
+      const byName = c.get(m.category)!;
+      byName.set(m.name, (byName.get(m.name) || 0) + 1);
+    }));
+    const out = new Map<Category, [string, number][]>();
+    c.forEach((byName, cat) => out.set(cat, [...byName.entries()].sort((a, b) => a[0].localeCompare(b[0]))));
+    return out;
   }, [floorMarkers]);
   const floorTotal = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor).length;
   const floorLoaded = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor && spawnCache.current.has(m.id)).length;
@@ -444,6 +462,21 @@ export default function MapPage() {
   const openRoom = (id: string) => {
     setRoomId(id); setVariant('all'); setSelected(null);
     requestAnimationFrame(() => document.getElementById('room-view')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+  const toggleItem = (cat: Category, name: string) => {
+    const k = `${cat}|${name}`;
+    // Ticking an item in a hidden category turns the category back on with that item shown.
+    if (!layers.has(cat)) {
+      setHiddenItems(prev => { const n = new Set(prev); n.delete(k); return n; });
+      setLayers(prev => new Set(prev).add(cat));
+      return;
+    }
+    setHiddenItems(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  };
+  const setCatItems = (cat: Category, show: boolean) => {
+    const names = (floorItems.get(cat) || []).map(([n]) => `${cat}|${n}`);
+    setHiddenItems(prev => { const n = new Set(prev); names.forEach(k => (show ? n.delete(k) : n.add(k))); return n; });
+    if (show && !layers.has(cat)) setLayers(prev => new Set(prev).add(cat));
   };
   const toggleLayer = (k: Category) => setLayers(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const saveChecked = (n: Set<string>) => { setChecked(n); try { localStorage.setItem(CHECK_KEY, JSON.stringify([...n])); } catch { /* ignore */ } };
@@ -685,21 +718,57 @@ export default function MapPage() {
                     placeholder="Filter rooms by name"
                     className="w-full mb-2 bg-black/40 border border-white/15 rounded-lg px-3 py-1.5 text-sm text-[#f3ecd0] placeholder:text-white/35"
                   />
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="space-y-1">
                     {CATEGORIES.map(c => {
                       const on = layers.has(c.key);
                       const n = floorCounts.get(c.key) || 0;
+                      const items = floorItems.get(c.key) || [];
+                      const off = items.filter(([nm]) => hiddenItems.has(`${c.key}|${nm}`)).length;
+                      const open = openCat === c.key;
                       return (
-                        <button
-                          key={c.key}
-                          onClick={() => toggleLayer(c.key)}
-                          aria-pressed={on}
-                          className={`flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border text-xs transition-colors ${on ? 'border-[#e6c65a]/60 bg-white/5 text-[#f3ecd0]' : 'border-white/10 text-white/40'} ${n ? '' : 'opacity-50'}`}
-                        >
-                          <CatIcon cat={c.key} size={18} faded={!on} />
-                          {c.label}
-                          <span className="text-white/45">{n}</span>
-                        </button>
+                        <div key={c.key} className={`rounded-lg border transition-colors ${on ? 'border-[#e6c65a]/50 bg-white/5' : 'border-white/10'} ${n ? '' : 'opacity-50'}`}>
+                          <div className="flex items-center">
+                            <button
+                              onClick={() => toggleLayer(c.key)}
+                              aria-pressed={on}
+                              className={`flex-1 min-w-0 flex items-center gap-1.5 pl-1 pr-2 py-1 text-xs text-left ${on ? 'text-[#f3ecd0]' : 'text-white/40'}`}
+                            >
+                              <CatIcon cat={c.key} size={18} faded={!on} />
+                              <span className="truncate">{c.label}</span>
+                              <span className="text-white/45 ml-auto shrink-0">{off ? `${n} · ${off} hidden` : n}</span>
+                            </button>
+                            {items.length > 0 && (
+                              <button
+                                onClick={() => setOpenCat(open ? null : c.key)}
+                                aria-expanded={open}
+                                aria-label={`${open ? 'Close' : 'Open'} ${c.label} item list`}
+                                title={`${items.length} item${items.length === 1 ? '' : 's'}`}
+                                className="shrink-0 px-2.5 py-1 text-xs text-white/60 hover:text-[#e6c65a] border-l border-white/10"
+                              >
+                                {items.length} {open ? '\u25BE' : '\u25B8'}
+                              </button>
+                            )}
+                          </div>
+                          {open && (
+                            <div className="border-t border-white/10 px-2 py-1.5">
+                              <div className="flex gap-1.5 mb-1">
+                                <SmallBtn onClick={() => setCatItems(c.key, true)}>Show all</SmallBtn>
+                                <SmallBtn onClick={() => setCatItems(c.key, false)}>Hide all</SmallBtn>
+                              </div>
+                              <ul className="max-h-60 overflow-auto">
+                                {items.map(([nm, cnt]) => (
+                                  <li key={nm}>
+                                    <label className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer hover:bg-white/5 text-xs text-[#f3ecd0]">
+                                      <input type="checkbox" checked={on && !hiddenItems.has(`${c.key}|${nm}`)} onChange={() => toggleItem(c.key, nm)} className="accent-[#e6c65a]" />
+                                      <span className="flex-1 min-w-0 break-words">{nm}</span>
+                                      <span className="text-white/45 shrink-0">{cnt}</span>
+                                    </label>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -887,7 +956,7 @@ export default function MapPage() {
                         const h = hitByRoom.get(m.id);
                         const sx = Math.max(1, m.size_x || 1), sy = Math.max(1, m.size_y || 1);
                         const b = defaultBounds(sx, sy);
-                        const list = (floorMarkers.get(m.id) || []).filter(k => layers.has(k.category) && !(hideChecked && checked.has(markerKey(m.id, k))));
+                        const list = (floorMarkers.get(m.id) || []).filter(k => layers.has(k.category) && !hiddenItems.has(itemKey(k)) && !(hideChecked && checked.has(markerKey(m.id, k))));
                         const loaded = floorMarkers.has(m.id);
                         return (
                           <button
