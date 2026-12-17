@@ -7,7 +7,7 @@ import { characterRoutes } from './characters.js';
 import { profilePage, charactersPage } from './account-pages.js';
 import { socialRoutes } from './social.js';
 import { communityRoutes } from './community.js';
-import { friendsPage } from './community-pages.js';
+import { friendsPage, notificationsPage } from './community-pages.js';
 import { sendRoomReminders } from './reminders.js';
 
 const SECURITY_HEADERS = {
@@ -59,6 +59,7 @@ async function route(req, env, ctx, url, path) {
   if ((p = path.match(/^\/u\/([A-Za-z0-9_-]{1,40})$/)) && m === 'GET') return profilePage(env, ctx, p[1]);
   if (path === '/characters' && m === 'GET') return charactersPage(env, ctx);
   if (path === '/friends' && m === 'GET') return friendsPage(env, ctx);
+  if (path === '/notifications' && m === 'GET') return notificationsPage(env, ctx);
   if ((p = path.match(/^\/manage\/([A-Za-z0-9_-]+)$/)) && m === 'GET') return hostPage(env, ctx, p[1]);
 
   if (path === '/api/rooms' && m === 'GET') return listRooms(env, url);

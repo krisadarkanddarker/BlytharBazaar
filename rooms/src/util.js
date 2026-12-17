@@ -152,6 +152,32 @@ export async function sendMail(env, to, subject, text) {
   if (!r.ok) { console.error('email send failed', r.status, await r.text()); throw new UserError("Couldn't send the email. Please try again later.", 502); }
 }
 
+// In-app notification row (bell on the rooms pages).
+export async function notify(env, userId, kind, text, link) {
+  if (!userId) return;
+  try {
+    await env.DB.prepare('INSERT INTO notifications (user_id, kind, text, link, created_at) VALUES (?,?,?,?,?)')
+      .bind(userId, kind, text, link || null, Date.now()).run();
+  } catch (e) { console.error('notify failed', e); }
+}
+
+// Email preferences live in users.email_prefs as JSON; everything defaults on.
+export function emailPref(prefsJson, key) {
+  try { return JSON.parse(prefsJson || '{}')[key] !== false; } catch { return true; }
+}
+
+// Optional per-user Discord webhook for seat/room events. Only Discord's own
+// webhook URLs are accepted so this can't be pointed at arbitrary hosts.
+export async function discordPing(env, userId, content) {
+  if (!userId) return;
+  try {
+    const u = await env.DB.prepare('SELECT discord_webhook FROM users WHERE id = ?').bind(userId).first();
+    const url = u?.discord_webhook;
+    if (!url || !/^https:\/\/(canary\.|ptb\.)?discord(app)?\.com\/api\/webhooks\//.test(url)) return;
+    await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: content.slice(0, 1900) }) });
+  } catch (e) { console.error('discord ping failed', e); }
+}
+
 // Check an upload's first bytes rather than trusting its name or type.
 export function imageType(bytes) {
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';

@@ -17,6 +17,21 @@ function needAdmin(ctx) { if (!ctx.user || !ctx.user.isAdmin) throw new UserErro
 
 const avatarUrl = (env, u) => (u.avatar_updated ? `${env.BASE_PATH}/api/avatar/${u.id}?v=${u.avatar_updated}` : null);
 
+// People hidden from a viewer on a profile: blocked by the viewer or the
+// profile owner, plus anyone who blocked the viewer.
+async function hiddenAuthors(env, viewerId, ownerId) {
+  const ids = [...new Set([viewerId, ownerId].filter(Boolean))];
+  if (!ids.length) return new Set();
+  const { results } = await env.DB.prepare(`SELECT blocked_id AS id FROM user_blocks WHERE user_id IN (${ids.map(() => '?').join(',')})
+    UNION SELECT user_id AS id FROM user_blocks WHERE blocked_id IN (${ids.map(() => '?').join(',')})`).bind(...ids, ...ids).all();
+  return new Set(results.map((r) => r.id));
+}
+
+async function isBlocked(env, a, b) {
+  const r = await env.DB.prepare(`SELECT 1 FROM user_blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?) LIMIT 1`).bind(a, b, b, a).first();
+  return !!r;
+}
+
 // ---- Participants -------------------------------------------------------
 // Everyone with an account who was in a room: the host plus confirmed seats.
 async function participants(env, roomId) {
@@ -77,15 +92,16 @@ async function apiRate(req, env, ctx, roomId) {
 }
 
 async function apiUserRatings(env, ctx, userId) {
+  const hidden = await hiddenAuthors(env, ctx.user?.id, userId);
   const [agg, hist] = await Promise.all([
     env.DB.prepare('SELECT COUNT(*) AS n, AVG(stars) AS avg FROM ratings WHERE target_user_id = ?').bind(userId).first(),
-    env.DB.prepare(`SELECT r.stars, r.feedback, r.created_at, coalesce(u.display_name, 'Player') AS from_name
+    env.DB.prepare(`SELECT r.stars, r.feedback, r.created_at, r.rater_user_id, coalesce(u.display_name, 'Player') AS from_name
       FROM ratings r LEFT JOIN users u ON u.id = r.rater_user_id WHERE r.target_user_id = ? ORDER BY r.created_at DESC LIMIT 50`).bind(userId).all()
   ]);
   return json({
     avg: agg?.n ? Math.round(agg.avg * 10) / 10 : null,
     count: agg?.n || 0,
-    history: (hist.results || []).map((r) => ({ stars: r.stars, feedback: r.feedback, from: r.from_name, at: r.created_at }))
+    history: (hist.results || []).filter((r) => !hidden.has(r.rater_user_id)).map((r) => ({ stars: r.stars, feedback: r.feedback, from: r.from_name, at: r.created_at }))
   });
 }
 
@@ -93,12 +109,13 @@ async function apiUserRatings(env, ctx, userId) {
 
 async function apiCommentsGet(env, ctx, userId) {
   const sNow = season(env);
+  const hidden = await hiddenAuthors(env, ctx.user?.id, userId);
   const { results } = await env.DB.prepare(`SELECT c.id, c.author_user_id, c.author_name, c.body, c.created_at, u.avatar_updated,
       EXISTS(SELECT 1 FROM characters ch WHERE ch.user_id = c.author_user_id AND ch.status = 'verified' AND ch.season = ?) AS verified
     FROM profile_comments c LEFT JOIN users u ON u.id = c.author_user_id
     WHERE c.profile_user_id = ? ORDER BY c.id DESC LIMIT 50`).bind(sNow, userId).all();
   return json({
-    comments: results.map((c) => ({
+    comments: results.filter((c) => !hidden.has(c.author_user_id)).map((c) => ({
       id: c.id, author: c.author_name, authorId: c.author_user_id, verified: !!c.verified, body: c.body, at: c.created_at,
       avatar: c.avatar_updated ? `${env.BASE_PATH}/api/avatar/${c.author_user_id}?v=${c.avatar_updated}` : null,
       mine: ctx.user?.id === c.author_user_id
@@ -111,6 +128,7 @@ async function apiCommentsPost(req, env, ctx, userId) {
   if (ctx.user.id === userId) throw new UserError("You can't comment on your own profile.");
   const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(userId).first();
   if (!target) throw new UserError('Profile not found.', 404);
+  if (await isBlocked(env, ctx.user.id, userId)) throw new UserError("You can't comment on this profile.");
   const b = await readJson(req);
   const body = cleanText(b.body, { max: 500, field: 'Comment' });
   const ip = await ipHash(req, env);
@@ -255,8 +273,12 @@ async function apiAvatarGet(env, ctx, userId) {
 
 async function apiVerifiedNames(env, ctx) {
   const sNow = season(env);
-  const { results } = await env.DB.prepare(`SELECT DISTINCT name FROM characters WHERE status = 'verified' AND season = ? ORDER BY lower(name) LIMIT 5000`).bind(sNow).all();
-  return json({ names: results.map((r) => r.name) }, 200, { 'cache-control': 'public, max-age=300' });
+  const { results } = await env.DB.prepare(`SELECT name, user_id FROM characters WHERE status = 'verified' AND season = ? ORDER BY lower(name) LIMIT 5000`).bind(sNow).all();
+  const names = [...new Set(results.map((r) => r.name))];
+  // First account to verify a name owns the profile link for it.
+  const users = {};
+  for (const r of results) { const k = r.name.toLowerCase(); if (!users[k]) users[k] = r.user_id; }
+  return json({ names, users }, 200, { 'cache-control': 'public, max-age=300' });
 }
 
 // ---- Router -------------------------------------------------------------

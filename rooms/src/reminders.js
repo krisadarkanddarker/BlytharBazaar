@@ -2,7 +2,7 @@
 // and email users when a watchlist item drops to its target price.
 // Runs every 5 minutes; each room gets at most one ~30-minute and one
 // ~10-minute reminder (flags on the rooms row, reset if the host bumps).
-import { sendMail } from './util.js';
+import { sendMail, emailPref, notify } from './util.js';
 
 const ALERT_EVERY_MS = 15 * 60 * 1000; // price alerts check at most this often
 const ALERT_MAX_FETCHES = 80; // market lookups per run, to stay polite to the API
@@ -10,11 +10,12 @@ const ALERT_MAX_FETCHES = 80; // market lookups per run, to stay polite to the A
 export async function sendRoomReminders(env) {
   const now = Date.now();
   // ~30 minutes left: expires within the next 35 min but more than 12 min away.
-  const soon = await env.DB.prepare(`SELECT r.id, r.name, r.mode, r.team, r.map, r.code, r.expires_at, u.email
+  const soon = await env.DB.prepare(`SELECT r.id, r.name, r.mode, r.team, r.map, r.code, r.expires_at, u.email, u.email_prefs
     FROM rooms r JOIN users u ON u.id = r.host_user_id
     WHERE r.closed = 0 AND r.reminded_30 = 0 AND r.expires_at > ? AND r.expires_at <= ? AND u.email IS NOT NULL`)
     .bind(now + 12 * 60 * 1000, now + 35 * 60 * 1000).all();
   for (const r of soon.results || []) {
+    if (!emailPref(r.email_prefs, 'rooms')) continue;
     try {
       await sendMail(env, r.email, 'Your Blythar Bazaar room is ending soon',
         `Your room "${r.name || `${r.team} · ${r.map}`}" (${r.mode} · ${r.team} · ${r.map}) comes off the board in about 30 minutes.\n\n` +
@@ -23,11 +24,12 @@ export async function sendRoomReminders(env) {
     } catch (e) { console.error('reminder 30m failed', r.id, e); }
   }
   // ~10 minutes left.
-  const last = await env.DB.prepare(`SELECT r.id, r.name, r.mode, r.team, r.map, r.expires_at, u.email
+  const last = await env.DB.prepare(`SELECT r.id, r.name, r.mode, r.team, r.map, r.expires_at, u.email, u.email_prefs
     FROM rooms r JOIN users u ON u.id = r.host_user_id
     WHERE r.closed = 0 AND r.reminded_10 = 0 AND r.expires_at > ? AND r.expires_at <= ? AND u.email IS NOT NULL`)
     .bind(now, now + 12 * 60 * 1000).all();
   for (const r of last.results || []) {
+    if (!emailPref(r.email_prefs, 'rooms')) continue;
     try {
       await sendMail(env, r.email, 'Your Blythar Bazaar room ends in about 10 minutes',
         `Your room "${r.name || `${r.team} · ${r.map}`}" (${r.mode} · ${r.team} · ${r.map}) comes off the board in about 10 minutes.\n\n` +
@@ -36,6 +38,24 @@ export async function sendRoomReminders(env) {
     } catch (e) { console.error('reminder 10m failed', r.id, e); }
   }
   await checkPriceAlerts(env);
+  await notifyPlayersRoomEnding(env, now);
+}
+
+// Players in a room get a one-time heads-up ~15 minutes before it leaves the
+// board, so they know to wrap up or hop off.
+async function notifyPlayersRoomEnding(env, now) {
+  const { results: rooms } = await env.DB.prepare(`SELECT id, name, team, map, host_user_id FROM rooms
+    WHERE closed = 0 AND expires_at > ? AND expires_at <= ?`).bind(now, now + 20 * 60 * 1000).all();
+  for (const r of rooms || []) {
+    const mark = `exprem:${r.id}`;
+    if (await env.SHOTS.get(mark)) continue;
+    await env.SHOTS.put(mark, '1', { expirationTtl: 4 * 60 * 60 });
+    const label = r.name || `${r.team} · ${r.map}`;
+    const { results: seats } = await env.DB.prepare(`SELECT DISTINCT user_id FROM seats WHERE room_id = ? AND user_id IS NOT NULL AND status IN ('in','confirmed')`).bind(r.id).all();
+    const ids = new Set(seats.map((s) => s.user_id));
+    if (r.host_user_id) ids.add(r.host_user_id);
+    for (const uid of ids) await notify(env, uid, 'room', `"${label}" comes off the board in about 15 minutes.`, `${env.BASE_PATH}/`);
+  }
 }
 
 // Watchlist price alerts: read every account's saved watchlist from KV, ask
@@ -56,8 +76,8 @@ async function checkPriceAlerts(env) {
     if (!Array.isArray(list)) continue;
     const targets = list.filter((w) => w && w.target != null && w.itemId);
     if (!targets.length) continue;
-    const user = await env.DB.prepare('SELECT email, display_name FROM users WHERE id = ? AND email IS NOT NULL').bind(uid).first();
-    if (!user?.email) continue;
+    const user = await env.DB.prepare('SELECT email, display_name, email_prefs FROM users WHERE id = ? AND email IS NOT NULL').bind(uid).first();
+    if (!user?.email || !emailPref(user.email_prefs, 'alerts')) continue;
     let state = {};
     try { state = JSON.parse((await env.SHOTS.get(`alerts:${uid}`)) || '{}') || {}; } catch { state = {}; }
     const hits = [];
