@@ -9,6 +9,7 @@ import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
 import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watchlist';
 import { getVerifiedNames } from './lib/verifiedNames';
+import CraftTicker from './components/CraftTicker';
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -392,6 +393,8 @@ export default function Home() {
             )}
           </div>
         </div>
+
+        <CraftTicker />
 
         {/* Latest patch & news */}
         <div className="bb-panel rounded-xl shadow-2xl scale-border mt-6 p-4">
