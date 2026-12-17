@@ -91,18 +91,21 @@ export default function Header() {
 
   return (
     <nav className="mb-8 relative z-20" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
-      <div className="rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20 overflow-hidden">
-        {/* Top row: brand + account */}
+      <div className="rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20 overflow-hidden" ref={acctRef}>
+        {/* Top row: brand + friends + account */}
         <div className="flex items-center justify-between px-4 py-2.5">
           <Link href="/" className={`flex items-center gap-2.5 text-[#e6c65a] font-bold text-xl tracking-wide ${hasAlert ? 'watch-hit rounded px-1' : ''}`} style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }} title={hasAlert ? 'A watchlist target was hit' : undefined}>
             <img src="/Blythar.png" alt="" className="w-9 h-9 object-contain" />
             Blythar Bazaar{hasAlert ? ' !' : ''}
           </Link>
 
-          {/* Desktop account */}
-          {me !== undefined && (
-            <div className="hidden md:block relative" ref={acctRef}>
-              {me ? (
+          <div className="hidden md:flex items-center gap-1">
+            {/* Desktop account */}
+            {me !== undefined && me && (
+              <a href="/rooms/friends" className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-[15px] font-semibold transition-colors">Friends</a>
+            )}
+            {me !== undefined && (
+              me ? (
                 <button
                   onClick={() => setAcctOpen(o => !o)}
                   className="flex items-center gap-2 px-3 py-1.5 rounded-md text-[#e6c65a] font-semibold text-[15px] hover:bg-white/5 transition-colors"
@@ -114,20 +117,9 @@ export default function Header() {
                 </button>
               ) : (
                 <a href={ACCOUNT_URL} className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] text-[15px] transition-colors">Sign in</a>
-              )}
-              {me && acctOpen && (
-                <div className="absolute right-0 mt-1 w-52 rounded-lg bg-[#0f1d15] border border-[#e6c65a]/25 shadow-2xl py-1.5 z-50" role="menu">
-                  <a href={profileUrl} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">View Profile</a>
-                  <a href={ACCOUNT_URL} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Edit Page</a>
-                  <a href="/rooms/characters" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Verified Characters</a>
-                  <a href="/rooms/friends" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Friends</a>
-                  <a href="/rooms/kits" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Kits</a>
-                  <div className="my-1 border-t border-white/10" />
-                  <button onClick={signOut} className="w-full text-left px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-red-300">Sign out</button>
-                </div>
-              )}
-            </div>
-          )}
+              )
+            )}
+          </div>
 
           {/* Mobile hamburger */}
           <button
@@ -142,6 +134,20 @@ export default function Header() {
             </div>
           </button>
         </div>
+
+        {/* Account dropdown — expands under the header, pushing content down */}
+        {me && acctOpen && (
+          <div className="hidden md:flex justify-end px-4 pb-2" role="menu">
+            <div className="w-52 rounded-lg bg-[#0f1d15] border border-[#e6c65a]/25 shadow-xl py-1.5">
+              <a href={profileUrl} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">View Profile</a>
+              <a href={ACCOUNT_URL} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Edit Page</a>
+              <a href="/rooms/characters" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Verified Characters</a>
+              <a href="/rooms/kits" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Kits</a>
+              <div className="my-1 border-t border-white/10" />
+              <button onClick={signOut} className="w-full text-left px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-red-300">Sign out</button>
+            </div>
+          </div>
+        )}
 
         {/* Section links row */}
         <div className="hidden md:flex items-center gap-1 px-3 pb-2.5 overflow-x-auto">
