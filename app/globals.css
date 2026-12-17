@@ -2,6 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Solmoe KimDaeGeon, self-hosted (Google Fonts doesn't carry it).
+   Latin-only subsets made from the Light and Medium files.
+   Light is the normal weight, Medium is used for bold text. */
+@font-face {
+  font-family: 'Solmoe KimDaeGeon';
+  src: url('/fonts/solmoe-kimdaegeon-light.woff2') format('woff2');
+  font-weight: 100 599;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-00FF, U+2000-206F, U+2190-21FF, U+2122;
+}
+@font-face {
+  font-family: 'Solmoe KimDaeGeon';
+  src: url('/fonts/solmoe-kimdaegeon-medium.woff2') format('woff2');
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-00FF, U+2000-206F, U+2190-21FF, U+2122;
+}
+
 :root {
   --background: #0a140f;
   --foreground: #ededed;
@@ -169,4 +189,40 @@ table, .tabular { font-variant-numeric: tabular-nums; }
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.35);
+}
+
+/* All text uses Solmoe KimDaeGeon (same rule the live site added on 2026-12-16). */
+html, body, *, *::before, *::after { font-family: 'Solmoe KimDaeGeon', Georgia, serif !important; }
+
+/* Phone and tablet layout fixes (same rules the live site added on 2026-12-17). */
+@media (max-width:767px){
+table:has(>thead>tr>th:nth-child(9)){display:block;width:100%}
+table:has(>thead>tr>th:nth-child(9))>thead{display:none}
+table:has(>thead>tr>th:nth-child(9))>tbody{display:block}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;row-gap:6px;padding:12px 14px}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr::after{content:"";flex-basis:100%;height:0;order:3}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td{display:block;padding:0!important;max-width:none!important}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(1){order:1;flex:0 0 auto}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(1) img{width:40px;height:40px}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(2){order:1;flex:1 1 0;min-width:0;white-space:normal!important}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(9){order:2;text-align:right}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(3){order:4}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(4),table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(5){order:4;font-size:13px;color:rgba(255,255,255,.65)}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(8){order:4;margin-left:auto;font-size:13px;color:rgba(255,255,255,.65)}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(8)::before{content:"Ends in "}
+table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(6),table:has(>thead>tr>th:nth-child(9))>tbody>tr>td:nth-child(7){order:5;flex-basis:100%}
+input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}
+}
+@media (min-width:768px) and (max-width:1023px){
+.hidden.md\:flex{display:none!important}
+.md\:hidden{display:block!important}
+}
+@media (max-width:1023px){
+.max-h-\[42rem\]{max-height:none!important;overflow:visible!important}
+}
+@media (max-width:639px){
+.rounded.p-3.flex.gap-4{flex-direction:column;gap:8px}
+.rounded.p-3.flex.gap-4>.w-28{width:auto;flex-direction:row;flex-wrap:wrap;align-items:baseline;column-gap:12px}
+.rounded.p-3.flex.gap-4 .flex.items-center.gap-2{display:grid;grid-template-columns:16px 1fr;column-gap:8px;row-gap:0}
+.rounded.p-3.flex.gap-4 .flex.items-center.gap-2>span:nth-child(3){grid-column:2;font-size:11px}
 }

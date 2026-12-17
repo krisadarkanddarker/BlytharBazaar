@@ -18,10 +18,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
-        <link
-          href="https://fonts.googleapis.com/css2?family=Solmoe+KimDaeGeon:wght@400;700&display=swap"
-          rel="stylesheet"
-        />
+        <link rel="preload" href="/fonts/solmoe-kimdaegeon-medium.woff2" as="font" type="font/woff2" crossOrigin="" />
         <link
           href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap"
           rel="stylesheet"

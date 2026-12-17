@@ -13,6 +13,12 @@ const NAV = [
   { path: '/kit-builder', label: 'Kit Builder' },
 ];
 
+// Served by the separate Rooms worker, so these use plain links (a full page load), not Next's <Link>.
+const EXTERNAL_NAV = [
+  { path: '/rooms', label: 'Rooms' },
+  { path: '/rooms/account', label: 'Sign in' },
+];
+
 export default function Header() {
   const pathname = usePathname();
   const [hasAlert, setHasAlert] = useState(false);
@@ -73,6 +79,11 @@ export default function Header() {
               )}
             </span>
           ))}
+          {EXTERNAL_NAV.map((n) => (
+            <span key={n.path} className="flex items-center">
+              <a href={n.path} className={linkClass(n.path)}>{n.label}</a>
+            </span>
+          ))}
         </div>
 
         {/* Mobile hamburger */}
@@ -101,6 +112,9 @@ export default function Header() {
             >
               {n.path === '/' && hasAlert ? `Home !` : n.label}
             </Link>
+          ))}
+          {EXTERNAL_NAV.map(n => (
+            <a key={n.path} href={n.path} onClick={() => setMenuOpen(false)} className={linkClass(n.path, true)}>{n.label}</a>
           ))}
         </div>
       )}
