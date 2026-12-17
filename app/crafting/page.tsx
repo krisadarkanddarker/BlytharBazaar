@@ -298,7 +298,7 @@ function Scanner({ cat }: { cat: Catalog }) {
 // ---------- page ----------
 
 export default function Crafting() {
-  const [tab, setTab] = useState<'calc' | 'scan'>('calc');
+  const [tab, setTab] = useState<'scan' | 'calc'>('scan');
   const { cat, err } = useCatalog();
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
@@ -308,8 +308,8 @@ export default function Crafting() {
           <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Crafting</h1>
           <p className="text-[#6cc7d4] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Every recipe, priced at market — is it worth the materials?</p>
           <div className="flex justify-center gap-2">
-            <button onClick={() => setTab('calc')} className={chip(tab === 'calc')}>Calculator</button>
             <button onClick={() => setTab('scan')} className={chip(tab === 'scan')}>Profit scanner</button>
+            <button onClick={() => setTab('calc')} className={chip(tab === 'calc')}>Calculator</button>
           </div>
         </header>
         {!cat && !err && <p className="text-white/50 text-center py-10">Reading the merchants' ledgers…</p>}
