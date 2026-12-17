@@ -103,11 +103,12 @@ export async function createRoom(req, env, ctx) {
   if (await rateLimited(env, ip, 'post', 5, 60 * 60 * 1000)) throw new UserError('Too many rooms posted from your network. Try again later.', 429);
   const id = randomId(9);
   const token = randomId(24);
+  const tokenHash = await sha256(token);
   await env.DB.prepare(`INSERT INTO rooms (id, code, mode, team, map, players_now, max_players, region, lang, host_name, name, note, extras,
-      verified_only, host_character_id, host_token_hash, host_guest, host_user_id, ip_hash, created_at, expires_at)
-      VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      verified_only, host_character_id, host_token_hash, host_token_hashes, host_guest, host_user_id, ip_hash, created_at, expires_at)
+      VALUES (?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id, room.code, room.mode, room.type, room.map, room.party, room.region, room.lang, character.name, room.name, room.note,
-      JSON.stringify(room.extras), room.verifiedOnly, character.id, await sha256(token), ctx.guest, ctx.user.id, ip, now, now + ROOM_TTL_MS).run();
+      JSON.stringify(room.extras), room.verifiedOnly, character.id, tokenHash, JSON.stringify([tokenHash]), ctx.guest, ctx.user.id, ip, now, now + ROOM_TTL_MS).run();
   return json({ id, manageUrl: `${env.BASE_PATH}/manage/${token}` }, 201);
 }
 
@@ -115,11 +116,20 @@ export async function createRoom(req, env, ctx) {
 export async function myRoomLink(env, ctx) {
   if (!ctx.user) return json({ room: null });
   const now = Date.now();
-  const room = await env.DB.prepare('SELECT id, name, mode, team, map FROM rooms WHERE host_user_id = ? AND closed = 0 AND expires_at > ? ORDER BY created_at DESC LIMIT 1')
+  const room = await env.DB.prepare('SELECT id, name, mode, team, map, host_token_hash, host_token_hashes FROM rooms WHERE host_user_id = ? AND closed = 0 AND expires_at > ? ORDER BY created_at DESC LIMIT 1')
     .bind(ctx.user.id, now).first();
   if (!room) return json({ room: null });
   const token = randomId(24);
-  await env.DB.prepare('UPDATE rooms SET host_token_hash = ? WHERE id = ?').bind(await sha256(token), room.id).run();
+  const tokenHash = await sha256(token);
+  // Keep the last few tokens valid so other open manage tabs don't die when a
+  // fresh link is issued (the manage page self-heals through this endpoint).
+  let hashes = [];
+  try { hashes = JSON.parse(room.host_token_hashes || '[]'); } catch { hashes = []; }
+  if (!Array.isArray(hashes)) hashes = [];
+  if (room.host_token_hash && !hashes.includes(room.host_token_hash)) hashes.push(room.host_token_hash);
+  hashes.push(tokenHash);
+  hashes = hashes.slice(-4);
+  await env.DB.prepare('UPDATE rooms SET host_token_hash = ?, host_token_hashes = ? WHERE id = ?').bind(tokenHash, JSON.stringify(hashes), room.id).run();
   return json({ room: { id: room.id, name: room.name, mode: room.mode, type: room.team, map: room.map, manageUrl: `${env.BASE_PATH}/manage/${token}` } });
 }
 
@@ -227,7 +237,9 @@ export async function reportRoom(req, env, ctx, roomId) {
 // Host side, keyed by the private manage token.
 async function roomByToken(env, token) {
   if (!token || token.length < 20) return null;
-  return env.DB.prepare('SELECT * FROM rooms WHERE host_token_hash = ?').bind(await sha256(token)).first();
+  const hash = await sha256(token);
+  return env.DB.prepare(`SELECT * FROM rooms WHERE host_token_hash = ?
+    OR EXISTS(SELECT 1 FROM json_each(COALESCE(host_token_hashes, '[]')) je WHERE je.value = ?)`).bind(hash, hash).first();
 }
 
 export async function hostView(env, token) {
