@@ -33,7 +33,8 @@ h3{margin:0;font-size:20px;line-height:1.25;color:#f3ead2;font-weight:600}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .chip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid rgba(216,210,191,.3);background:transparent;color:#d8d2bf;cursor:pointer;font-size:15px}
 .chip[aria-pressed=true]{background:var(--c,#e8c35a);border-color:var(--c,#e8c35a);color:#14110a}
-select,input[type=text],input[type=number],input[type=email],textarea{min-height:40px;background:#0a1610;color:#f3ead2;border:1px solid rgba(232,195,90,.4);border-radius:8px;padding:0 12px;font-size:15px}
+select,input[type=text],input[type=number],input[type=email],input[type=url],textarea{min-height:40px;background:#0a1610;color:#f3ead2;border:1px solid rgba(232,195,90,.4);border-radius:8px;padding:0 12px;font-size:15px}
+input[type=file]{width:100%;color-scheme:dark;font-size:13px}
 textarea{padding:10px;min-height:80px;resize:vertical}
 label{display:flex;flex-direction:column;gap:6px;font-size:15px;color:#f3ead2}
 label.inline{flex-direction:row;align-items:center;gap:8px}
