@@ -325,8 +325,6 @@ export default function KitBuilder() {
   const [pubMsg, setPubMsg] = useState('');
   const [sendOpen, setSendOpen] = useState(false);
   const [friends, setFriends] = useState<any[] | null>(null);
-  const [kitsOpen, setKitsOpen] = useState(false);
-  const [communityKits, setCommunityKits] = useState<any[] | null>(null);
   useEffect(() => {
     getMe().then(u => {
       setMe(u);
@@ -712,7 +710,7 @@ export default function KitBuilder() {
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Publish failed.');
-      setPubMsg('Published! Find it on the Kits page.');
+      setPubMsg('Published! Find it under Community Kits.');
       setPubForm({ name: '', description: '' });
     } catch (x: any) { setPubMsg(x.message); }
   };
@@ -738,24 +736,6 @@ export default function KitBuilder() {
       setSendOpen(false);
       alert(`Kit sent to ${f.name}.`);
     } catch (x: any) { alert(x.message); }
-  };
-
-  const toggleKits = async () => {
-    setKitsOpen(o => !o);
-    if (communityKits === null) {
-      try {
-        const r = await fetch('/rooms/api/kits');
-        const d = r.ok ? await r.json() : { kits: [] };
-        setCommunityKits(d.kits || []);
-      } catch { setCommunityKits([]); }
-    }
-  };
-  const useCommunityKit = async (id: string) => {
-    try {
-      const r = await fetch(`/rooms/api/kits/${id}`);
-      const d = r.ok ? await r.json() : null;
-      if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}`;
-    } catch { /* ignore */ }
   };
 
   const totalCost = bagCost + Object.values(kit).reduce((s, p) => s + (p.lowestAsk ?? p.fairValue ?? 0), 0);
@@ -794,7 +774,6 @@ export default function KitBuilder() {
               <button onClick={openSend} className="mt-3 ml-2 px-4 py-1.5 rounded border border-[#d4b45f]/40 bg-[#d4b45f]/10 text-[#d4b45f] text-sm font-bold hover:bg-[#d4b45f]/20 transition-colors">Send to friend</button>
             </>
           )}
-          <button onClick={toggleKits} className="mt-3 ml-2 px-4 py-1.5 rounded border border-purple-300/40 bg-purple-300/10 text-purple-200 text-sm font-bold hover:bg-purple-300/20 transition-colors">{kitsOpen ? 'Hide community kits' : 'Community kits'}</button>
           {me && savedKits.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
               <span className="text-white/40 text-xs">Saved kits:</span>
@@ -807,30 +786,6 @@ export default function KitBuilder() {
             </div>
           )}
         </header>
-
-        {/* Community kits — published builds from the room board */}
-        {kitsOpen && (
-          <div className="mb-6 bg-[#0f1d15]/95 border border-purple-300/20 rounded-xl p-4 shadow-2xl">
-            <h3 className="text-white font-bold mb-3">Community kits <span className="text-white/40 font-normal text-xs">published by players — also on the <a className="text-purple-200 underline" href="/rooms/kits">Kits page</a></span></h3>
-            {communityKits === null ? <Loader /> : communityKits.length === 0 ? (
-              <p className="text-white/40 italic text-sm">No kits published yet — build one and hit Publish kit.</p>
-            ) : (
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {communityKits.map(k => (
-                  <div key={k.id} className="rounded-lg border border-white/10 bg-white/5 p-3 flex flex-col gap-2">
-                    <div>
-                      <p className="text-[#f3ecd0] font-bold text-sm">{k.name}</p>
-                      <p className="text-white/50 text-xs">by {k.poster}{k.posterVerified ? ' ✓' : ''}</p>
-                    </div>
-                    <p className="text-white/60 text-xs">{[k.cls, k.gearScore != null ? `GS ${k.gearScore}` : null, k.cost != null ? `${k.cost.toLocaleString()}g` : null].filter(Boolean).join(' · ')}</p>
-                    {k.description && <p className="text-white/50 text-xs line-clamp-2">{k.description}</p>}
-                    <button onClick={() => useCommunityKit(k.id)} className="mt-auto px-3 py-1.5 rounded bg-purple-300/15 border border-purple-300/40 text-purple-100 text-xs font-bold hover:bg-purple-300/25 transition-colors">Use this kit</button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Publish kit modal */}
         {pubOpen && (
