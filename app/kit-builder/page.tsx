@@ -302,6 +302,7 @@ export default function KitBuilder() {
   const [me, setMe] = useState<any>(undefined);
   const [savedKits, setSavedKits] = useState<{ name: string; kit: string; cls: string }[]>([]);
   const [pubOpen, setPubOpen] = useState(false);
+  const [editKitId, setEditKitId] = useState('');
   const [pubForm, setPubForm] = useState({ name: '', description: '', gamemode: '' });
   const [gmOptions, setGmOptions] = useState<string[]>(['Normals', 'High Roller', 'Arena']);
   const [pubMsg, setPubMsg] = useState('');
@@ -327,10 +328,19 @@ export default function KitBuilder() {
   };
   const hideInfo = () => setInfoTip(null);
 
-  // Load kit from ?kit=... on first mount
+  // Load kit from ?kit=... on first mount; fall back to the last build seen
+  // on this device so closing the tab doesn't lose an unsaved kit.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const encoded = params.get('kit');
+    let encoded = params.get('kit');
+    if (!encoded) { try { encoded = localStorage.getItem('kb_last_kit'); } catch { /* ignore */ } }
+    const editId = params.get('edit');
+    if (editId) {
+      setEditKitId(editId);
+      fetch(`/rooms/api/kits/${editId}`).then(r => r.ok ? r.json() : null).then(d => {
+        if (d) { setPubForm(f => ({ ...f, name: d.name || '', description: d.description || '', gamemode: d.gamemode || '' })); if (Array.isArray(d.tags)) setPubTags(d.tags); }
+      }).catch(() => {});
+    }
     if (!encoded) return;
     const data = decodeKitPayload(encoded);
     if (!data) return;
@@ -374,10 +384,12 @@ export default function KitBuilder() {
     }
   }, []);
 
-  // Keep URL in sync so users can copy the address bar directly
+  // Keep URL in sync so users can copy the address bar directly, and stash
+  // the build locally so a closed tab can be picked back up.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const encoded = encodeKitPayload(cls, skin, pickedPerks, kit, pickedSkills, pickedSpells, bag);
+    try { localStorage.setItem('kb_last_kit', encoded); } catch { /* ignore */ }
     const url = new URL(window.location.href);
     url.searchParams.set('kit', encoded);
     window.history.replaceState({}, '', url.toString());
@@ -729,13 +741,13 @@ export default function KitBuilder() {
     const payload = kitPayload();
     if (!payload) { setPubMsg('Build a kit first — there is nothing to publish yet.'); return; }
     try {
-      const r = await fetch('/rooms/api/kits', {
-        method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, gamemode: pubForm.gamemode || null, tags: pubTags, patch: await patchTitle(), vitals: kitVitals(), ...kitMeta() })
-      });
+      const body = JSON.stringify({ name: pubForm.name, description: pubForm.description, gamemode: pubForm.gamemode || null, tags: pubTags, patch: await patchTitle(), vitals: kitVitals(), ...kitMeta() });
+      const r = editKitId
+        ? await fetch(`/rooms/api/kits/${editKitId}`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/json' }, body })
+        : await fetch('/rooms/api/kits', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || 'Publish failed.');
-      setPubMsg('Published! Find it under Community Kits.');
+      if (!r.ok) throw new Error(d.error || (editKitId ? 'Update failed.' : 'Publish failed.'));
+      setPubMsg(editKitId ? 'Updated! Find it under Community Kits.' : 'Published! Find it under Community Kits.');
       setPubForm({ name: '', description: '', gamemode: '' });
       setPubTags([]); setTagInput('');
     } catch (x: any) { setPubMsg(x.message); }
@@ -848,7 +860,7 @@ export default function KitBuilder() {
           </button>
           {me && (
             <>
-              <button onClick={openPublish} className="mt-3 ml-2 px-4 py-1.5 rounded border border-green-400/40 bg-green-400/10 text-green-300 text-sm font-bold hover:bg-green-400/20 transition-colors">Publish kit</button>
+              <button onClick={openPublish} className="mt-3 ml-2 px-4 py-1.5 rounded border border-green-400/40 bg-green-400/10 text-green-300 text-sm font-bold hover:bg-green-400/20 transition-colors">{editKitId ? 'Update kit' : 'Publish kit'}</button>
               <button onClick={openSend} className="mt-3 ml-2 px-4 py-1.5 rounded border border-[#d4b45f]/40 bg-[#d4b45f]/10 text-[#d4b45f] text-sm font-bold hover:bg-[#d4b45f]/20 transition-colors">Send to friend</button>
             </>
           )}
@@ -869,7 +881,7 @@ export default function KitBuilder() {
         {pubOpen && (
           <div className="fixed inset-0 z-[9998] bg-black/70 flex items-center justify-center p-4" onClick={() => setPubOpen(false)}>
             <div className="bb-panel rounded-xl p-5 w-full max-w-md" onClick={e => e.stopPropagation()}>
-              <h3 className="text-[#f3ecd0] font-bold text-lg mb-3" style={{ fontFamily: "Cinzel, serif" }}>Publish kit</h3>
+              <h3 className="text-[#f3ecd0] font-bold text-lg mb-3" style={{ fontFamily: "Cinzel, serif" }}>{editKitId ? 'Update kit' : 'Publish kit'}</h3>
               <p className="text-white/50 text-xs mb-3">Class, gear score ({gearScore}) and cost ({totalCost.toLocaleString()}g) are filled in automatically.</p>
               <div className="space-y-3">
                 <input value={pubForm.name} onChange={e => setPubForm(f => ({ ...f, name: e.target.value }))} maxLength={60} placeholder="Kit name" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
@@ -907,7 +919,7 @@ export default function KitBuilder() {
                 {pubMsg && <p className="text-green-300 text-xs">{pubMsg}</p>}
                 <div className="flex gap-2 justify-end">
                   <button onClick={() => setPubOpen(false)} className="px-4 py-1.5 rounded border border-white/20 text-white/70 text-sm">Cancel</button>
-                  <button onClick={publishKit} className="px-4 py-1.5 rounded bg-green-500/20 border border-green-400/50 text-green-300 text-sm font-bold">Publish</button>
+                  <button onClick={publishKit} className="px-4 py-1.5 rounded bg-green-500/20 border border-green-400/50 text-green-300 text-sm font-bold">{editKitId ? 'Update' : 'Publish'}</button>
                 </div>
               </div>
             </div>

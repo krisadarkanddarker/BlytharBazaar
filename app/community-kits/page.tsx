@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Header from '../components/Header';
 import LoadError from '../components/LoadError';
+import { getMe, type MeUser } from '../lib/account';
 import { decodeKitPayload, kitGearFromPayload } from '../lib/kitPayload';
 
 const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), { ssr: false });
@@ -44,6 +45,7 @@ export default function CommunityKits() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [preview, setPreview] = useState<{ id: string; name: string; cls?: string | null; skin?: string | null; poster?: string; vitals?: any[] | null; payload?: any } | null>(null);
+  const [me, setMe] = useState<MeUser | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,6 +94,7 @@ export default function CommunityKits() {
   // Tag cloud: most-used first (the API returns them sorted by count).
   useEffect(() => {
     fetch('/rooms/api/kits/tags').then(r => r.ok ? r.json() : { tags: [] }).then(d => setTagCounts(d.tags || [])).catch(() => {});
+    getMe().then(setMe);
   }, []);
 
   // Reload from page 1 whenever filters change (debounced for typing).
@@ -118,6 +121,24 @@ export default function CommunityKits() {
       const d = r.ok ? await r.json() : null;
       if (d?.payload) setPreview(p => p && p.id === k.id ? { ...p, payload: decodeKitPayload(d.payload) } : p);
     } catch { /* preview still shows vitals */ }
+  };
+
+  const editKit = async (id: string) => {
+    try {
+      const r = await fetch(`/rooms/api/kits/${id}`);
+      const d = r.ok ? await r.json() : null;
+      if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}&edit=${encodeURIComponent(id)}`;
+      else alert('Could not load that kit — try again.');
+    } catch { alert('Could not load that kit — try again.'); }
+  };
+
+  const deleteKit = async (k: any) => {
+    if (!confirm(`Delete "${k.name}"? This removes it from Community Kits for everyone.`)) return;
+    try {
+      const r = await fetch(`/rooms/api/kits/${k.id}`, { method: 'DELETE', credentials: 'include' });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'Delete failed.'); }
+      setKits(prev => (prev || []).filter(x => x.id !== k.id));
+    } catch (x: any) { alert(x.message); }
   };
 
   // A few headline stats for the card face; full breakdown lives in the preview modal.
@@ -249,6 +270,12 @@ export default function CommunityKits() {
                     <button onClick={(e) => { e.stopPropagation(); openPreview(k); }} className="flex-1 px-3 py-1.5 rounded border border-white/20 text-white/70 text-xs font-bold hover:bg-white/10 transition-colors">Preview</button>
                     <button onClick={(e) => { e.stopPropagation(); useKit(k.id); }} className="flex-1 px-3 py-1.5 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/25 transition-colors">Use this kit</button>
                   </div>
+                  {me && k.posterId === me.id && (
+                    <div className="flex gap-2">
+                      <button onClick={(e) => { e.stopPropagation(); editKit(k.id); }} className="flex-1 px-3 py-1 rounded border border-[#d4b45f]/40 bg-[#d4b45f]/10 text-[#d4b45f] text-[11px] font-bold hover:bg-[#d4b45f]/20 transition-colors">Edit</button>
+                      <button onClick={(e) => { e.stopPropagation(); deleteKit(k); }} className="flex-1 px-3 py-1 rounded border border-red-400/40 bg-red-400/10 text-red-300 text-[11px] font-bold hover:bg-red-400/20 transition-colors">Delete</button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
