@@ -149,7 +149,7 @@ export async function mySeat(env, ctx) {
   let hosting = null;
   if (ctx.user) {
     const hr = await env.DB.prepare(`SELECT r.*, (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id AND ${ACTIVE_SEAT}) AS taken, ${HOST_VERIFIED_SQL(season(env))} AS host_verified
-      FROM rooms r WHERE r.host_user_id = ? AND r.closed = 0 AND r.expires_at > ? ORDER BY r.created_at DESC LIMIT 1`).bind(ctx.user.id, now).first();
+      FROM rooms r WHERE r.host_user_id = ? AND r.closed = 0 AND r.expires_at > ? ORDER BY r.created_at DESC LIMIT 1`).bind(now, ctx.user.id, now).first();
     if (hr) hosting = publicRoom(hr, now);
   }
   const s = await activeSeatFor(env, ctx.guest, now);
