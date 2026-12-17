@@ -88,6 +88,28 @@ function ItemLink({ id, name, icon }: { id?: string; name: string; icon?: string
   );
 }
 
+// ---------- shared dungeon-map lookup ----------
+
+// Spawn data names a dungeon type ("crypt", "goblin_cave"); map families use
+// their own keys ("crypts", "goblin"). Fuzzy-match, preferring the normal mode.
+function useDungeonMaps() {
+  const [fams, setFams] = useState<{ key: string; label: string; modes: MapRow[] }[]>([]);
+  useEffect(() => {
+    ddbAll('v2/maps?limit=200&locale=en')
+      .then(r => setFams(groupMaps(r as MapRow[])))
+      .catch(() => { /* spawn links just won't resolve */ });
+  }, []);
+  const mapForDungeon = (dungeon: string): MapRow | undefined => {
+    const d = (dungeon || '').toLowerCase();
+    const f = fams.find(x => x.key === d)
+      || fams.find(x => x.key.startsWith(d) || d.startsWith(x.key))
+      || fams.find(x => x.key.split('_')[0] === d.split('_')[0]);
+    const modes = f?.modes || [];
+    return modes.find(m => modeOf(m.id) === 'n') || modes[0];
+  };
+  return { fams, mapForDungeon };
+}
+
 // ---------- Monsters tab ----------
 
 type MonsterGroup = {
@@ -694,11 +716,193 @@ function LootTab() {
   );
 }
 
+// ---------- Containers tab ----------
+
+function ContainerCard({ c, onOpen }: { c: any; onOpen: () => void }) {
+  return (
+    <button onClick={onOpen} className="bb-panel bb-card p-3 flex items-center gap-3 text-left w-full hover:border-[#e6c65a]/50 transition-colors">
+      {c.icon_url
+        ? <img src={c.icon_url} alt="" className="w-11 h-11 object-contain shrink-0" />
+        : <span className="w-11 h-11 rounded bg-white/5 shrink-0 flex items-center justify-center text-white/25 text-lg" style={{ fontFamily: 'Cinzel, serif' }}>?</span>}
+      <div className="min-w-0 flex-1">
+        <p className="text-[#f3ecd0] font-bold text-sm truncate">{c.name}</p>
+        <p className="text-[11px] text-white/40">{c.model_url ? '3D model · ' : ''}loot container</p>
+      </div>
+    </button>
+  );
+}
+
+function ContainerDetail({ c, onClose }: { c: any; onClose: () => void }) {
+  const [detail, setDetail] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [lq, setLq] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const { mapForDungeon } = useDungeonMaps();
+
+  useEffect(() => {
+    let dead = false;
+    setDetail(null); setErr(''); setLq(''); setShowAll(false);
+    ddb(`v2/containers/${encodeURIComponent(c.id)}?locale=en`)
+      .then(j => { if (!dead) setDetail(bodyOf(j)); })
+      .catch(e => { if (!dead) setErr(e.message); });
+    return () => { dead = true; };
+  }, [c.id]);
+
+  const d = detail || c;
+  const drops: any[] = useMemo(() => {
+    const list = [...(d?.drops || [])];
+    list.sort((a, b) => (b.drop_rate ?? 0) - (a.drop_rate ?? 0));
+    const term = lq.trim().toLowerCase();
+    return term ? list.filter(x => (x.name || '').toLowerCase().includes(term)) : list;
+  }, [d, lq]);
+  const locs: any[] = d?.locations || [];
+  const visible = showAll ? drops : drops.slice(0, 80);
+
+  return (
+    <div className="fixed inset-0 z-[9998] bg-black/75 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" onClick={onClose}>
+      <div className="bb-panel rounded-xl w-full max-w-4xl my-4" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 p-4 pb-0">
+          <div className="flex items-center gap-3 min-w-0">
+            {d?.icon_url && <img src={d.icon_url} alt="" className="w-12 h-12 object-contain" />}
+            <div className="min-w-0">
+              <h3 className="text-[#f3ecd0] font-bold text-xl truncate" style={{ fontFamily: 'Cinzel, serif' }}>{d?.name || c.name}</h3>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#e6c65a]">Loot container{d?.luck ? ' · Luck applies' : ''}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="text-white/50 hover:text-white text-2xl leading-none" aria-label="Close">×</button>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-4 p-4">
+          <div className="flex flex-col gap-3">
+            <div className="rounded-lg border border-[#e6c65a]/15 bg-gradient-to-b from-[#0c1710] to-[#07110c] overflow-hidden" style={{ minHeight: 280 }}>
+              {d?.model_url ? (
+                createElement('model-viewer', {
+                  key: d.model_url,
+                  src: d.model_url,
+                  'camera-controls': '',
+                  'auto-rotate': '',
+                  'shadow-intensity': '1',
+                  'interaction-prompt': 'none',
+                  style: { width: '100%', height: 280, background: 'transparent' } as React.CSSProperties,
+                })
+              ) : d?.icon_url ? (
+                <div className="h-[280px] flex items-center justify-center"><img src={d.icon_url} alt="" className="w-32 h-32 object-contain" /></div>
+              ) : (
+                <div className="h-[280px] flex items-center justify-center text-white/30 text-sm">No model</div>
+              )}
+            </div>
+            {err && <p className="text-red-300 text-sm">{err}</p>}
+            {!detail && !err && <p className="text-white/40 text-sm">Loading…</p>}
+          </div>
+
+          <div className="flex flex-col gap-3 min-w-0">
+            <div className="bb-panel p-3">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em]">Contents {drops.length ? `(${drops.length})` : ''}</p>
+                <input value={lq} onChange={e => setLq(e.target.value)} placeholder="Filter…" className="px-2 py-1 bg-[#0a1610] border border-[#e8c35a]/30 rounded text-xs text-[#f3ecd0] w-28" />
+              </div>
+              {!detail && !err && <p className="text-white/40 text-sm">Loading…</p>}
+              {detail && drops.length === 0 && <p className="text-white/40 text-sm">No loot data.</p>}
+              <div className="grid sm:grid-cols-2 gap-x-2 max-h-72 overflow-y-auto pr-1">
+                {visible.map((l) => (
+                  <div key={l.item_id || l.name} className="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-white/5">
+                    <ItemLink id={l.archetype || l.item_id} name={l.name} icon={l.icon_url} />
+                    <span className="text-xs font-bold tabular-nums shrink-0" style={{ color: RARITY_COLOR[l.rarity] || '#d1d5db' }}>
+                      {pct(l.rarity_drop_rate ?? l.drop_rate ?? 0)}{(l.counts?.length > 1) ? ` ×${l.counts[0]}–${l.counts[l.counts.length - 1]}` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {drops.length > 80 && (
+                <button onClick={() => setShowAll(s => !s)} className="mt-1 text-[#bea8f2] text-xs font-bold hover:underline">
+                  {showAll ? 'Show less' : `Show all ${drops.length}`}
+                </button>
+              )}
+            </div>
+
+            <div className="bb-panel p-3">
+              <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Where it spawns</p>
+              {!detail && !err && <p className="text-white/40 text-sm">Loading…</p>}
+              {detail && locs.length === 0 && <p className="text-white/40 text-sm">No known spawn locations.</p>}
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {locs.map((l: any, i: number) => {
+                  const map = mapForDungeon(l.dungeon);
+                  return (
+                    <div key={l.dungeon || i}>
+                      <p className="text-xs font-semibold text-white/70 mb-1">{map?.name || prettyId(l.dungeon)}{map ? '' : ` · ${prettyId(l.dungeon)}`}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(l.modules || []).map((mod: any) => (
+                          <a key={mod.id} href={map ? mapLink(map.id, mod.id, d?.name || c.name) : '#'} className={locChip} title="Open this room on the map, filtered to this container">
+                            {mod.name || prettyId(mod.id)}{mod.spawn_count > 1 ? ` ×${mod.spawn_count}` : ''}
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ContainersTab() {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<any | null>(null);
+  const openParam = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') openParam.current = new URLSearchParams(window.location.search).get('c');
+    let dead = false;
+    ddbAll('v2/containers?limit=50&locale=en')
+      .then(r => {
+        if (dead) return;
+        setRows(r);
+        const want = openParam.current;
+        const c = want && r.find(x => x.id === want);
+        if (c) { setOpen(c); ensureModelViewer(); openParam.current = null; }
+      })
+      .catch(e => { if (!dead) setErr(e.message); });
+    return () => { dead = true; };
+  }, []);
+
+  const list = useMemo(() => {
+    if (!rows) return [];
+    const term = q.trim().toLowerCase();
+    const g = term ? rows.filter(c => (c.name || '').toLowerCase().includes(term) || c.id.toLowerCase().includes(term.replace(/\s+/g, '_'))) : rows;
+    return g.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [rows, q]);
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search containers — chests, corpses, plants…" className={`${inputCls} w-64`} />
+        <span className="text-white/40 text-xs ml-auto">{list.length} containers</span>
+      </div>
+      {rows === null && !err && <p className="text-white/50 text-center py-10">Opening the containers…</p>}
+      {err && <LoadError compact message="The containers didn't answer." onRetry={() => window.location.reload()} />}
+      {rows && list.length === 0 && <p className="text-white/40 italic text-center py-10">No containers match.</p>}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        {list.map(c => <ContainerCard key={c.id} c={c} onOpen={() => { setOpen(c); ensureModelViewer(); }} />)}
+      </div>
+      {open && <ContainerDetail c={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
 // ---------- page ----------
 
 export default function Compendium() {
-  const [tab, setTab] = useState<'monsters' | 'loot'>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'loot' ? 'loot' : 'monsters');
+  const [tab, setTab] = useState<'monsters' | 'loot' | 'containers'>(() => {
+    if (typeof window === 'undefined') return 'monsters';
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return t === 'loot' || t === 'containers' ? t : 'monsters';
+  });
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
       <div className="max-w-[1400px] mx-auto relative z-10">
@@ -706,13 +910,13 @@ export default function Compendium() {
         <header className="mb-6 text-center">
           <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Compendium</h1>
           <p className="text-[#6cc7d4] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Everything that hunts you — and everything it drops</p>
-          <div className="flex justify-center gap-2">
-            {([['monsters', 'Monsters & bosses'], ['loot', 'Loot & drop rates']] as const).map(([v, l]) => (
+          <div className="flex justify-center gap-2 flex-wrap">
+            {([['monsters', 'Monsters & bosses'], ['loot', 'Loot & drop rates'], ['containers', 'Containers']] as const).map(([v, l]) => (
               <button key={v} onClick={() => setTab(v)} className={chip(tab === v)} style={chipStyle(tab === v, '#6cc7d4')}>{l}</button>
             ))}
           </div>
         </header>
-        {tab === 'monsters' ? <MonstersTab /> : <LootTab />}
+        {tab === 'monsters' ? <MonstersTab /> : tab === 'containers' ? <ContainersTab /> : <LootTab />}
       </div>
     </div>
   );
