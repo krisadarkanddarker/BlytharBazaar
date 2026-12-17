@@ -16,7 +16,7 @@ button,select,input,textarea{font-family:inherit;font-size:16px}
 .brand img{width:30px;height:30px;object-fit:contain}
 .nav{display:flex;align-items:center;gap:20px;min-height:34px;font-size:15px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .nav::-webkit-scrollbar{display:none}
-.nav a{color:#c9c3b0;text-decoration:none;white-space:nowrap}.nav a[aria-current]{color:#e8c35a;border-bottom:2px solid #e8c35a;padding-bottom:4px}
+.nav a{color:#c9c3b0;text-decoration:none;white-space:nowrap}.nav .betastamp{display:inline-block;margin-left:6px;vertical-align:middle;padding:1px 4px;border:1px solid #ef4444;border-radius:2px;color:#ef4444;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;transform:rotate(-12deg);background:rgba(0,0,0,.35)}.nav a[aria-current]{color:#e8c35a;border-bottom:2px solid #e8c35a;padding-bottom:4px}
 .eyebrow{font-size:13px;letter-spacing:.2em;color:#6fcf8a}
 h1{margin:0;font-size:52px;line-height:1.05;color:#f3ead2;font-weight:600}
 h2{margin:0;font-size:28px;color:#f3ead2;font-weight:600}
@@ -116,7 +116,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${b}/notifi
 </div></span></span>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
-<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting</a>
+<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting</a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
 </nav></header>
 ${body}

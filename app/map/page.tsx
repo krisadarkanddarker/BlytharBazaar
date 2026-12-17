@@ -72,7 +72,7 @@ function dedupe(list: Marker[]): Marker[] {
 }
 const spawnsPath = (id: string) => `v2/modules/${encodeURIComponent(id)}/spawns?limit=200`;
 
-const ZOOM_MIN = 0.5;
+const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 4;
 
 
@@ -117,6 +117,8 @@ export default function MapPage() {
   const [hideChecked, setHideChecked] = useState(false);
   // Items hidden one by one inside a category, and which category list is open.
   const [hiddenItems, setHiddenItems] = useState<Set<string>>(new Set());
+  // Rooms switched off on the board; the rest close up into a square again.
+  const [hiddenRooms, setHiddenRooms] = useState<Set<string>>(new Set());
   const [openCat, setOpenCat] = useState<Category | null>(null);
   // Board view: room names on/off, zoom level, and the scroll box that pans.
   const [showNames, setShowNames] = useState(true);
@@ -161,6 +163,21 @@ export default function MapPage() {
       const fx = (el.scrollLeft + px) / prev, fy = (el.scrollTop + py) / prev;
       requestAnimationFrame(() => { el.scrollLeft = fx * z - px; el.scrollTop = fy * z - py; });
     }
+  }, []);
+
+  // The rooms grid inside the board, measured to zoom so every room fits.
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  // Zoom so the whole grid of rooms fits in the board box (at most 100%, which
+  // already fits the width), then go back to the top-left.
+  const fitAll = useCallback(() => {
+    const el = boardRef.current, g = gridRef.current;
+    if (!el || !g) return;
+    const h1 = g.offsetHeight / zoomRef.current; // grid height at 100%
+    const room = el.clientHeight - 12; // box height minus its padding
+    const z = h1 > 0 ? Math.min(1, Math.max(ZOOM_MIN, Math.floor((room / h1) * 100) / 100)) : 1;
+    zoomRef.current = z;
+    setZoom(z);
+    requestAnimationFrame(() => { el.scrollLeft = 0; el.scrollTop = 0; });
   }, []);
 
   // Ctrl + scroll (and trackpad pinch, which arrives as ctrl + wheel) zooms the board;
@@ -379,16 +396,21 @@ export default function MapPage() {
     return m;
   }, [hitHere]);
 
+  // Every room on the floor, by name, for the show/hide list.
+  const allFloorRooms = useMemo(() => (detail?.modules || [])
+    .filter(m => (m.floor ?? 1) === floor)
+    .slice().sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id)), [detail, floor]);
   const floorRooms = useMemo(() => {
     const f = roomFilter.trim().toLowerCase();
     return (detail?.modules || [])
       .filter(m => (m.floor ?? 1) === floor)
+      .filter(m => !hiddenRooms.has(m.id))
       .filter(m => !f || (m.name || '').toLowerCase().includes(f))
       .sort((a, b) => {
         const ha = hitByRoom.has(a.id) ? 0 : 1, hb = hitByRoom.has(b.id) ? 0 : 1;
         return ha - hb || (a.name || '').localeCompare(b.name || '');
       });
-  }, [detail, floor, roomFilter, hitByRoom]);
+  }, [detail, floor, roomFilter, hitByRoom, hiddenRooms]);
 
   // Every room on the floor with its spawns (all spawn sets, repeats dropped).
   const floorMarkers = useMemo(() => {
@@ -424,11 +446,25 @@ export default function MapPage() {
   }, [floorMarkers]);
   const floorTotal = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor).length;
   const floorLoaded = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor && spawnCache.current.has(m.id)).length;
-  const cols = wide ? 3 : 2;
+  // Lay the rooms out as a square: as many columns as the square root of the
+  // floor's total room area (a 2x2 room counts as 4).
+  const floorArea = floorRooms.reduce((n, m) => n + Math.max(1, m.size_x || 1) * Math.max(1, m.size_y || 1), 0);
+  const cols = Math.max(2, Math.ceil(Math.sqrt(floorArea)));
+  // Open each map, floor and room selection zoomed to fit every room.
+  const layoutKey = `${cols}|${floorRooms.map(m => m.id).join(',')}`;
+  useEffect(() => {
+    if (!boardEl || !floorRooms.length) return;
+    const id = requestAnimationFrame(fitAll);
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardEl, layoutKey, fitAll]);
   // Room names grow a little as you zoom in, so they stay readable.
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
   // Symbols get smaller on screen as you zoom in, so close-up rooms aren't covered.
   const markSize = Math.min(24, Math.max(7, Math.round((wide ? 16 : 13) / Math.sqrt(zoom))));
+  // Each symbol's clickable area is a little bigger than the symbol, so a click
+  // near it opens its details rather than the room.
+  const pinHit = Math.max(22, markSize + 12);
   const oddsMode = tierMode(mapId);
   const oddsFamily = detail?.type || '';
 
@@ -450,7 +486,7 @@ export default function MapPage() {
     setEditPin(p.id);
     if (scroll) document.getElementById(`tile-${p.room}`)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
   };
-  useEffect(() => { setPinMode(false); }, [mapId]);
+  useEffect(() => { setPinMode(false); setHiddenRooms(new Set()); }, [mapId]);
   useEffect(() => { setBoardSel(null); setFocusItem(null); }, [mapId, floor]);
 
   // Drag with the mouse to move around the board (touch screens scroll natively).
@@ -490,6 +526,15 @@ export default function MapPage() {
 
   // ----- actions -----
   const pickMap = (id: string) => { setMapId(id); setRoomId(''); setVariant('all'); };
+  // Expeditions = dungeon maps, Skirmishes = arena maps.
+  const kind: 'expedition' | 'skirmish' = current?.game_type === 'arena' ? 'skirmish' : 'expedition';
+  const pickKind = (k: 'expedition' | 'skirmish') => {
+    if (k === kind) return;
+    if (k === 'skirmish') { if (arenas[0]) pickMap(arenas[0].id); return; }
+    const g = groups.find(x => x.key === 'crypts') || groups[0];
+    const keep = g && (g.modes.find(m => modeOf(m.id) === 'n') || g.modes[0]);
+    if (keep) pickMap(keep.id);
+  };
   const openRoom = (id: string) => {
     setRoomId(id); setVariant('all'); setSelected(null);
     requestAnimationFrame(() => document.getElementById('room-view')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -620,7 +665,15 @@ export default function MapPage() {
 
   return (
     <Shell>
-      <h1 className="text-3xl sm:text-4xl font-bold text-[#f3ecd0] mb-1" style={{ fontFamily: HEADING, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
+      <h1 className="relative inline-block text-3xl sm:text-4xl font-bold text-[#f3ecd0] mb-1 mt-3" style={{ fontFamily: HEADING, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
+        {/* "Beta" stamp, tilted above the title's left edge */}
+        <span
+          aria-label="Beta"
+          className="absolute -top-4 -left-1 sm:-left-3 px-1.5 py-0.5 border-2 border-[#ef4444] rounded text-[#ef4444] text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.2em] leading-none select-none pointer-events-none"
+          style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)', boxShadow: '0 0 0 1px rgba(239,68,68,0.35) inset' }}
+        >
+          Beta
+        </span>
         Dungeon Map
       </h1>
       <p className="text-[#aebcb1] text-sm mb-5">
@@ -637,6 +690,19 @@ export default function MapPage() {
             {/* map + mode picker (raised so the search list sits over the panels below) */}
             <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-3 relative z-20">
               <div className="flex flex-col sm:flex-row lg:flex-col gap-3 sm:items-end lg:items-stretch">
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Map type">
+                  {([['expedition', 'Expeditions'], ['skirmish', 'Skirmishes']] as const).map(([k, label]) => (
+                    <button
+                      key={k}
+                      onClick={() => pickKind(k)}
+                      aria-pressed={kind === k}
+                      disabled={k === 'skirmish' && arenas.length === 0}
+                      className={`px-3 py-2 rounded-lg border text-sm font-semibold transition-colors ${kind === k ? 'border-[#e6c65a] bg-[#e6c65a]/15 text-[#e6c65a]' : 'border-white/15 text-[#f3ecd0] hover:bg-white/10'} disabled:opacity-40`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <label className="flex-1 min-w-0">
                   <span className="block text-xs text-white/60 mb-1">Map</span>
                   <select
@@ -651,14 +717,9 @@ export default function MapPage() {
                     }}
                     className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-[#f3ecd0]"
                   >
-                    <optgroup label="Dungeons">
-                      {groups.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
-                    </optgroup>
-                    {arenas.length > 0 && (
-                      <optgroup label="Arenas">
-                        {arenas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                      </optgroup>
-                    )}
+                    {kind === 'expedition'
+                      ? groups.map(g => <option key={g.key} value={g.key}>{g.label}</option>)
+                      : arenas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                 </label>
                 {currentGroup && currentGroup.modes.length > 1 && (
@@ -763,6 +824,30 @@ export default function MapPage() {
                     placeholder="Filter rooms by name"
                     className="w-full mb-2 bg-black/40 border border-white/15 rounded-lg px-3 py-1.5 text-sm text-[#f3ecd0] placeholder:text-white/35"
                   />
+                  <details className="mb-2 rounded-lg border border-white/10 bg-black/20" data-testid="room-toggles">
+                    <summary className="cursor-pointer px-2.5 py-1.5 text-sm text-[#f3ecd0] flex items-center justify-between">
+                      <span>Rooms shown</span>
+                      <span className="text-xs text-white/55">{allFloorRooms.length - allFloorRooms.filter(m => hiddenRooms.has(m.id)).length}/{allFloorRooms.length}</span>
+                    </summary>
+                    <div className="px-2 pb-2">
+                      <div className="flex gap-1.5 mb-1">
+                        <SmallBtn onClick={() => setHiddenRooms(prev => { const n = new Set(prev); allFloorRooms.forEach(m => n.delete(m.id)); return n; })}>Show all</SmallBtn>
+                        <SmallBtn onClick={() => setHiddenRooms(prev => { const n = new Set(prev); allFloorRooms.forEach(m => n.add(m.id)); return n; })}>Hide all</SmallBtn>
+                      </div>
+                      <ul className="max-h-60 overflow-auto">
+                        {allFloorRooms.map(m => (
+                          <li key={m.id}>
+                            <label className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer hover:bg-white/5 text-sm text-[#f3ecd0]">
+                              <input type="checkbox" className="accent-[#e6c65a]" checked={!hiddenRooms.has(m.id)}
+                                onChange={() => setHiddenRooms(prev => { const n = new Set(prev); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })} />
+                              <span className="flex-1 min-w-0 truncate">{m.name || prettyId(m.id)}</span>
+                              {((m.size_x || 1) > 1 || (m.size_y || 1) > 1) && <span className="text-[11px] text-white/45">{m.size_x || 1}x{m.size_y || 1}</span>}
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </details>
                   <div className="space-y-1">
                     {CATEGORIES.map(c => {
                       const on = layers.has(c.key);
@@ -902,9 +987,14 @@ export default function MapPage() {
                         onClose={() => pickRoomMarker(null)}
                         onShowInList={() => showInList(selected, true)}
                         actions={
-                          <button onClick={() => toggleChecked(selected)} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
-                            {checked.has(markerKey(roomId, selected)) ? 'Unmark' : 'Mark checked'}
-                          </button>
+                          <>
+                            <button onClick={() => toggleChecked(selected)} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
+                              {checked.has(markerKey(roomId, selected)) ? 'Unmark' : 'Mark checked'}
+                            </button>
+                            <button onClick={() => setBoardSel({ room: roomId, marker: selected })} className="px-2.5 py-1.5 rounded-lg border border-white/15 text-xs text-[#f3ecd0] hover:bg-white/10">
+                              Full details
+                            </button>
+                          </>
                         }
                       />
                       <div className="text-white/35 text-[11px] mt-1">
@@ -985,11 +1075,11 @@ export default function MapPage() {
                   <SmallBtn onClick={() => zoomTo(zoom / 1.25)} label="Zoom out">−</SmallBtn>
                   <span className="w-12 text-center text-[#f3ecd0]">{Math.round(zoom * 100)}%</span>
                   <SmallBtn onClick={() => zoomTo(zoom * 1.25)} label="Zoom in">+</SmallBtn>
-                  <SmallBtn onClick={() => zoomTo(1)}>Fit</SmallBtn>
+                  <SmallBtn onClick={fitAll}>Fit</SmallBtn>
                   <span className="w-full text-white/40 text-[11px]">{wide ? 'Ctrl + scroll or pinch to zoom, drag to move around.' : 'Pinch to zoom, drag to move around.'}</span>
                 </div>
                 {floorRooms.length === 0 ? (
-                  <p className="text-white/50 text-sm py-6 text-center">No rooms match.</p>
+                  <p className="text-white/50 text-sm py-6 text-center">{allFloorRooms.length > 0 && allFloorRooms.every(m => hiddenRooms.has(m.id)) ? 'Every room is hidden. Turn some back on under Rooms shown.' : 'No rooms match.'}</p>
                 ) : (
                   <div className="relative">
                   <div
@@ -1004,6 +1094,7 @@ export default function MapPage() {
                   >
                   <div style={{ containerType: 'inline-size', width: `${zoom * 100}%`, margin: zoom < 1 ? '0 auto' : undefined }}>
                     <div
+                      ref={gridRef}
                       className="grid gap-1.5"
                       style={{
                         gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
@@ -1031,7 +1122,7 @@ export default function MapPage() {
                             }}
                             title={m.name || prettyId(m.id)}
                             className={`relative text-left rounded-md overflow-hidden border bg-black/50 hover:border-[#e6c65a]/70 transition-colors ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/80' : 'border-white/10'}`}
-                            style={{ gridColumn: `span ${Math.min(sy, cols)}`, gridRow: `span ${sx}` }}
+                            style={{ gridColumn: `span ${Math.min(sx, cols)}`, gridRow: `span ${sy}` }}
                           >
                             {m.has_image !== false && m.image_url
                               ? <img src={m.image_url} alt="" loading="lazy" draggable={false} className="absolute inset-0 w-full h-full" />
@@ -1057,7 +1148,7 @@ export default function MapPage() {
                                   onClick={e => { if (pinMode) return; e.stopPropagation(); pickBoardMarker(m.id, k); }}
                                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickBoardMarker(m.id, k); } }}
                                   className={`group absolute flex items-center justify-center cursor-pointer ${on ? 'z-20' : 'z-[1] hover:z-20'}`}
-                                  style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: markSize + 6, height: markSize + 6, transform: 'translate(-50%, -50%)' }}
+                                  style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: pinHit, height: pinHit, transform: 'translate(-50%, -50%)' }}
                                 >
                                   <span style={{ filter: on ? 'drop-shadow(0 0 4px #fff)' : undefined }}>
                                     <CatIcon cat={k.category} size={on ? markSize + 4 : markSize} faded={checked.has(markerKey(m.id, k))} ring={on} />
@@ -1092,15 +1183,16 @@ export default function MapPage() {
                   </div>
                   </div>
                   {boardSel && (
-                    <div className="absolute z-30 left-2 right-2 bottom-2 sm:left-auto sm:w-[380px] max-h-[65%] overflow-auto rounded-xl border border-[#e6c65a]/40 bg-[#07130d]/95 p-3 shadow-2xl">
+                    <div>
                       <PinDetails
+                        full
                         key={`${boardSel.room}|${boardSel.marker.key}`}
                         marker={boardSel.marker}
                         mode={oddsMode}
                         family={oddsFamily}
                         floor={floor}
                         onClose={() => { setBoardSel(null); setFocusItem(null); }}
-                        onShowInList={() => showInList(boardSel.marker, true)}
+                        onShowInList={() => { const mk = boardSel.marker; setBoardSel(null); showInList(mk, true); }}
                         actions={
                           <button onClick={() => { const r = boardSel.room; setBoardSel(null); openRoom(r); }} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
                             Open {roomName(boardSel.room)}
