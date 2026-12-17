@@ -248,6 +248,7 @@ export function boardPage(env, ctx) {
 <div id="ended" role="status"></div>
 <div id="sharenote" role="status"></div>
 <section id="myseat" class="panel" hidden style="display:flex;flex-direction:column;gap:14px;border-color:#e8c35a"></section>
+<section id="hosting" class="panel" hidden style="display:flex;flex-direction:column;gap:12px;border-color:#e8c35a"></section>
 <section class="panel" aria-label="Filters" style="display:flex;flex-direction:column;gap:14px">
 <div class="row" id="chips"></div>
 <div class="row" style="font-size:15px">
@@ -267,8 +268,8 @@ export function boardPage(env, ctx) {
 <div><div style="font-size:30px;color:#e8c35a">3</div><h3>The host ticks you in</h3><p>The host has 60 seconds to see you in game and tick your name, or you're dropped. Once the host starts the game, no one new can join.</p></div>
 </section>`;
   const script = `
-const S={mode:'All',rooms:[],seat:null,ended:null,taking:null,at:Date.now(),chatFor:null};
-async function load(){try{const [a,b]=await Promise.all([api('/api/rooms'),api('/api/me/seat')]);S.rooms=a.rooms;S.seat=b.seat;S.ended=b.ended;S.at=Date.now();S.loadErr='';}catch(e){S.loadErr=e.message;}render();}
+const S={mode:'All',rooms:[],seat:null,ended:null,hosting:null,taking:null,at:Date.now(),chatFor:null};
+async function load(){try{const [a,b]=await Promise.all([api('/api/rooms'),api('/api/me/seat')]);S.rooms=a.rooms;S.seat=b.seat;S.ended=b.ended;S.hosting=b.hosting||null;S.at=Date.now();S.loadErr='';}catch(e){S.loadErr=e.message;}render();}
 function left(r){return r.msLeft-(Date.now()-S.at);}
 function filtered(){const ty=$('#f-type').value,mp=$('#f-map').value,reg=$('#f-region').value,open=$('#f-open').checked,ver=$('#f-ver').checked,minR=parseFloat($('#f-rate').value);
 return S.rooms.filter((r)=>(!ty||r.type===ty)&&(!mp||r.map===mp)&&(!reg||r.region===reg)&&(!open||(r.filled<r.party&&!r.started))&&(!ver||r.verifiedOnly)&&(minR===0||(r.hostRating!=null&&r.hostRating>=minR)));}
@@ -314,8 +315,13 @@ const box=el.querySelector('[data-seatstate]');const sl=s.status==='pending'?s.m
 const pl=s.players||[];el.querySelector('[data-players]').innerHTML='<h3 style="font-size:17px;margin:0 0 8px">Players · '+pl.length+'</h3><ul class="plist">'+pl.map((p)=>'<li><span class="avatar sm" style="--c:'+(p.host?'#e8c35a':p.verified?'#e8c35a':'#9fa898')+'" aria-hidden="true">'+(p.host?'👑':h(p.name.charAt(0)))+'</span><span style="flex:1;min-width:0;overflow-wrap:anywhere;color:#f3ead2">'+(p.userId?'<a href="'+RB.base+'/u/'+h(p.userId)+'" style="color:#f3ead2">'+h(p.name)+'</a>':h(p.name))+(p.you?' <span class="small muted">(you)</span>':'')+(p.verified?'<span class="verified">✓ Verified</span>':'')+'</span><span class="small" style="color:'+(p.host?'#e8c35a':p.status==='pending'?'#f0a35a':'#6fcf8a')+'">'+(p.host?'Host':p.status==='pending'?'Waiting':'In')+'</span></li>').join('')+'</ul>';
 roomEnd();box.className='seatbox'+(s.status==='pending'?' pending':'');
 box.innerHTML=s.status==='pending'?'<span style="color:#f3ead2">Join the room in Custom Play now. Waiting for the host to tick you in · <span data-seatclock>'+mmss(sl)+'</span></span><span class="small" style="color:#c9c3b0">If the host doesn\\'t tick you in before the timer ends, you are dropped from the room.</span>':'<span style="color:#f3ead2">The host ticked you in. You\\'re in.</span>';}
+function hostPanel(){const el=$('#hosting');const hr=S.hosting;
+if(!hr){el.hidden=true;el.innerHTML='';return;}
+el.hidden=false;const ms=left(hr);
+el.innerHTML='<div class="row" style="justify-content:space-between;gap:12px"><div style="display:flex;flex-direction:column;gap:4px;min-width:0"><div class="eyebrow">YOUR ROOM</div><h2 style="font-size:22px;margin:0">'+h(hr.name||hr.type+' · '+hr.map)+'</h2><span class="small muted">'+h(hr.mode)+' · '+h(hr.type)+' · '+h(hr.map)+' · '+hr.filled+'/'+hr.party+' in'+(hr.started?' · started':'')+'</span></div><button class="btn" data-hostpanel type="button" style="flex:none">Open host panel</button></div>'+
+'<div class="row small" style="justify-content:space-between"><span class="muted">Comes off the board in</span><span class="code" data-clock="'+h(hr.id)+'" style="color:#f0a35a">'+clock(ms)+'</span></div>';}
 function render(){const keep=S.taking&&$('form[data-take="'+S.taking+'"]');
-seatPanel();const vis=filtered();const all=S.rooms;
+hostPanel();seatPanel();const vis=filtered();const all=S.rooms;
 $('#st-open').textContent=all.filter((r)=>r.filled<r.party&&!r.started).length;$('#st-seats').textContent=all.filter((r)=>!r.started).reduce((n,r)=>n+Math.max(0,r.party-r.filled),0);$('#st-soon').textContent=all.filter((r)=>left(r)<3600000).length;
 $('#chips').innerHTML=['All'].concat(RB.modes).map((k)=>'<button class="chip" data-mode="'+k+'" aria-pressed="'+(S.mode===k)+'" style="--c:'+(COLORS[k]||'#e8c35a')+'">'+k+' <span style="opacity:.75">'+(k==='All'?vis.length:vis.filter((r)=>r.mode===k).length)+'</span></button>').join('');
 if(keep)return;
@@ -331,7 +337,7 @@ else if(t.dataset.open){S.taking=t.dataset.open;render();}
 else if(t.hasAttribute('data-cancel')){S.taking=null;render();}
 else if(t.dataset.copy){try{await navigator.clipboard.writeText(t.dataset.copy);t.textContent='Copied ✓';}catch{t.textContent='Copy failed';}}
 else if(t.dataset.leave){if(!confirm('Leave this room?'))return;try{await api('/api/seats/'+t.dataset.leave+'/leave',{method:'POST',body:{}});await load();}catch(err){alert(err.message);load();}}
-else if(t.id==='myroom'){$('#myroom-err').textContent='';try{const d=await api('/api/me/room',{method:'POST',body:{}});if(d.room)location.href=d.room.manageUrl;else $('#myroom-err').textContent='You have no live room right now.';}catch(err){$('#myroom-err').textContent=err.message;}}
+else if(t.id==='myroom'||t.hasAttribute('data-hostpanel')){$('#myroom-err').textContent='';try{const d=await api('/api/me/room',{method:'POST',body:{}});if(d.room)location.href=d.room.manageUrl;else $('#myroom-err').textContent='You have no live room right now.';}catch(err){$('#myroom-err').textContent=err.message;}}
 else if(t.dataset.share){const u=location.origin+RB.base+'/#room-'+t.dataset.share;
 try{if(navigator.share){await navigator.share({title:'Dark and Darker room',url:u});}else{await navigator.clipboard.writeText(u);t.textContent='Link copied ✓';}}catch(err){if(err&&err.name!=='AbortError')t.textContent='Copy failed';}}
 else if(t.dataset.report){reportModal(t.dataset.report);}
