@@ -540,7 +540,17 @@ export default function Crafting() {
       <div className="max-w-[1400px] mx-auto relative z-10">
         <Header />
         <header className="mb-6 text-center">
-          <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Crafting</h1>
+          <h1 className="relative inline-block text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
+            {/* "Beta" stamp, tilted above the title's left edge */}
+            <span
+              aria-label="Beta"
+              className="absolute -top-4 -left-1 sm:-left-3 px-1.5 py-0.5 border-2 border-[#ef4444] rounded text-[#ef4444] text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.2em] leading-none select-none pointer-events-none"
+              style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)', boxShadow: '0 0 0 1px rgba(239,68,68,0.35) inset' }}
+            >
+              Beta
+            </span>
+            Crafting
+          </h1>
           <p className="text-[#6cc7d4] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Every recipe, priced at market — is it worth the materials?</p>
           <div className="flex justify-center gap-2">
             <button onClick={() => setTab('scan')} className={chip(tab === 'scan')}>Profit scanner</button>
