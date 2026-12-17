@@ -439,8 +439,9 @@ export function hostPage(env, ctx, token) {
 </div>`;
   const script = `
 const T=${JSON.stringify(token)};if(new URLSearchParams(location.search).has('new'))$('#saved').hidden=false;
-let D=null,at=0,chat=null;
-async function load(){try{D=await api('/api/manage/'+T);at=Date.now();draw();if(!chat&&D.room.live)chat=chatBox($('#chat'),'/api/manage/'+T+'/chat');if(chat&&!D.room.live){chat.stop();$('#chat').innerHTML='<p class="muted">The room is closed, so its chat has ended.</p>';}}catch(e){$('#title').textContent='Room not found';$('#sub').textContent=e.message;}}
+let D=null,at=0,chat=null,healed=false;
+async function load(){try{D=await api('/api/manage/'+T);at=Date.now();draw();if(!chat&&D.room.live)chat=chatBox($('#chat'),'/api/manage/'+T+'/chat');if(chat&&!D.room.live){chat.stop();$('#chat').innerHTML='<p class="muted">The room is closed, so its chat has ended.</p>';}}catch(e){$('#title').textContent='Room not found';$('#sub').textContent=e.message;
+if(!healed){healed=true;try{const d=await api('/api/me/room',{method:'POST',body:{}});if(d.room&&d.room.manageUrl)location.href=d.room.manageUrl;}catch(_){}}}}
 function draw(){const r=D.room;$('#title').textContent=r.name||r.type+' · '+r.map;
 $('#sub').innerHTML=h(r.mode)+' · '+h(r.type)+' · '+h(r.map)+' · Code <span class="code" style="font-size:16px">'+h(r.code)+'</span> · '+r.filled+' of '+r.party+' in · '+(r.live?(r.started?'Started, joining closed · ':'')+'Hides in '+clock(r.msLeft-(Date.now()-at))+(r.reports>=3?' · Hidden from the board after 3 reports':''):'Closed or hidden');
 $('#bump').disabled=!r.live&&r.closed;$('#close').disabled=r.closed;$('#start').disabled=r.started||r.closed;$('#start').textContent=r.started?'Game started':'Start game';
