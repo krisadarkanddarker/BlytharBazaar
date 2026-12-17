@@ -17,6 +17,13 @@ export default function Footer() {
             </a>
             <span className="text-white/20">|</span>
             <a
+              href="/changelog"
+              className="text-[#d4b45f] hover:text-[#f5d670] text-sm font-bold uppercase tracking-wider transition-colors"
+            >
+              Patch Notes
+            </a>
+            <span className="text-white/20">|</span>
+            <a
               href="https://discord.gg/w4uUhQK3w8"
               target="_blank"
               rel="noopener noreferrer"
