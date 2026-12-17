@@ -9,6 +9,7 @@ import {
   toMarkers, defaultBounds, toPercent, extractLocations, groupMaps, modeLabel, modeOf,
   describeConstraints, baseMonster, prettyId, SpawnRow,
 } from '../lib/mapData';
+import { CatIcon } from './icons';
 
 // ---------- data helpers ----------
 
@@ -57,6 +58,30 @@ async function ddbAll(path: string): Promise<any[]> {
   return out;
 }
 
+// "All" spawn sets: drop exact repeats that several sets share.
+function dedupe(list: Marker[]): Marker[] {
+  const seen = new Set<string>();
+  return list.filter(m => {
+    const k = `${m.category}|${m.name}|${Math.round(m.x)}|${Math.round(m.y)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+const spawnsPath = (id: string) => `v2/modules/${encodeURIComponent(id)}/spawns?limit=200`;
+
+function useWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 640px)');
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+
 const markerKey = (room: string, m: Marker) => `${room}|${m.variant}|${Math.round(m.x)}|${Math.round(m.y)}|${m.name}`;
 
 function readParams() {
@@ -86,6 +111,12 @@ export default function MapPage() {
   const [copied, setCopied] = useState(false);
   const [reload, setReload] = useState(0);
   const initial = useRef<URLSearchParams | null>(null);
+  // Spawns per room id, shared by the floor board and the room view.
+  const spawnCache = useRef(new Map<string, SpawnRow[]>());
+  const [cacheVer, setCacheVer] = useState(0);
+  const [floorFailed, setFloorFailed] = useState<string[]>([]);
+  const [floorRetry, setFloorRetry] = useState(0);
+  const wide = useWide();
 
   // search
   const [q, setQ] = useState('');
@@ -168,11 +199,43 @@ export default function MapPage() {
     setSpawns(null);
     setSpawnsError(null);
     setSelected(null);
-    ddbAll(`v2/modules/${encodeURIComponent(roomId)}/spawns`)
-      .then(rows => { if (!cancelled) setSpawns(rows as SpawnRow[]); })
+    const cached = spawnCache.current.get(roomId);
+    if (cached) { setSpawns(cached); return; }
+    ddbAll(spawnsPath(roomId))
+      .then(rows => {
+        spawnCache.current.set(roomId, rows as SpawnRow[]);
+        if (!cancelled) setSpawns(rows as SpawnRow[]);
+      })
       .catch(e => { if (!cancelled) setSpawnsError(e.message || 'Could not load this room.'); });
     return () => { cancelled = true; };
   }, [roomId, reload]);
+
+  // ----- load every room on the floor for the board (4 at a time) -----
+  useEffect(() => {
+    if (!detail) return;
+    const ids = (detail.modules || []).filter(m => (m.floor ?? 1) === floor).map(m => m.id)
+      .filter(id => !spawnCache.current.has(id));
+    setFloorFailed([]);
+    if (!ids.length) return;
+    let cancelled = false;
+    const queue = [...ids];
+    const failed: string[] = [];
+    const worker = async () => {
+      while (!cancelled && queue.length) {
+        const id = queue.shift()!;
+        try {
+          const rows = await ddbAll(spawnsPath(id));
+          spawnCache.current.set(id, rows as SpawnRow[]);
+          if (!cancelled) setCacheVer(v => v + 1);
+        } catch {
+          failed.push(id);
+          if (!cancelled) setFloorFailed([...failed]);
+        }
+      }
+    };
+    Promise.all([worker(), worker(), worker(), worker()]);
+    return () => { cancelled = true; };
+  }, [detail, floor, floorRetry]);
 
   // ----- derived -----
   const groups = useMemo(() => (maps ? groupMaps(maps) : []), [maps]);
@@ -197,16 +260,10 @@ export default function MapPage() {
   }, [allMarkers]);
 
   // Markers for the chosen spawn set. "All" drops exact repeats across sets.
-  const roomMarkers = useMemo(() => {
-    if (variant !== 'all') return allMarkers.filter(m => m.variant === variant);
-    const seen = new Set<string>();
-    return allMarkers.filter(m => {
-      const k = `${m.category}|${m.name}|${Math.round(m.x)}|${Math.round(m.y)}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-  }, [allMarkers, variant]);
+  const roomMarkers = useMemo(
+    () => (variant !== 'all' ? allMarkers.filter(m => m.variant === variant) : dedupe(allMarkers)),
+    [allMarkers, variant],
+  );
 
   const counts = useMemo(() => {
     const c = new Map<Category, number>();
@@ -237,6 +294,26 @@ export default function MapPage() {
         return ha - hb || (a.name || '').localeCompare(b.name || '');
       });
   }, [detail, floor, roomFilter, hitByRoom]);
+
+  // Every room on the floor with its spawns (all spawn sets, repeats dropped).
+  const floorMarkers = useMemo(() => {
+    const out = new Map<string, Marker[]>();
+    floorRooms.forEach(m => {
+      const rows = spawnCache.current.get(m.id);
+      if (rows) out.set(m.id, dedupe(toMarkers(rows, bossIds)));
+    });
+    return out;
+    // cacheVer tells us when more rooms have loaded
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [floorRooms, bossIds, cacheVer]);
+  const floorCounts = useMemo(() => {
+    const c = new Map<Category, number>();
+    floorMarkers.forEach(list => list.forEach(m => c.set(m.category, (c.get(m.category) || 0) + 1)));
+    return c;
+  }, [floorMarkers]);
+  const floorTotal = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor).length;
+  const floorLoaded = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor && spawnCache.current.has(m.id)).length;
+  const cols = wide ? 4 : 2;
 
   // Keep the address bar in step so "Copy link" and refresh land on the same view.
   const shareUrl = useCallback(() => {
@@ -363,15 +440,15 @@ export default function MapPage() {
         Dungeon Map
       </h1>
       <p className="text-[#aebcb1] text-sm mb-5">
-        Dungeons are built from random rooms, so pick a room to see where its chests, shrines, portals, ores and monsters spawn.
+        Dungeons are built from random rooms. Every room on the floor is shown below with its chests, shrines, portals, ores and monsters. Tap a room to zoom in.
       </p>
 
       {!maps ? (
         <div className="py-16 text-center"><Loader /></div>
       ) : (
         <>
-          {/* map + mode picker */}
-          <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-4">
+          {/* map + mode picker (raised so the search list sits over the panels below) */}
+          <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-4 relative z-20">
             <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
               <label className="flex-1 min-w-0">
                 <span className="block text-xs text-white/60 mb-1">Map</span>
@@ -563,7 +640,7 @@ export default function MapPage() {
                         {CATEGORIES.map(c => (
                           <label key={c.key} className={`flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer hover:bg-white/5 ${counts.get(c.key) ? '' : 'opacity-40'}`}>
                             <input type="checkbox" checked={layers.has(c.key)} onChange={() => toggleLayer(c.key)} className="accent-[#e6c65a]" />
-                            <span className="w-3 h-3 rounded-full shrink-0" style={{ background: c.color }} />
+                            <CatIcon cat={c.key} size={18} />
                             <span className="text-sm text-[#f3ecd0] flex-1">{c.label}</span>
                             <span className="text-xs text-white/50">{counts.get(c.key) || 0}</span>
                           </label>
@@ -590,7 +667,7 @@ export default function MapPage() {
                               return (
                                 <li key={m.key}>
                                   <button onClick={() => setSelected(m)} className={`w-full text-left flex items-center gap-2 px-1 py-1.5 hover:bg-white/5 ${selected?.key === m.key ? 'bg-white/10' : ''}`}>
-                                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: cat.color }} />
+                                    <CatIcon cat={cat.key} size={16} />
                                     <span className={`text-sm flex-1 ${done ? 'line-through text-white/40' : 'text-[#f3ecd0]'}`}>{m.name}</span>
                                     {m.note && <span className="text-[11px] text-white/45">{m.note}</span>}
                                   </button>
@@ -604,10 +681,10 @@ export default function MapPage() {
                 </section>
               )}
 
-              {/* room grid */}
+              {/* every room on the floor, each with its spawns */}
               <section>
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2 justify-between mb-2">
-                  <h2 className="text-lg font-bold text-[#f3ecd0]" style={{ fontFamily: HEADING }}>Rooms</h2>
+                  <h2 className="text-lg font-bold text-[#f3ecd0]" style={{ fontFamily: HEADING }}>All rooms on this floor</h2>
                   <input
                     value={roomFilter}
                     onChange={e => setRoomFilter(e.target.value)}
@@ -615,34 +692,98 @@ export default function MapPage() {
                     className="sm:w-64 bg-black/40 border border-white/15 rounded-lg px-3 py-1.5 text-sm text-[#f3ecd0] placeholder:text-white/35"
                   />
                 </div>
-                {floorRooms.length === 0 ? (
-                  <p className="text-white/50 text-sm py-6 text-center">No rooms match.</p>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                    {floorRooms.map(m => {
-                      const h = hitByRoom.get(m.id);
+
+                <div className="bb-panel rounded-xl border border-[#e6c65a]/25 p-2.5 mb-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {CATEGORIES.map(c => {
+                      const on = layers.has(c.key);
+                      const n = floorCounts.get(c.key) || 0;
                       return (
                         <button
-                          key={m.id}
-                          onClick={() => openRoom(m.id)}
-                          className={`text-left rounded-lg overflow-hidden border bg-black/30 hover:border-[#e6c65a]/60 transition-colors ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/70' : 'border-white/10'}`}
+                          key={c.key}
+                          onClick={() => toggleLayer(c.key)}
+                          aria-pressed={on}
+                          className={`flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full border text-xs transition-colors ${on ? 'border-[#e6c65a]/60 bg-white/5 text-[#f3ecd0]' : 'border-white/10 text-white/40'} ${n ? '' : 'opacity-50'}`}
                         >
-                          <div className="aspect-square bg-black/50 relative">
-                            {m.has_image !== false && m.image_url
-                              ? <img src={m.image_url} alt="" loading="lazy" className="w-full h-full object-contain" />
-                              : <div className="w-full h-full flex items-center justify-center text-white/25 text-xs">No image</div>}
-                            {h && <span className="absolute top-1 left-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#facc15] text-black">{h.points.length || '?'} found</span>}
-                            {((m.size_x || 1) > 1 || (m.size_y || 1) > 1) && (
-                              <span className="absolute top-1 right-1 text-[10px] px-1.5 py-0.5 rounded bg-black/70 text-white/80">{m.size_x || 1}x{m.size_y || 1}</span>
-                            )}
-                          </div>
-                          <div className="px-2 py-1.5">
-                            <div className="text-xs text-[#f3ecd0] truncate">{m.name || prettyId(m.id)}</div>
-                            {m.is_edge_only && <div className="text-[10px] text-white/45">Edge room</div>}
-                          </div>
+                          <CatIcon cat={c.key} size={18} faded={!on} />
+                          {c.label}
+                          <span className="text-white/45">{n}</span>
                         </button>
                       );
                     })}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                    <SmallBtn onClick={() => setLayers(new Set(CATEGORIES.map(c => c.key)))}>Show all</SmallBtn>
+                    <SmallBtn onClick={() => setLayers(new Set())}>Hide all</SmallBtn>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[#f3ecd0]">
+                      <input type="checkbox" checked={hideChecked} onChange={e => setHideChecked(e.target.checked)} className="accent-[#e6c65a]" />
+                      Hide checked
+                    </label>
+                    <span className="text-white/45 ml-auto">
+                      {floorLoaded < floorTotal ? `Loading spawns ${floorLoaded}/${floorTotal}` : 'All spawn sets shown'}
+                    </span>
+                    {floorFailed.length > 0 && (
+                      <SmallBtn onClick={() => setFloorRetry(x => x + 1)}>Retry {floorFailed.length} room{floorFailed.length === 1 ? '' : 's'}</SmallBtn>
+                    )}
+                  </div>
+                </div>
+
+                {floorRooms.length === 0 ? (
+                  <p className="text-white/50 text-sm py-6 text-center">No rooms match.</p>
+                ) : (
+                  <div style={{ containerType: 'inline-size' }}>
+                    <div
+                      className="grid gap-1.5"
+                      style={{
+                        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                        gridAutoRows: `calc((100cqw - ${cols - 1} * 0.375rem) / ${cols})`,
+                        gridAutoFlow: 'dense',
+                      }}
+                    >
+                      {floorRooms.map(m => {
+                        const h = hitByRoom.get(m.id);
+                        const sx = Math.max(1, m.size_x || 1), sy = Math.max(1, m.size_y || 1);
+                        const b = defaultBounds(sx, sy);
+                        const list = (floorMarkers.get(m.id) || []).filter(k => layers.has(k.category) && !(hideChecked && checked.has(markerKey(m.id, k))));
+                        const loaded = floorMarkers.has(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            onClick={() => openRoom(m.id)}
+                            title={m.name || prettyId(m.id)}
+                            className={`relative text-left rounded-md overflow-hidden border bg-black/50 hover:border-[#e6c65a]/70 transition-colors ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/80' : 'border-white/10'}`}
+                            style={{ gridColumn: `span ${Math.min(sy, cols)}`, gridRow: `span ${sx}` }}
+                          >
+                            {m.has_image !== false && m.image_url
+                              ? <img src={m.image_url} alt="" loading="lazy" draggable={false} className="absolute inset-0 w-full h-full" />
+                              : <div className="absolute inset-0 flex items-center justify-center text-white/25 text-xs">No image</div>}
+                            {(h?.points || []).map((p, i) => {
+                              const pos = toPercent(p.x, p.y, b);
+                              return (
+                                <span key={`h${i}`} className="absolute rounded-full border-2 border-[#facc15] animate-pulse pointer-events-none"
+                                  style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: 18, height: 18, transform: 'translate(-50%, -50%)', boxShadow: '0 0 6px #facc15' }} />
+                              );
+                            })}
+                            {list.map(k => {
+                              const pos = toPercent(k.x, k.y, b);
+                              return (
+                                <span key={k.key} className="absolute pointer-events-none" style={{ left: `${pos.left}%`, top: `${pos.top}%`, transform: 'translate(-50%, -50%)' }}>
+                                  <CatIcon cat={k.category} size={wide ? 13 : 11} faded={checked.has(markerKey(m.id, k))} />
+                                </span>
+                              );
+                            })}
+                            {!loaded && <span className="absolute top-1 right-1 text-[10px] px-1.5 py-0.5 rounded bg-black/70 text-white/60">Loading</span>}
+                            {h && <span className="absolute top-1 left-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#facc15] text-black">{h.points.length || '?'} found</span>}
+                            <span className="absolute left-0 right-0 bottom-0 px-1.5 pt-3 pb-1 bg-gradient-to-t from-black/90 to-transparent">
+                              <span className="block text-[11px] leading-tight text-[#f3ecd0] truncate">{m.name || prettyId(m.id)}</span>
+                              {(sx > 1 || sy > 1 || m.is_edge_only) && (
+                                <span className="block text-[9px] text-white/55">{[sx > 1 || sy > 1 ? `${sx}x${sy}` : '', m.is_edge_only ? 'Edge room' : ''].filter(Boolean).join(' · ')}</span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </section>
@@ -801,7 +942,7 @@ function RoomView(props: {
               const cat = CATEGORIES.find(c => c.key === m.category)!;
               const sel = selected?.key === m.key;
               const done = isChecked(m);
-              const size = (sel ? 14 : 10) / scale;
+              const size = (sel ? 22 : 16) / scale;
               return (
                 <button
                   key={m.key}
@@ -812,15 +953,9 @@ function RoomView(props: {
                   className="absolute flex items-center justify-center"
                   style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: 24 / scale, height: 24 / scale, transform: 'translate(-50%, -50%)' }}
                 >
-                  <span
-                    className="block rounded-full"
-                    style={{
-                      width: size, height: size, background: cat.color,
-                      opacity: done ? 0.35 : 1,
-                      border: `${(sel ? 2 : 1) / scale}px solid ${sel ? '#fff' : 'rgba(0,0,0,0.85)'}`,
-                      boxShadow: sel ? '0 0 6px #fff' : undefined,
-                    }}
-                  />
+                  <span style={{ filter: sel ? 'drop-shadow(0 0 4px #fff)' : undefined }}>
+                    <CatIcon cat={cat.key} size={size} faded={done} ring={sel} />
+                  </span>
                 </button>
               );
             })}
@@ -832,7 +967,7 @@ function RoomView(props: {
 
       {error && <LoadError compact message={error} onRetry={props.onRetry} />}
       <p className="text-[11px] text-white/40 mt-2">
-        Tap a dot for details. Drag to move when zoomed, pinch or scroll to zoom.
+        Tap a symbol for details. Drag to move when zoomed, pinch or scroll to zoom.
         {hitPoints.length > 0 && props.hitLabel ? ` Gold rings: ${props.hitLabel}.` : ''}
         {mismatch ? ' This room is larger than one tile, so dot positions may be slightly off.' : ''}
       </p>

@@ -89,7 +89,8 @@ export function classify(row: SpawnRow, bossIds: Set<string>): { category: Categ
   if (has(hay, ['chest', 'coffin', 'casket', 'sarcophagus'])) return { category: 'chests', name };
   if (has(hay, ['rose', 'weed', 'leaf', 'mushroom', 'flower', 'herb', 'troll_pelt', 'ash_tree', 'coral', 'barnacle', 'clam'])) return { category: 'herbs', name };
   if (has(hay, ['pot', 'barrel', 'crate', 'bones', 'bookshelf', 'sack', 'basket', 'urn', 'vase', 'box', 'corpse', 'fallen_'])) return { category: 'breakables', name };
-  if (spawner.includes('loot_drop')) return { category: 'loot', name: prettyId(spawner) };
+  // Loose loot spots carry no item, only a spot kind ("ground", "weapon mystical treasure room").
+  if (spawner.includes('loot_drop')) return { category: 'loot', name: `${prettyId(spawner) || 'Loose'} loot` };
   return { category: 'other', name: name || 'Spawn' };
 }
 
@@ -205,11 +206,15 @@ export function groupMaps(rows: MapRow[]): { key: string; label: string; modes: 
   });
   const nameCount = new Map<string, number>();
   list.forEach(g => nameCount.set(g.base.name, (nameCount.get(g.base.name) || 0) + 1));
-  return list.map(g => ({
+  const first = list.map(g => ({
     key: g.key,
     label: (nameCount.get(g.base.name) || 0) > 1 && g.base.chapter_name ? `${g.base.name} - ${g.base.chapter_name}` : g.base.name,
     modes: g.modes,
   }));
+  // Some families share both name and chapter (crypts and ruins), so add the family id.
+  const labelCount = new Map<string, number>();
+  first.forEach(g => labelCount.set(g.label, (labelCount.get(g.label) || 0) + 1));
+  return first.map(g => ((labelCount.get(g.label) || 0) > 1 ? { ...g, label: `${g.label} (${prettyId(g.key)})` } : g));
 }
 
 // Plain-language layout rules from a floor's constraints.
