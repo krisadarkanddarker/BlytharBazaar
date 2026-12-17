@@ -93,14 +93,13 @@ ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.j
 </head><body><div class="wrap">
 <header class="top" style="flex-direction:column;align-items:stretch;gap:10px">
 <div class="row" style="justify-content:space-between;width:100%"><a class="brand" href="${esc(site)}/">Blythar Bazaar</a>
-${user ? `<span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
+${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${b}/friends" style="text-decoration:none">Friends</a><span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
 <div class="acctmenu" data-acctmenu hidden>
 <a href="${b}/u/${esc(user.id)}">View Profile</a>
 <a href="${b}/account">Edit Page</a>
 <a href="${b}/characters">Verified Characters</a>
-<a href="${b}/friends">Friends</a>
 <button type="button" data-signout>Sign out</button>
-</div></span>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}</div>
+</div></span></span>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
 <a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kit-builder">Kit Builder</a>
