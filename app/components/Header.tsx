@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { getMe, peekMe } from '../lib/account';
 
 const WATCH_KEY = 'krisa_watchlist';
 const NAV = [
@@ -18,23 +19,19 @@ const EXTERNAL_NAV = [
   { path: '/rooms', label: 'Rooms' },
 ];
 const ACCOUNT_URL = '/rooms/account';
-const ACCOUNT_API = '/rooms/api/me';
 
 export default function Header() {
   const pathname = usePathname();
   const [hasAlert, setHasAlert] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
-  const [me, setMe] = useState<any>(undefined);
+  const [me, setMe] = useState<any>(() => peekMe());
 
   useEffect(() => {
     let cancelled = false;
     const check = () => {
       if (document.hidden) return;
-      fetch(ACCOUNT_API, { credentials: 'include' })
-        .then(r => (r.ok ? r.json() : { user: null }))
-        .then(d => { if (!cancelled) setMe(d.user || null); })
-        .catch(() => { if (!cancelled) setMe(null); });
+      getMe().then(u => { if (!cancelled && u !== undefined) setMe(u); });
     };
     check();
     const onFocus = () => check();
@@ -104,7 +101,8 @@ export default function Header() {
           ))}
           {me !== undefined && (
             <span className="flex items-center">
-              <a href={ACCOUNT_URL} className={`${linkClass('/rooms/account')} ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+              <a href={ACCOUNT_URL} className={`${linkClass('/rooms/account')} inline-flex items-center gap-2 ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+                {me?.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
                 {me ? (me.displayName || 'Account') : 'Sign in'}
               </a>
             </span>
@@ -142,7 +140,8 @@ export default function Header() {
             <a key={n.path} href={n.path} onClick={() => setMenuOpen(false)} className={linkClass(n.path, true)}>{n.label}</a>
           ))}
           {me !== undefined && (
-            <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account', true)} ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+            <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account', true)} inline-flex items-center gap-2 ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+              {me?.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
               {me ? (me.displayName || 'Account') : 'Sign in'}
             </a>
           )}
