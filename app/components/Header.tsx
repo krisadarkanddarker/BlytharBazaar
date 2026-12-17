@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getMe, peekMe } from '../lib/account';
 
 const WATCH_KEY = 'krisa_watchlist';
@@ -23,8 +23,6 @@ export default function Header() {
   const pathname = usePathname();
   const [hasAlert, setHasAlert] = useState(false);
   const [unread, setUnread] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const acctRef = useRef<HTMLDivElement>(null);
   // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
   const [me, setMe] = useState<any>(() => peekMe());
 
@@ -92,23 +90,23 @@ export default function Header() {
   }, []);
 
   const linkClass = (path: string) =>
-    `px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${pathname === path ? 'text-[#e6c65a] font-semibold bg-white/5' : 'text-white/70 hover:text-[#e6c65a] hover:bg-white/5'}`;
+    `px-2 sm:px-3 py-1.5 rounded-md transition-colors whitespace-nowrap text-sm sm:text-[15px] ${pathname === path ? 'text-[#e6c65a] font-semibold bg-white/5' : 'text-white/70 hover:text-[#e6c65a] hover:bg-white/5'}`;
 
   const accountName = me ? (me.displayName || 'Account') : 'Sign in';
   const profileUrl = me?.id ? `/rooms/u/${me.id}` : ACCOUNT_URL;
 
   return (
     <nav className="mb-8 relative z-20" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
-      <div className="rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20" ref={acctRef}>
-        {/* Top row: brand + friends + account */}
-        <div className="flex items-center justify-between px-4 py-1 min-h-[46px]">
+      <div className="rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20">
+        {/* Top row: brand + friends + account — wraps/squishes on small screens */}
+        <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1 px-3 sm:px-4 py-1 min-h-[46px]">
           <Link href="/" className={`flex items-center gap-2.5 text-[#e6c65a] font-bold text-xl tracking-wide ${hasAlert ? 'watch-hit rounded px-1' : ''}`} style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }} title={hasAlert ? 'A watchlist target was hit' : undefined}>
             <img src="/Blythar.png" alt="" className="w-9 h-9 object-contain" />
             Blythar Bazaar{hasAlert ? ' !' : ''}
           </Link>
 
-          <div className="hidden md:flex items-center gap-1">
-            {/* Desktop account */}
+          <div className="flex items-center gap-1 flex-wrap justify-end">
+            {/* Account */}
             {me !== undefined && me && (
               <>
                 <a href="/rooms/friends" className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-[15px] font-semibold transition-colors">Friends</a>
@@ -126,7 +124,7 @@ export default function Header() {
                     aria-haspopup="menu"
                   >
                     {me.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
-                    {accountName}
+                    <span className="max-w-[34vw] truncate">{accountName}</span>
                     <svg className="w-3 h-3 opacity-60 transition-transform group-hover:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                   </button>
                   {/* Hover dropdown — floats over the page, doesn't push content down */}
@@ -147,22 +145,10 @@ export default function Header() {
             )}
           </div>
 
-          {/* Mobile hamburger */}
-          <button
-            onClick={() => setMenuOpen(o => !o)}
-            className="md:hidden text-[#d4c4a8] p-2 rounded border border-white/10 bg-black/20 hover:bg-black/40"
-            aria-label="Toggle menu"
-          >
-            <div className="space-y-1">
-              <span className={`block w-6 h-0.5 bg-current transition-transform ${menuOpen ? 'rotate-45 translate-y-1.5' : ''}`} />
-              <span className={`block w-6 h-0.5 bg-current transition-opacity ${menuOpen ? 'opacity-0' : ''}`} />
-              <span className={`block w-6 h-0.5 bg-current transition-transform ${menuOpen ? '-rotate-45 -translate-y-1.5' : ''}`} />
-            </div>
-          </button>
         </div>
 
-        {/* Section links row */}
-        <div className="hidden md:flex items-center gap-1 px-3 pb-2 min-h-[34px] overflow-x-auto">
+        {/* Section links row — always visible, scrolls horizontally on narrow screens */}
+        <div className="flex items-center gap-1 px-2 sm:px-3 pb-2 min-h-[34px] overflow-x-auto">
           {NAV.map((n) => (
             <Link key={n.path} href={n.path} className={linkClass(n.path)}>{n.label}</Link>
           ))}
@@ -171,36 +157,6 @@ export default function Header() {
           ))}
         </div>
       </div>
-
-      {/* Mobile menu */}
-      {menuOpen && (
-        <div className="md:hidden absolute top-full left-0 right-0 mt-2 mx-4 p-4 rounded border border-white/10 bg-black/90 shadow-2xl">
-          {[...NAV, ...EXTERNAL_NAV].map(n => (
-            'path' in n && n.path.startsWith('/') && !n.path.startsWith('/rooms')
-              ? <Link key={n.path} href={n.path} onClick={() => setMenuOpen(false)} className={`${linkClass(n.path)} block`}>{n.label}</Link>
-              : <a key={n.path} href={n.path} onClick={() => setMenuOpen(false)} className={`${linkClass(n.path)} block`}>{n.label}</a>
-          ))}
-          {me !== undefined && me && (
-            <>
-              <div className="my-2 border-t border-white/10" />
-              <div className="flex items-center gap-2 px-3 py-2 text-[#e6c65a] font-semibold">
-                {me.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
-                {accountName}
-              </div>
-              <a href={profileUrl} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/u')} block`}>View Profile</a>
-              <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account')} block`}>Edit Page</a>
-              <a href="/rooms/characters" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/characters')} block`}>Verified Characters</a>
-              <a href="/rooms/friends" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/friends')} block`}>Friends</a>
-              <a href="/rooms/notifications" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/notifications')} block`}>Notifications{unread ? ` (${unread})` : ''}</a>
-              <a href="/community-kits" onClick={() => setMenuOpen(false)} className={`${linkClass('/community-kits')} block`}>Kits</a>
-              <button onClick={() => { setMenuOpen(false); signOut(); }} className="block w-full text-left px-3 py-2 text-white/70 hover:text-red-300">Sign out</button>
-            </>
-          )}
-          {me !== undefined && !me && (
-            <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account')} block`}>Sign in</a>
-          )}
-        </div>
-      )}
     </nav>
   );
 }
