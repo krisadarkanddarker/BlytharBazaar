@@ -1,0 +1,213 @@
+// Sign-in: Google, Discord and emailed one-time links. Sessions live in D1; the cookie holds a random id.
+import { json, fail, randomId, sha256, cookie, UserError, readJson, verifyTurnstile, ipHash, rateLimited, cleanName, cleanText, pick, REGIONS } from './util.js';
+import { accountPage, emailConfirmPage, messagePage } from './account-pages.js';
+
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const LINK_MS = 15 * 60 * 1000;
+
+export async function currentUser(req, env, cookies) {
+  const sid = cookies.rb_session;
+  if (!sid || sid.length < 20) return null;
+  const hash = await sha256(sid);
+  const now = Date.now();
+  const row = await env.DB.prepare(`SELECT u.*, s.admin_until FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id_hash = ? AND s.expires_at > ?`)
+    .bind(hash, now).first();
+  if (!row) return null;
+  const admins = (env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+  row.sessionHash = hash;
+  // The admin account alone isn't enough: the session must also have been unlocked with the admin code.
+  row.isAdminAccount = !!row.email && admins.includes(row.email.toLowerCase());
+  row.isAdmin = row.isAdminAccount && !!row.admin_until && row.admin_until > now;
+  // A device that entered the admin code before stays unlocked, until the admin code changes.
+  if (row.isAdminAccount && !row.isAdmin && env.ADMIN_CODE) {
+    const dev = cookies.rb_admin_dev;
+    if (dev && dev.length >= 20) {
+      const d = await env.DB.prepare('SELECT code_check FROM admin_devices WHERE token_hash = ? AND user_id = ?').bind(await sha256(dev), row.id).first();
+      if (d && d.code_check === await adminDeviceCheck(dev, env.ADMIN_CODE)) {
+        row.isAdmin = true;
+        await env.DB.prepare('UPDATE admin_devices SET last_used_at = ? WHERE token_hash = ?').bind(now, await sha256(dev)).run();
+      }
+    }
+  }
+  return row;
+}
+
+export const ADMIN_DEVICE_MS = 365 * 24 * 60 * 60 * 1000;
+export function adminDeviceCheck(token, code) { return sha256('admindev:' + token + ':' + code); }
+
+async function startSession(env, ctx, userId) {
+  const sid = randomId(32);
+  const now = Date.now();
+  await env.DB.prepare('INSERT INTO sessions (id_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(await sha256(sid), userId, now, now + SESSION_MS).run();
+  ctx.setCookies.push(cookie('rb_session', sid, { maxAge: SESSION_MS / 1000, path: ctx.base }));
+}
+
+function redirect(location, ctx, extraCookies = []) {
+  ctx.setCookies.push(...extraCookies);
+  return new Response(null, { status: 302, headers: { location } });
+}
+
+function callbackUrl(env, url, provider) {
+  return `${url.origin}${env.BASE_PATH}/auth/${provider}/callback`;
+}
+
+const PROVIDERS = {
+  google: {
+    ready: (env) => env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET,
+    authorize: (env, redirectUri, state) => 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account'
+    }),
+    async profile(env, code, redirectUri) {
+      const t = await (await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({
+        code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: 'authorization_code' }) })).json();
+      if (!t.access_token) throw new UserError('Google sign-in failed. Please try again.');
+      const u = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${t.access_token}` } })).json();
+      if (!u.sub) throw new UserError('Google sign-in failed. Please try again.');
+      return { key: 'google_sub', id: u.sub, email: u.email_verified ? String(u.email).toLowerCase() : null, name: u.given_name || u.name || 'Player' };
+    }
+  },
+  discord: {
+    ready: (env) => env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET,
+    authorize: (env, redirectUri, state) => 'https://discord.com/oauth2/authorize?' + new URLSearchParams({
+      client_id: env.DISCORD_CLIENT_ID, redirect_uri: redirectUri, response_type: 'code', scope: 'identify', state, prompt: 'none'
+    }),
+    async profile(env, code, redirectUri) {
+      // Local tests only (.dev.vars): code "mock.<id>.<username>" stands in for Discord.
+      if (env.DISCORD_MOCK && code.startsWith('mock.')) { const [, id, handle] = code.split('.'); return { key: 'discord_id', id, email: null, name: handle, handle }; }
+      const t = await (await fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
+        code, client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: 'authorization_code' }) })).json();
+      if (!t.access_token) throw new UserError('Discord sign-in failed. Please try again.');
+      const u = await (await fetch('https://discord.com/api/users/@me', { headers: { authorization: `Bearer ${t.access_token}` } })).json();
+      if (!u.id) throw new UserError('Discord sign-in failed. Please try again.');
+      return { key: 'discord_id', id: u.id, email: null, name: u.global_name || u.username || 'Player', handle: u.username || null };
+    }
+  }
+};
+
+function shortName(name) {
+  const n = String(name).replace(/[^\p{L}\p{N}_\-. ]/gu, '').trim().slice(0, 20);
+  return n || 'Player';
+}
+
+// Find or create the user for a provider identity. A verified Google email joins an existing email account.
+async function upsertUser(env, p) {
+  let u = await env.DB.prepare(`SELECT * FROM users WHERE ${p.key} = ?`).bind(p.id).first();
+  if (u) return u;
+  if (p.email) {
+    u = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(p.email).first();
+    if (u) {
+      await env.DB.prepare(`UPDATE users SET ${p.key} = ? WHERE id = ?`).bind(p.id, u.id).run();
+      return u;
+    }
+  }
+  const id = randomId(12);
+  await env.DB.prepare(`INSERT INTO users (id, email, ${p.key}, display_name, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(id, p.email, p.id, shortName(p.name), Date.now()).run();
+  return { id };
+}
+
+async function sendLoginEmail(env, to, link) {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new UserError('Email sign-in is not set up yet.', 503);
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      from: env.EMAIL_FROM, to: [to], subject: 'Your Blythar Bazaar sign-in link',
+      text: `Use this link to sign in to the Blythar Bazaar room board. It works once and runs out in 15 minutes.\n\n${link}\n\nIf you didn't ask for this, you can ignore this email.`
+    })
+  });
+  if (!r.ok) { console.error('email send failed', r.status, await r.text()); throw new UserError("Couldn't send the email. Please try again later.", 502); }
+}
+
+export async function authRoutes(req, env, ctx, url, path) {
+  const m = req.method;
+  let p;
+  if (path === '/account' && m === 'GET') return accountPage(env, ctx, url);
+
+  if ((p = path.match(/^\/auth\/(google|discord)$/)) && m === 'GET') {
+    const prov = PROVIDERS[p[1]];
+    if (!prov.ready(env)) return messagePage(env, ctx, 'Not set up yet', `${p[1] === 'google' ? 'Google' : 'Discord'} sign-in isn't set up yet.`, 503);
+    const state = randomId(18);
+    // "Connect Discord" from the account page adds Discord to the signed-in account instead of signing in.
+    const link = p[1] === 'discord' && ctx.user && url.searchParams.get('link') === '1' ? '.link' : '';
+    return redirect(prov.authorize(env, callbackUrl(env, url, p[1]), state), ctx, [cookie('rb_oauth', `${p[1]}.${state}${link}`, { maxAge: 600, path: ctx.base })]);
+  }
+  if ((p = path.match(/^\/auth\/(google|discord)\/callback$/)) && m === 'GET') {
+    const saved = (req.headers.get('cookie') || '').match(/rb_oauth=([^;]+)/)?.[1];
+    ctx.setCookies.push(cookie('rb_oauth', '', { maxAge: 0, path: ctx.base }));
+    const state = url.searchParams.get('state');
+    const savedVal = saved ? decodeURIComponent(saved) : '';
+    const linking = savedVal === `${p[1]}.${state}.link`;
+    if (!saved || !state || (savedVal !== `${p[1]}.${state}` && !linking)) return messagePage(env, ctx, 'Sign-in expired', 'That sign-in took too long or came from another tab. Please try again.', 400);
+    const code = url.searchParams.get('code');
+    if (!code) return redirect(`${ctx.base}/account`, ctx);
+    const prof = await PROVIDERS[p[1]].profile(env, code, callbackUrl(env, url, p[1]));
+    if (linking && ctx.user) {
+      const owner = await env.DB.prepare('SELECT id FROM users WHERE discord_id = ?').bind(prof.id).first();
+      if (owner && owner.id !== ctx.user.id) return messagePage(env, ctx, 'Discord already in use', 'That Discord account is already connected to another Blythar Bazaar account. Disconnect it there first.', 409);
+      await env.DB.prepare('UPDATE users SET discord_id = ?, discord_name = ? WHERE id = ?').bind(prof.id, prof.handle || null, ctx.user.id).run();
+      return redirect(`${ctx.base}/account`, ctx);
+    }
+    const user = await upsertUser(env, prof);
+    if (prof.key === 'discord_id') await env.DB.prepare('UPDATE users SET discord_name = ? WHERE id = ?').bind(prof.handle || null, user.id).run();
+    await startSession(env, ctx, user.id);
+    return redirect(`${ctx.base}/account`, ctx);
+  }
+
+  if (path === '/api/auth/email' && m === 'POST') {
+    const b = await readJson(req);
+    await verifyTurnstile(env, b.turnstile, req);
+    const email = String(b.email || '').trim().toLowerCase();
+    if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserError('Enter a valid email address.');
+    const ip = await ipHash(req, env);
+    if (await rateLimited(env, ip, 'email', 5, 60 * 60 * 1000)) throw new UserError('Too many sign-in emails from your network. Try again later.', 429);
+    const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_links WHERE email = ? AND created_at > ?').bind(email, Date.now() - 60 * 60 * 1000).first();
+    if (recent.n >= 3) throw new UserError('Too many sign-in emails for that address. Try again later.', 429);
+    const token = randomId(32);
+    const now = Date.now();
+    await env.DB.prepare('INSERT INTO login_links (token_hash, email, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(await sha256(token), email, now, now + LINK_MS).run();
+    await sendLoginEmail(env, email, `${url.origin}${ctx.base}/auth/email?token=${token}`);
+    return json({ ok: true });
+  }
+  // The emailed link opens a page with a button, so email scanners that open links can't use them up.
+  if (path === '/auth/email' && m === 'GET') return emailConfirmPage(env, ctx, url.searchParams.get('token') || '');
+  if (path === '/api/auth/email/verify' && m === 'POST') {
+    const b = await readJson(req);
+    const now = Date.now();
+    const hash = await sha256(String(b.token || ''));
+    const r = await env.DB.prepare('UPDATE login_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email').bind(now, hash, now).first();
+    if (!r) throw new UserError('This link has expired or was already used. Ask for a new one.', 410);
+    let u = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(r.email).first();
+    if (!u) {
+      u = { id: randomId(12) };
+      await env.DB.prepare('INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)').bind(u.id, r.email, shortName(r.email.split('@')[0]), now).run();
+    }
+    await startSession(env, ctx, u.id);
+    return json({ ok: true });
+  }
+
+  if (path === '/api/auth/logout' && m === 'POST') {
+    const sid = (req.headers.get('cookie') || '').match(/rb_session=([^;]+)/)?.[1];
+    if (sid) await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(await sha256(decodeURIComponent(sid))).run();
+    ctx.setCookies.push(cookie('rb_session', '', { maxAge: 0, path: ctx.base }));
+    return json({ ok: true });
+  }
+  if (path === '/api/account/discord/disconnect' && m === 'POST') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    if (!ctx.user.email && !ctx.user.google_sub) throw new UserError('Discord is your only way to sign in. Connect Google or email first, or you would be locked out.');
+    await env.DB.prepare('UPDATE users SET discord_id = NULL, discord_name = NULL WHERE id = ?').bind(ctx.user.id).run();
+    return json({ ok: true });
+  }
+  if (path === '/api/account' && m === 'POST') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    const b = await readJson(req);
+    const name = cleanName(b.displayName, 'Display name');
+    const region = b.region ? pick(b.region, REGIONS, 'region') : null;
+    const about = cleanText(b.about, { max: 200, field: 'About me', allowEmpty: true }) || null;
+    await env.DB.prepare('UPDATE users SET display_name = ?, region = ?, about = ? WHERE id = ?').bind(name, region, about, ctx.user.id).run();
+    return json({ ok: true });
+  }
+  return null;
+}
+
+export { PROVIDERS };
