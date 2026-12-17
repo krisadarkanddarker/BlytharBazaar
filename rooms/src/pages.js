@@ -10,10 +10,12 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 a{color:#e8c35a}a:hover{color:#f6dc8f}
 button,select,input,textarea{font-family:inherit;font-size:16px}
 .wrap{max-width:1200px;margin:0 auto;padding:32px 24px 64px;display:flex;flex-direction:column;gap:28px}
-.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:16px 24px;border:1px solid rgba(232,195,90,.25);border-radius:14px;background:rgba(8,20,13,.85)}
-.brand{font-size:22px;color:#e8c35a;text-decoration:none;font-weight:600}
-.nav{display:flex;flex-wrap:wrap;align-items:center;gap:22px;font-size:16px}
-.nav a{color:#c9c3b0;text-decoration:none}.nav a[aria-current]{color:#e8c35a;border-bottom:2px solid #e8c35a;padding-bottom:4px}
+.top{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px 20px;border:1px solid rgba(232,195,90,.25);border-radius:14px;background:rgba(8,20,13,.85)}
+.top>.row{min-height:46px}
+.brand{font-size:22px;color:#e8c35a;text-decoration:none;font-weight:600;display:inline-flex;align-items:center}
+.nav{display:flex;align-items:center;gap:22px;min-height:34px;font-size:16px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.nav a{color:#c9c3b0;text-decoration:none;white-space:nowrap}.nav a[aria-current]{color:#e8c35a;border-bottom:2px solid #e8c35a;padding-bottom:4px}
 .eyebrow{font-size:13px;letter-spacing:.2em;color:#6fcf8a}
 h1{margin:0;font-size:52px;line-height:1.05;color:#f3ead2;font-weight:600}
 h2{margin:0;font-size:28px;color:#f3ead2;font-weight:600}
@@ -93,7 +95,7 @@ function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', t
 <title>${esc(title)} · Blythar Bazaar</title><style>${CSS.split('__SITE__').join(site)}</style>
 ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>' : ''}
 </head><body><div class="wrap">
-<header class="top" style="flex-direction:column;align-items:stretch;gap:10px">
+<header class="top">
 <div class="row" style="justify-content:space-between;width:100%"><a class="brand" href="${esc(site)}/">Blythar Bazaar</a>
 ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${b}/notifications" data-notiflink title="Notifications" style="text-decoration:none">Notifications <span class="pill wait" data-notifcount hidden style="padding:1px 7px;font-size:12px">0</span></a><a class="acctbtn" href="${b}/friends" style="text-decoration:none">Friends</a><span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
 <div class="acctmenu" data-acctmenu hidden>
