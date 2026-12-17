@@ -117,6 +117,8 @@ export default function MapPage() {
   const [hideChecked, setHideChecked] = useState(false);
   // Items hidden one by one inside a category, and which category list is open.
   const [hiddenItems, setHiddenItems] = useState<Set<string>>(new Set());
+  // Rooms switched off on the board; the rest close up into a square again.
+  const [hiddenRooms, setHiddenRooms] = useState<Set<string>>(new Set());
   const [openCat, setOpenCat] = useState<Category | null>(null);
   // Board view: room names on/off, zoom level, and the scroll box that pans.
   const [showNames, setShowNames] = useState(true);
@@ -363,16 +365,21 @@ export default function MapPage() {
     return m;
   }, [hitHere]);
 
+  // Every room on the floor, by name, for the show/hide list.
+  const allFloorRooms = useMemo(() => (detail?.modules || [])
+    .filter(m => (m.floor ?? 1) === floor)
+    .slice().sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id)), [detail, floor]);
   const floorRooms = useMemo(() => {
     const f = roomFilter.trim().toLowerCase();
     return (detail?.modules || [])
       .filter(m => (m.floor ?? 1) === floor)
+      .filter(m => !hiddenRooms.has(m.id))
       .filter(m => !f || (m.name || '').toLowerCase().includes(f))
       .sort((a, b) => {
         const ha = hitByRoom.has(a.id) ? 0 : 1, hb = hitByRoom.has(b.id) ? 0 : 1;
         return ha - hb || (a.name || '').localeCompare(b.name || '');
       });
-  }, [detail, floor, roomFilter, hitByRoom]);
+  }, [detail, floor, roomFilter, hitByRoom, hiddenRooms]);
 
   // Every room on the floor with its spawns (all spawn sets, repeats dropped).
   const floorMarkers = useMemo(() => {
@@ -412,6 +419,9 @@ export default function MapPage() {
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
   // Symbols get smaller on screen as you zoom in, so close-up rooms aren't covered.
   const markSize = Math.min(24, Math.max(7, Math.round((wide ? 16 : 13) / Math.sqrt(zoom))));
+  // Each symbol's clickable area is a little bigger than the symbol, so a click
+  // near it opens its details rather than the room.
+  const pinHit = Math.max(22, markSize + 12);
   const oddsMode = tierMode(mapId);
   const oddsFamily = detail?.type || '';
 
@@ -433,7 +443,7 @@ export default function MapPage() {
     setEditPin(p.id);
     if (scroll) document.getElementById(`tile-${p.room}`)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
   };
-  useEffect(() => { setPinMode(false); }, [mapId]);
+  useEffect(() => { setPinMode(false); setHiddenRooms(new Set()); }, [mapId]);
   useEffect(() => { setBoardSel(null); setFocusItem(null); }, [mapId, floor]);
 
   // Drag with the mouse to move around the board (touch screens scroll natively).
@@ -770,6 +780,30 @@ export default function MapPage() {
                     placeholder="Filter rooms by name"
                     className="w-full mb-2 bg-black/40 border border-white/15 rounded-lg px-3 py-1.5 text-sm text-[#f3ecd0] placeholder:text-white/35"
                   />
+                  <details className="mb-2 rounded-lg border border-white/10 bg-black/20" data-testid="room-toggles">
+                    <summary className="cursor-pointer px-2.5 py-1.5 text-sm text-[#f3ecd0] flex items-center justify-between">
+                      <span>Rooms shown</span>
+                      <span className="text-xs text-white/55">{allFloorRooms.length - allFloorRooms.filter(m => hiddenRooms.has(m.id)).length}/{allFloorRooms.length}</span>
+                    </summary>
+                    <div className="px-2 pb-2">
+                      <div className="flex gap-1.5 mb-1">
+                        <SmallBtn onClick={() => setHiddenRooms(prev => { const n = new Set(prev); allFloorRooms.forEach(m => n.delete(m.id)); return n; })}>Show all</SmallBtn>
+                        <SmallBtn onClick={() => setHiddenRooms(prev => { const n = new Set(prev); allFloorRooms.forEach(m => n.add(m.id)); return n; })}>Hide all</SmallBtn>
+                      </div>
+                      <ul className="max-h-60 overflow-auto">
+                        {allFloorRooms.map(m => (
+                          <li key={m.id}>
+                            <label className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer hover:bg-white/5 text-sm text-[#f3ecd0]">
+                              <input type="checkbox" className="accent-[#e6c65a]" checked={!hiddenRooms.has(m.id)}
+                                onChange={() => setHiddenRooms(prev => { const n = new Set(prev); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })} />
+                              <span className="flex-1 min-w-0 truncate">{m.name || prettyId(m.id)}</span>
+                              {((m.size_x || 1) > 1 || (m.size_y || 1) > 1) && <span className="text-[11px] text-white/45">{m.size_x || 1}x{m.size_y || 1}</span>}
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </details>
                   <div className="space-y-1">
                     {CATEGORIES.map(c => {
                       const on = layers.has(c.key);
@@ -901,9 +935,14 @@ export default function MapPage() {
                         onClose={() => pickRoomMarker(null)}
                         onShowInList={() => showInList(selected, true)}
                         actions={
-                          <button onClick={() => toggleChecked(selected)} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
-                            {checked.has(markerKey(roomId, selected)) ? 'Unmark' : 'Mark checked'}
-                          </button>
+                          <>
+                            <button onClick={() => toggleChecked(selected)} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
+                              {checked.has(markerKey(roomId, selected)) ? 'Unmark' : 'Mark checked'}
+                            </button>
+                            <button onClick={() => setBoardSel({ room: roomId, marker: selected })} className="px-2.5 py-1.5 rounded-lg border border-white/15 text-xs text-[#f3ecd0] hover:bg-white/10">
+                              Full details
+                            </button>
+                          </>
                         }
                       />
                       <div className="text-white/35 text-[11px] mt-1">
@@ -988,7 +1027,7 @@ export default function MapPage() {
                   <span className="w-full text-white/40 text-[11px]">{wide ? 'Ctrl + scroll or pinch to zoom, drag to move around.' : 'Pinch to zoom, drag to move around.'}</span>
                 </div>
                 {floorRooms.length === 0 ? (
-                  <p className="text-white/50 text-sm py-6 text-center">No rooms match.</p>
+                  <p className="text-white/50 text-sm py-6 text-center">{allFloorRooms.length > 0 && allFloorRooms.every(m => hiddenRooms.has(m.id)) ? 'Every room is hidden. Turn some back on under Rooms shown.' : 'No rooms match.'}</p>
                 ) : (
                   <div className="relative">
                   <div
@@ -1056,7 +1095,7 @@ export default function MapPage() {
                                   onClick={e => { if (pinMode) return; e.stopPropagation(); pickBoardMarker(m.id, k); }}
                                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pickBoardMarker(m.id, k); } }}
                                   className={`group absolute flex items-center justify-center cursor-pointer ${on ? 'z-20' : 'z-[1] hover:z-20'}`}
-                                  style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: markSize + 6, height: markSize + 6, transform: 'translate(-50%, -50%)' }}
+                                  style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: pinHit, height: pinHit, transform: 'translate(-50%, -50%)' }}
                                 >
                                   <span style={{ filter: on ? 'drop-shadow(0 0 4px #fff)' : undefined }}>
                                     <CatIcon cat={k.category} size={on ? markSize + 4 : markSize} faded={checked.has(markerKey(m.id, k))} ring={on} />
@@ -1091,15 +1130,16 @@ export default function MapPage() {
                   </div>
                   </div>
                   {boardSel && (
-                    <div className="absolute z-30 left-2 right-2 bottom-2 sm:left-auto sm:w-[380px] max-h-[65%] overflow-auto rounded-xl border border-[#e6c65a]/40 bg-[#07130d]/95 p-3 shadow-2xl">
+                    <div>
                       <PinDetails
+                        full
                         key={`${boardSel.room}|${boardSel.marker.key}`}
                         marker={boardSel.marker}
                         mode={oddsMode}
                         family={oddsFamily}
                         floor={floor}
                         onClose={() => { setBoardSel(null); setFocusItem(null); }}
-                        onShowInList={() => showInList(boardSel.marker, true)}
+                        onShowInList={() => { const mk = boardSel.marker; setBoardSel(null); showInList(mk, true); }}
                         actions={
                           <button onClick={() => { const r = boardSel.room; setBoardSel(null); openRoom(r); }} className="px-2.5 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs hover:bg-[#e6c65a]/10">
                             Open {roomName(boardSel.room)}
