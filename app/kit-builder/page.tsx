@@ -197,9 +197,10 @@ interface BagEntry {
   qty: number;
   fairValue: number | null;
   lowestAsk: number | null;
+  patientValue: number | null;
 }
 
-// Live price for one item (optionally with rolled stats): fair value + cheapest active listing
+// Live price for one item (optionally with rolled stats): fair value + cheapest active listing + recent sale average
 async function priceFor(itemId: string, rolls: { attribute_id: string; value: number }[] = []) {
   try {
     const slug = (id: string) => id.replace(/^id\.attribute\./, '');
@@ -213,9 +214,15 @@ async function priceFor(itemId: string, rolls: { attribute_id: string; value: nu
       fetch(`/api/ddb/v2/price-checks?${pcParams}`).then(r => (r.ok ? r.json() : null)),
       fetch(`/api/ddb/v2/market?${mParams}`).then(r => (r.ok ? r.json() : null)),
     ]);
-    return { fairValue: (pc?.body?.valuation?.fair_value ?? null) as number | null, lowestAsk: (m?.body?.[0]?.price ?? null) as number | null };
+    const sales = (pc?.body?.similar_sales || []).map((s: any) => s.price).filter((p: any) => typeof p === 'number' && p > 0);
+    const patientValue = sales.length ? sales.reduce((a: number, b: number) => a + b, 0) / sales.length : null;
+    return {
+      fairValue: (pc?.body?.valuation?.fair_value ?? null) as number | null,
+      lowestAsk: (m?.body?.[0]?.price ?? null) as number | null,
+      patientValue: patientValue as number | null,
+    };
   } catch {
-    return { fairValue: null, lowestAsk: null };
+    return { fairValue: null, lowestAsk: null, patientValue: null };
   }
 }
 
@@ -232,6 +239,7 @@ interface Piece {
   numSecondary: number;
   fairValue: number | null;
   lowestAsk: number | null;
+  patientValue: number | null;
 }
 
 function SearchDropdown({ label, options, value, onChange, width = 'w-64' }: {
@@ -318,6 +326,7 @@ export default function KitBuilder() {
   const [tip, setTip] = useState<{ x: number; y: number; piece: Piece } | null>(null);
   useEffect(() => onScrollStart(() => setTip(null)), []);
   const [copied, setCopied] = useState(false);
+  const [buyCopied, setBuyCopied] = useState(false);
   const [me, setMe] = useState<any>(undefined);
   const [savedKits, setSavedKits] = useState<{ name: string; kit: string; cls: string }[]>([]);
   const [pubOpen, setPubOpen] = useState(false);
@@ -373,6 +382,7 @@ export default function KitBuilder() {
           numSecondary: 0,
           fairValue: null,
           lowestAsk: null,
+          patientValue: null,
         };
         fetchItem(itemId);
         // Share links carry no prices, so price each restored piece again
@@ -383,7 +393,7 @@ export default function KitBuilder() {
     if (Array.isArray(data.b)) {
       const entries: BagEntry[] = data.b
         .filter((e: any) => e && e.a && e.r)
-        .map((e: any) => ({ archetype: e.a, rarity: e.r, itemId: `${e.a}_${RARITY_CODES[e.r] || 1001}`, qty: Math.max(1, Number(e.q) || 1), fairValue: null, lowestAsk: null }));
+        .map((e: any) => ({ archetype: e.a, rarity: e.r, itemId: `${e.a}_${RARITY_CODES[e.r] || 1001}`, qty: Math.max(1, Number(e.q) || 1), fairValue: null, lowestAsk: null, patientValue: null }));
       setBag(entries);
       for (const e of entries) {
         fetchItem(e.itemId);
@@ -537,11 +547,13 @@ export default function KitBuilder() {
           return r.ok ? r.json() : null;
         })(),
       ]);
+      const sales = (pc?.body?.similar_sales || []).map((s: any) => s.price).filter((p: any) => typeof p === 'number' && p > 0);
       const piece: Piece = {
         archetype: draft.archetype, rarity: draft.rarity, itemId,
         rolls, availAttrs: draft.availAttrs, numSecondary: draft.numSecondary,
         fairValue: pc?.body?.valuation?.fair_value ?? null,
         lowestAsk: m?.body?.[0]?.price ?? null,
+        patientValue: sales.length ? sales.reduce((a: number, b: number) => a + b, 0) / sales.length : null,
       };
       setKit(k => {
         const n = { ...k, [editing]: piece };
@@ -684,7 +696,13 @@ export default function KitBuilder() {
     }
     return { placed, overflow, usedCells: used.filter(Boolean).length };
   })();
-  const bagCost = bag.reduce((s, e) => s + (e.lowestAsk ?? e.fairValue ?? 0) * e.qty, 0);
+  // Three buy tiers per item: instant = cheapest live ask, fair = market estimate, patient = recent sale average
+  const priceAt = (e: { fairValue: number | null; lowestAsk: number | null; patientValue?: number | null }, tier: 'instant' | 'fair' | 'patient') =>
+    (tier === 'instant' ? e.lowestAsk ?? e.fairValue ?? e.patientValue
+      : tier === 'fair' ? e.fairValue ?? e.lowestAsk ?? e.patientValue
+      : e.patientValue ?? e.fairValue ?? e.lowestAsk) ?? 0;
+  const bagTier = (tier: 'instant' | 'fair' | 'patient') => bag.reduce((s, e) => s + priceAt(e, tier) * e.qty, 0);
+  const kitTier = (tier: 'instant' | 'fair' | 'patient') => Object.values(kit).reduce((s, p) => s + priceAt(p, tier), 0);
 
   const saveKit = async () => {
     const encoded = new URLSearchParams(window.location.search).get('kit');
@@ -783,7 +801,30 @@ export default function KitBuilder() {
     } catch (x: any) { alert(x.message); }
   };
 
-  const totalCost = bagCost + Object.values(kit).reduce((s, p) => s + (p.lowestAsk ?? p.fairValue ?? 0), 0);
+  const copyBuyList = async () => {
+    const lines: string[] = [];
+    for (const s of ALL_SLOTS) {
+      const p = kit[s.key];
+      if (!p) continue;
+      const info = getCachedItem(p.itemId);
+      const price = priceAt(p, 'instant');
+      lines.push(`${info?.name || p.archetype} (${p.rarity}) — ${s.label} — ${price ? `${Math.round(price).toLocaleString()}g` : 'unpriced'}`);
+    }
+    for (const e of bag) {
+      const info = getCachedItem(e.itemId);
+      const price = priceAt(e, 'instant') * e.qty;
+      lines.push(`${info?.name || e.archetype} (${e.rarity}) — backpack ×${e.qty} — ${price ? `${Math.round(price).toLocaleString()}g` : 'unpriced'}`);
+    }
+    if (!lines.length) return;
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setBuyCopied(true);
+      setTimeout(() => setBuyCopied(false), 2000);
+    } catch { /* clipboard unavailable */ }
+  };
+  const totalCost = bagTier('instant') + kitTier('instant');
+  const fairCost = bagTier('fair') + kitTier('fair');
+  const patientCost = bagTier('patient') + kitTier('patient');
   const kitSize = Object.keys(kit).length;
   // Sum of each equipped item's gear_score from the API (the game's own total may weight things differently)
   const gearScore = Object.values(kit).reduce((n, p) => n + (getCachedItem(p.itemId)?.gear_score ?? 0), 0);
@@ -1332,11 +1373,25 @@ export default function KitBuilder() {
             <div className="bb-panel rounded-2xl p-5 shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)]">
               <div className="flex items-baseline justify-between mb-3">
                 <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Kit Cost</h3>
-                {kitSize > 0 && <span className="text-white/50 text-xs" title="Sum of the equipped items' gear scores">Gear score <span className="text-[#e6c65a] font-bold">{gearScore}</span></span>}
+                <span className="flex items-center gap-3">
+                  {kitSize > 0 && <span className="text-white/50 text-xs" title="Sum of the equipped items' gear scores">Gear score <span className="text-[#e6c65a] font-bold">{gearScore}</span></span>}
+                  {(kitSize > 0 || bag.length > 0) && <button onClick={copyBuyList} className="text-sky-300 text-[11px] font-bold hover:text-sky-200">{buyCopied ? 'Copied!' : 'Copy buy list'}</button>}
+                </span>
               </div>
               {kitSize === 0 && bag.length === 0 ? <p className="text-white/40 italic text-sm">Equip pieces to price the kit</p> : (
                 <>
-                  <p className="text-[#f3d77a] text-4xl font-bold mb-3 pb-3 border-b border-[#e6c65a]/20" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>{totalCost ? `~${Math.round(totalCost).toLocaleString()}g` : '—'}</p>
+                  <div className="mb-3 pb-3 border-b border-[#e6c65a]/20 space-y-1">
+                    {([
+                      ['Buy now', totalCost, 'cheapest live listing for each piece'],
+                      ['Fair value', fairCost, 'estimated market value'],
+                      ['Patient', patientCost, 'recent sale average — wait for deals'],
+                    ] as const).map(([label, val, hint]) => (
+                      <div key={label} className="flex items-baseline justify-between gap-3">
+                        <span className="text-white/60 text-xs">{label} <span className="text-white/30">· {hint}</span></span>
+                        <span className={`font-bold ${label === 'Buy now' ? 'text-[#f3d77a] text-lg' : 'text-white/80 text-sm'}`} style={label === 'Buy now' ? { fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" } : undefined}>{val ? `~${Math.round(val).toLocaleString()}g` : '—'}</span>
+                      </div>
+                    ))}
+                  </div>
                   <div className="space-y-2">
                     {ALL_SLOTS.filter(s => kit[s.key]).map(s => {
                       const p = kit[s.key];
@@ -1347,7 +1402,7 @@ export default function KitBuilder() {
                           <div className="min-w-0 flex-1">
                             <p className={`text-xs font-bold capitalize truncate ${RARITY_COLORS[p.rarity] || 'text-white'}`}>{info?.name || p.archetype}</p>
                           </div>
-                          <p className="text-yellow-300 text-xs font-bold shrink-0">{(p.lowestAsk ?? p.fairValue)?.toLocaleString() ?? '—'}g</p>
+                          <p className="text-yellow-300 text-xs font-bold shrink-0" title={`Buy now ${p.lowestAsk?.toLocaleString() ?? '—'}g · Fair ${p.fairValue?.toLocaleString() ?? '—'}g · Patient ${p.patientValue?.toLocaleString() ?? '—'}g`}>{(p.lowestAsk ?? p.fairValue)?.toLocaleString() ?? '—'}g</p>
                           <Link href={shopUrl(p)} className="text-sky-300 text-[10px] font-bold hover:text-sky-200 shrink-0" title="Open in Item Check">BUY</Link>
                           <button onClick={() => watchPiece(p)} className="text-[#d4b45f] text-[10px] font-bold hover:text-yellow-200 shrink-0" title="Add to Watchlist">WATCH</button>
                         </div>
@@ -1355,14 +1410,14 @@ export default function KitBuilder() {
                     })}
                     {bag.map(e => {
                       const info = getCachedItem(e.itemId);
-                      const each = e.lowestAsk ?? e.fairValue;
+                      const each = e.lowestAsk ?? e.fairValue ?? e.patientValue ?? null;
                       return (
                         <div key={`bag-${e.itemId}`} className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-2 py-1.5">
                           {info?.icon_url && <img src={info.icon_url} className="w-6 h-6 object-contain" alt="" />}
                           <div className="min-w-0 flex-1">
                             <p className={`text-xs font-bold capitalize truncate ${RARITY_COLORS[e.rarity] || 'text-white'}`}>{info?.name || e.archetype} <span className="text-white/40 font-normal">· backpack ×{e.qty}</span></p>
                           </div>
-                          <p className="text-yellow-300 text-xs font-bold shrink-0">{each != null ? `${(each * e.qty).toLocaleString()}g` : '—'}</p>
+                          <p className="text-yellow-300 text-xs font-bold shrink-0" title={`Buy now ${each?.toLocaleString() ?? '—'}g · Fair ${e.fairValue?.toLocaleString() ?? '—'}g · Patient ${e.patientValue?.toLocaleString() ?? '—'}g`}>{each != null ? `${(each * e.qty).toLocaleString()}g` : '—'}</p>
                           <Link href={`/item-check?item=${encodeURIComponent(e.archetype)}&rarity=${e.rarity}`} className="text-sky-300 text-[10px] font-bold hover:text-sky-200 shrink-0" title="Open in Item Check">BUY</Link>
                         </div>
                       );
