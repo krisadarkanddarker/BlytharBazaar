@@ -30,9 +30,10 @@ export function friendsPage(env, ctx) {
 const ME=${JSON.stringify(ctx.user.id)};const SITE=${JSON.stringify(env.SITE_URL || '')};let D=null,cur=null,last=0,timer=null;
 function avatarHtml(u,sz){return u.avatar?'<img src="'+h(u.avatar)+'" alt="" style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;object-fit:cover;flex:none">':'<span class="avatar sm" style="width:'+sz+'px;height:'+sz+'px;font-size:'+(sz*0.45)+'px;--c:'+(u.verified?'#e8c35a':'#9fa898')+'">'+h((u.name||'?').charAt(0))+'</span>';}
 function personBtn(u,extra){return '<button class="linkbtn" data-p="'+u.id+'" style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04)">'+avatarHtml(u,30)+'<span style="flex:1;min-width:0;color:#f3ead2;overflow-wrap:anywhere">'+h(u.name)+(u.verified?' <span class="verified">✓ Verified</span>':'')+'</span>'+(extra||'')+'</button>';}
-async function load(){const d=await api('/api/friends');D=d;
+let loading=false;
+async function load(){if(loading)return;loading=true;try{const d=await api('/api/friends');D=d;
 $('#reqs').innerHTML=(d.incoming.length||d.outgoing.length)?(d.incoming.map((u)=>'<div class="panel row" style="padding:10px;gap:8px">'+personBtn(u)+'<span class="row" style="gap:6px"><button class="btn green" data-act="accept" data-id="'+u.id+'" style="padding:6px 10px;min-height:0">Accept</button><button class="btn quiet" data-act="decline" data-id="'+u.id+'" style="padding:6px 10px;min-height:0">Decline</button></span></div>').join('')+d.outgoing.map((u)=>'<div class="panel row" style="padding:10px;gap:8px">'+personBtn(u)+'<span class="muted small">waiting…</span><button class="linkbtn" data-act="remove" data-id="'+u.id+'">Cancel</button></div>').join('')):'<p class="muted">No requests.</p>';
-$('#flist').innerHTML=d.friends.length?d.friends.map((u)=>personBtn(u,(u.unread?'<span class="pill wait">'+u.unread+'</span>':''))).join(''):'<p class="muted">No friends yet — add someone by their display name.</p>';}
+$('#flist').innerHTML=d.friends.length?d.friends.map((u)=>personBtn(u,(u.unread?'<span class="pill wait">'+u.unread+'</span>':''))).join(''):'<p class="muted">No friends yet — add someone by their display name.</p>';}finally{loading=false;}}
 $('#addf').addEventListener('submit',async(e)=>{e.preventDefault();$('#aerr').textContent='';$('#aok').textContent='';try{const d=await api('/api/friends/requests',{method:'POST',body:{name:e.target.name.value}});e.target.name.value='';$('#aok').textContent=d.accepted?'They had already asked you — you are now friends!':'Request sent.';load();}catch(x){$('#aerr').textContent=x.message;}});
 document.addEventListener('click',async(e)=>{const a=e.target.closest('[data-act]');if(a){try{await api('/api/friends/'+a.dataset.id+'/'+a.dataset.act,{method:'POST',body:{}});load();}catch(x){alert(x.message);}return;}
 const p=e.target.closest('[data-p]');if(p){cur=p.dataset.p;last=0;clearInterval(timer);const f=(D?D.friends.concat(D.incoming):[]).find((x)=>x.id===cur)||{id:cur,name:'Friend'};
@@ -45,9 +46,9 @@ if(m.roomId)inner+='<a href="'+RB.base+'/#room-'+h(m.roomId)+'" class="panel" st
 d.innerHTML=inner;$('#log').appendChild(d);});
 if(near)$('#log').scrollTop=$('#log').scrollHeight;}
 function linkify(t){return h(t).replace(/(https?:\\/\\/[^\\s]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>');}
-async function poll(){if(!cur)return;try{const d=await api('/api/friends/'+cur+'/messages?after='+last);add(d.messages);}catch(x){/* ignore */}}
+async function poll(){if(!cur)return;try{const d=await api('/api/friends/'+cur+'/messages?after='+last);add(d.messages);load();}catch(x){/* ignore */}}
 $('#cform').addEventListener('submit',async(e)=>{e.preventDefault();const inp=$('#din');const t=inp.value.trim();if(!t)return;$('#derr').textContent='';try{await api('/api/friends/'+cur+'/messages',{method:'POST',body:{text:t}});inp.value='';await poll();}catch(x){$('#derr').textContent=x.message;}});
-load();`;
+load();setInterval(()=>{if(!document.hidden)load();},15000);`;
   return layout(env, ctx, { title: 'Friends', nonce, body, script, active: 'account' });
 }
 
