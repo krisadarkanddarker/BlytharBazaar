@@ -193,7 +193,12 @@ async function apiReport(req, env, ctx) {
   }
 
   let targetUserId = null;
-  if (targetName) {
+  const directTarget = String(form.get('targetUserId') || '');
+  if (directTarget) {
+    const t = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(directTarget).first();
+    targetUserId = t?.id || null;
+  }
+  if (!targetUserId && targetName) {
     const t = await env.DB.prepare(`SELECT user_id FROM users u WHERE EXISTS(SELECT 1 FROM characters c WHERE c.user_id = u.id AND lower(c.name) = lower(?)) LIMIT 1`).bind(targetName).first();
     targetUserId = t?.user_id || null;
   }
