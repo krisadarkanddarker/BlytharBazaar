@@ -1,8 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Header from '../components/Header';
 import LoadError from '../components/LoadError';
+import { decodeKitPayload, kitGearFromPayload } from '../lib/kitPayload';
+
+const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), { ssr: false });
 
 const SORTS = [
   { v: 'new', label: 'Newest' },
@@ -38,6 +42,8 @@ export default function CommunityKits() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [preview, setPreview] = useState<{ id: string; name: string; cls?: string | null; skin?: string | null; poster?: string; vitals?: any[] | null; payload?: any } | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -49,6 +55,7 @@ export default function CommunityKits() {
     if (tag) s.set('tag', tag);
     if (creator.trim()) s.set('creator', creator.trim());
     if (author) s.set('author', author);
+    if (showAll) s.set('per', '200');
     if (sort !== 'new') s.set('sort', sort);
     return s;
   };
@@ -93,7 +100,7 @@ export default function CommunityKits() {
     debounce.current = setTimeout(() => { setKits(null); load(1); }, (q || creator) ? 350 : 0);
     return () => { if (debounce.current) clearTimeout(debounce.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, cls, gm, tag, sort, creator, author]);
+  }, [q, cls, gm, tag, sort, creator, author, showAll]);
 
   const useKit = async (id: string) => {
     try {
@@ -102,6 +109,30 @@ export default function CommunityKits() {
       if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}`;
       else alert('Could not load that kit — try again.');
     } catch { alert('Could not load that kit — try again.'); }
+  };
+
+  const openPreview = async (k: any) => {
+    setPreview({ id: k.id, name: k.name, cls: k.cls, skin: k.skin, poster: k.poster, vitals: k.vitals || null, payload: null });
+    try {
+      const r = await fetch(`/rooms/api/kits/${k.id}`);
+      const d = r.ok ? await r.json() : null;
+      if (d?.payload) setPreview(p => p && p.id === k.id ? { ...p, payload: decodeKitPayload(d.payload) } : p);
+    } catch { /* preview still shows vitals */ }
+  };
+
+  // A few headline stats for the card face; full breakdown lives in the preview modal.
+  const VITAL_PICK = ['Health', 'Physical Damage Reduction', 'Magical Damage Reduction', 'Physical Power Bonus', 'Magic Power Bonus', 'Move Speed', 'Cooldown Reduction Bonus'];
+  const vitalChips = (vitals: any[] | null | undefined) => {
+    if (!vitals) return [];
+    const found: { label: string; value: string }[] = [];
+    for (const label of VITAL_PICK) {
+      for (const sec of vitals) {
+        const row = sec.r?.find((r: any) => r.l === label);
+        if (row && row.v !== '0%' && row.v !== '0') { found.push({ label, value: row.v }); break; }
+      }
+      if (found.length >= 4) break;
+    }
+    return found;
   };
 
   const inputCls = 'px-3 py-2 bg-[#0a1610] border border-[#e8c35a]/40 rounded-lg text-sm text-[#f3ead2] placeholder-white/30 focus:outline-none focus:border-[#e8c35a]';
@@ -180,7 +211,7 @@ export default function CommunityKits() {
           <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {kits.map(k => (
-                <div key={k.id} className="bb-panel bb-card p-4 flex flex-col gap-2">
+                <div key={k.id} onClick={() => useKit(k.id)} className="bb-panel bb-card p-4 flex flex-col gap-2 cursor-pointer">
                   <div className="flex items-center gap-3">
                     {k.posterAvatar
                       ? <img src={k.posterAvatar} className="w-9 h-9 rounded-full object-cover border border-[#bea8f2]/40" alt="" />
@@ -188,12 +219,19 @@ export default function CommunityKits() {
                     <div className="min-w-0">
                       <p className="text-[#f3ecd0] font-bold text-sm truncate">{k.name}</p>
                       <p className="text-white/50 text-xs truncate">
-                        by <a className="text-white/70 hover:text-[#e6c65a]" href={`/rooms/u/${k.posterId}`}>{k.poster}</a>
+                        by <a className="text-white/70 hover:text-[#e6c65a]" href={`/rooms/u/${k.posterId}`} onClick={e => e.stopPropagation()}>{k.poster}</a>
                         {k.posterVerified ? <span className="text-green-400 ml-1">✓</span> : null}
                       </p>
                     </div>
                   </div>
                   <p className="text-white/60 text-xs">{[k.gamemode, k.cls, k.gearScore != null ? `GS ${k.gearScore}` : null, k.cost != null ? `${k.cost.toLocaleString()}g` : null].filter(Boolean).join(' · ')}</p>
+                  {vitalChips(k.vitals).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {vitalChips(k.vitals).map(v => (
+                        <span key={v.label} className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] text-white/60" title={v.label}>{v.label.split(' ')[0]} <span className="text-[#e6c65a] font-bold">{v.value}</span></span>
+                      ))}
+                    </div>
+                  )}
                   <p className="text-white/40 text-[11px]">
                     {k.patch ? <span title="Game patch this kit was built on">{k.patch}</span> : null}
                     {k.patch && k.createdAt ? ' · ' : ''}
@@ -202,25 +240,83 @@ export default function CommunityKits() {
                   {k.tags?.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {k.tags.map((t: string) => (
-                        <button key={t} onClick={() => setTag(tag === t ? '' : t)} className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${tag === t ? 'bg-[#bea8f2]/30 border-[#bea8f2] text-[#e6dcff]' : 'bg-white/5 border-white/15 text-white/60 hover:border-[#bea8f2]/60 hover:text-[#e6dcff]'}`}>{t}</button>
+                        <button key={t} onClick={(e) => { e.stopPropagation(); setTag(tag === t ? '' : t); }} className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${tag === t ? 'bg-[#bea8f2]/30 border-[#bea8f2] text-[#e6dcff]' : 'bg-white/5 border-white/15 text-white/60 hover:border-[#bea8f2]/60 hover:text-[#e6dcff]'}`}>{t}</button>
                       ))}
                     </div>
                   )}
                   {k.description && <p className="text-white/50 text-xs line-clamp-2">{k.description}</p>}
-                  <button onClick={() => useKit(k.id)} className="mt-auto px-3 py-1.5 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/25 transition-colors">Use this kit</button>
+                  <div className="mt-auto flex gap-2">
+                    <button onClick={(e) => { e.stopPropagation(); openPreview(k); }} className="flex-1 px-3 py-1.5 rounded border border-white/20 text-white/70 text-xs font-bold hover:bg-white/10 transition-colors">Preview</button>
+                    <button onClick={(e) => { e.stopPropagation(); useKit(k.id); }} className="flex-1 px-3 py-1.5 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/25 transition-colors">Use this kit</button>
+                  </div>
                 </div>
               ))}
             </div>
-            {hasMore && (
-              <div className="text-center mt-6">
+            {!showAll && hasMore && (
+              <div className="text-center mt-6 flex items-center justify-center gap-3">
                 <button onClick={() => load(page, true)} disabled={loadingMore} className="px-5 py-2 rounded border border-white/20 text-white/70 text-sm font-bold hover:bg-white/5 disabled:opacity-50">
                   {loadingMore ? 'Loading…' : 'Load more'}
+                </button>
+                <button onClick={() => setShowAll(true)} className="px-5 py-2 rounded border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/20">
+                  Show all
                 </button>
               </div>
             )}
           </>
         )}
       </div>
+
+      {preview && (
+        <div className="fixed inset-0 z-[9998] bg-black/70 flex items-center justify-center p-4" onClick={() => setPreview(null)}>
+          <div className="bb-panel rounded-xl p-5 w-full max-w-2xl max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-4 mb-3">
+              <div>
+                <h3 className="text-[#f3ecd0] font-bold text-xl" style={{ fontFamily: 'Cinzel, serif' }}>{preview.name}</h3>
+                <p className="text-white/50 text-xs mt-1">
+                  {preview.cls || 'Kit'}{preview.skin ? ` · ${preview.skin}` : ''}
+                </p>
+              </div>
+              <button onClick={() => setPreview(null)} className="text-white/50 hover:text-white text-xl leading-none" aria-label="Close">×</button>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="rounded-lg border border-[#e6c65a]/15 bg-gradient-to-b from-[#0c1710] to-[#07110c] overflow-hidden" style={{ minHeight: 300 }}>
+                {preview.payload ? (
+                  <CharacterViewer
+                    classKey={preview.payload.c || ''}
+                    skinId={preview.payload.s || ''}
+                    gear={kitGearFromPayload(preview.payload.k)}
+                    height={320}
+                  />
+                ) : (
+                  <div className="h-full flex items-center justify-center text-white/40 text-sm p-6 text-center">Loading character…</div>
+                )}
+              </div>
+              <div>
+                {preview.vitals?.length ? (
+                  <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
+                    {preview.vitals.map((sec: any) => (
+                      <div key={sec.t}>
+                        <p className="text-[#bea8f2] text-[11px] font-bold uppercase tracking-[0.18em] mb-1 pb-1 border-b border-[#bea8f2]/25">{sec.t}</p>
+                        {(sec.r || []).map((r: any) => (
+                          <div key={r.l} className="flex justify-between text-sm border-b border-white/5 py-0.5">
+                            <span className="text-white/60">{r.l}</span>
+                            <span className="font-semibold tabular-nums text-white/90">{r.v}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-white/40 italic text-sm">No stat snapshot for this kit.</p>
+                )}
+                <button onClick={() => preview && useKit(preview.id)} className="mt-4 w-full px-4 py-2 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/25 transition-colors">
+                  Use this kit
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

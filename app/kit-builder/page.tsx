@@ -13,11 +13,7 @@ import { computeStats, feedStat, feedPerkEffect, isPercentAttr, type Attrs } fro
 import { getMe } from '../lib/account';
 import { getAccountData, putAccountData } from '../lib/accountData';
 import { loadWatch, saveWatch } from '../lib/watchlist';
-
-const RARITY_CODES: Record<string, number> = {
-  poor: 1001, common: 2001, uncommon: 3001, rare: 4001,
-  epic: 5001, legendary: 6001, unique: 7001, artifact: 8001,
-};
+import { RARITY_CODES, encodeKitPayload, decodeKitPayload } from '../lib/kitPayload';
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -165,30 +161,6 @@ const OFF_HAND_OF: Record<string, string> = { w1off: 'w1main', w2off: 'w2main' }
 const stripP = (s: string) => String(s).replace(/^(primary_|secondary_|effect_)/, '').replace(/_/g, ' ');
 
 
-
-function encodeKitPayload(cls: string, skin: string, pickedPerks: string[], kit: Record<string, Piece>, skills: string[] = [], spells: string[] = [], bag: BagEntry[] = []) {
-  const payload: any = { c: cls, s: skin, p: pickedPerks };
-  if (bag.length) payload.b = bag.map(e => ({ a: e.archetype, r: e.rarity, q: e.qty }));
-  if (skills.length) payload.sk = skills;
-  if (spells.length) payload.sp = spells;
-  payload.k = Object.fromEntries(
-    Object.entries(kit).map(([slot, piece]) => [
-      slot,
-      {
-        a: piece.archetype,
-        r: piece.rarity,
-        rs: piece.rolls.map(r => ({ a: r.attribute_id, v: r.value })),
-      },
-    ])
-  );
-  return encodeURIComponent(JSON.stringify(payload));
-}
-
-function decodeKitPayload(encoded: string): { c: string; s?: string; p: string[]; k: Record<string, any>; sk?: string[]; sp?: string[]; b?: { a: string; r: string; q: number }[] } | null {
-  try {
-    return JSON.parse(decodeURIComponent(encoded));
-  } catch { return null; }
-}
 
 interface BagEntry {
   archetype: string;
@@ -721,6 +693,18 @@ export default function KitBuilder() {
     await putAccountData('kits', next);
   };
 
+  const clearKit = async () => {
+    const payload = kitPayload();
+    const dirty = Object.keys(kit).length > 0 || bag.length > 0 || pickedPerks.length > 0 || pickedSkills.length > 0 || pickedSpells.length > 0 || !!cls || !!skin;
+    if (!dirty) return;
+    const alreadySaved = savedKits.some(k => k.kit === payload);
+    if (me && !alreadySaved && confirm('This kit has not been saved. Save it before clearing?')) await saveKit();
+    if (!confirm('Clear the current kit?')) return;
+    setCls(''); setSkin(''); setPickedPerks([]); setPickedSkills([]); setPickedSpells([]);
+    setKit({}); setBag([]); setEditing(null); setDraft(null);
+    setBagDraft({ archetype: '', rarity: '', qty: 1 });
+  };
+
   // Publish the current build to the public kits list (rooms worker).
   const kitPayload = () => new URLSearchParams(window.location.search).get('kit') || '';
   // Current game patch title ("Hotfix #134"), cached for the session.
@@ -738,6 +722,8 @@ export default function KitBuilder() {
     gearScore,
     cost: totalCost,
   });
+  // Compact stat snapshot stored with the published kit for preview cards.
+  const kitVitals = () => JSON.stringify(statSections.map(s => ({ t: s.title, r: s.rows.map(r => ({ l: r.label, v: r.value })) })));
   const publishKit = async () => {
     setPubMsg('');
     const payload = kitPayload();
@@ -745,7 +731,7 @@ export default function KitBuilder() {
     try {
       const r = await fetch('/rooms/api/kits', {
         method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, gamemode: pubForm.gamemode || null, tags: pubTags, patch: await patchTitle(), ...kitMeta() })
+        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, gamemode: pubForm.gamemode || null, tags: pubTags, patch: await patchTitle(), vitals: kitVitals(), ...kitMeta() })
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Publish failed.');
@@ -854,6 +840,12 @@ export default function KitBuilder() {
               Save kit
             </button>
           )}
+          <button
+            onClick={clearKit}
+            className="mt-3 ml-2 px-4 py-1.5 rounded border border-red-400/40 bg-red-400/10 text-red-300 text-sm font-bold hover:bg-red-400/20 transition-colors"
+          >
+            Clear kit
+          </button>
           {me && (
             <>
               <button onClick={openPublish} className="mt-3 ml-2 px-4 py-1.5 rounded border border-green-400/40 bg-green-400/10 text-green-300 text-sm font-bold hover:bg-green-400/20 transition-colors">Publish kit</button>
