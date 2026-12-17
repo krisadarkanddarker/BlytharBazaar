@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
+import LoadError from '../components/LoadError';
 import { getCachedItem, fetchItem, subscribeCache, loadCatalog } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { getMe } from '../lib/account';
@@ -627,15 +628,10 @@ export default function Home() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-red-400 mb-4">Error: {error}</p>
-          <button
-            onClick={() => fetchMarketData()}
-            className="px-6 py-2 bg-white/10 border border-white/20 rounded-lg text-white font-bold hover:bg-white/20 transition-colors shadow-lg"
-          >
-            Retry
-          </button>
+      <div className="min-h-screen p-8 relative">
+        <div className="max-w-[1600px] mx-auto relative z-10">
+          <Header />
+          <LoadError message={error} onRetry={() => fetchMarketData()} />
         </div>
       </div>
     );

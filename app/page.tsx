@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Header from './components/Header';
 import Loader from './components/Loader';
+import LoadError from './components/LoadError';
 import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
 import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watchlist';
@@ -25,6 +26,9 @@ export default function Home() {
   // Set once a request has finished (success or not) so spinners never hang
   const [done, setDone] = useState({ ticker: false, chat: false, patch: false });
   const markDone = (k: 'ticker' | 'chat' | 'patch') => setDone(d => ({ ...d, [k]: true }));
+  const [errs, setErrs] = useState({ ticker: false, chat: false, patch: false });
+  const markErr = (k: 'ticker' | 'chat' | 'patch') => setErrs(e => ({ ...e, [k]: true }));
+  const clearErr = (k: 'ticker' | 'chat' | 'patch') => setErrs(e => ({ ...e, [k]: false }));
   const [marketTotal, setMarketTotal] = useState<number | null>(null);
   const [displayTotal, setDisplayTotal] = useState(0);
 
@@ -61,54 +65,59 @@ export default function Home() {
     return () => { window.removeEventListener('storage', handler); window.removeEventListener('watchlist-changed', handler); };
   }, []);
 
-  // Trade chat preview — latest 8 messages, refreshed every 5s
+  // Trade chat preview — latest 8 messages, refreshed every 20s
+  const loadChat = async () => {
+    try {
+      const r = await fetch('/api/ddb/v2/trades/chat?limit=8&locale=en');
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      const rows = d.body || [];
+      if (seenIds.current.size) {
+        const fresh = new Set<number>(rows.filter((m: any) => !seenIds.current.has(m.id)).map((m: any) => m.id));
+        if (fresh.size) { setNewIds(fresh); setTimeout(() => setNewIds(new Set<number>()), 1200); }
+      }
+      rows.forEach((m: any) => seenIds.current.add(m.id));
+      setMessages(rows);
+      clearErr('chat');
+      for (const m of rows) for (const it of m.items || []) fetchItem(it.item_id);
+    } catch { markErr('chat'); }
+    markDone('chat');
+  };
   useEffect(() => {
-    const load = async () => {
-      try {
-        const r = await fetch('/api/ddb/v2/trades/chat?limit=8&locale=en');
-        const d = r.ok ? await r.json() : { body: [] };
-        const rows = d.body || [];
-        if (seenIds.current.size) {
-          const fresh = new Set<number>(rows.filter((m: any) => !seenIds.current.has(m.id)).map((m: any) => m.id));
-          if (fresh.size) { setNewIds(fresh); setTimeout(() => setNewIds(new Set<number>()), 1200); }
-        }
-        rows.forEach((m: any) => seenIds.current.add(m.id));
-        setMessages(rows);
-        for (const m of rows) for (const it of m.items || []) fetchItem(it.item_id);
-      } catch { /* ignore */ }
-      markDone('chat');
-    };
-    load();
-    const t = setInterval(() => { if (!document.hidden) load(); }, 20000);
+    loadChat();
+    const t = setInterval(() => { if (!document.hidden) loadChat(); }, 20000);
     return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Latest patch + recent patch list
-  useEffect(() => {
-    (async () => {
-      try {
-        const [cur, list] = await Promise.all([
-          fetch('/api/ddb/v2/patches/current').then(r => r.ok ? r.json() : null),
-          fetch('/api/ddb/v2/patches?limit=5').then(r => r.ok ? r.json() : null),
-        ]);
-        if (cur?.body) setPatch(cur.body);
-        if (list?.body) setPatchList(list.body);
-      } catch { /* ignore */ }
-      markDone('patch');
-    })();
-  }, []);
+  const loadPatch = async () => {
+    try {
+      const [cur, list] = await Promise.all([
+        fetch('/api/ddb/v2/patches/current').then(r => { if (!r.ok) throw new Error(); return r.json(); }),
+        fetch('/api/ddb/v2/patches?limit=5').then(r => { if (!r.ok) throw new Error(); return r.json(); }),
+      ]);
+      if (cur?.body) setPatch(cur.body);
+      if (list?.body) setPatchList(list.body);
+      clearErr('patch');
+    } catch { markErr('patch'); }
+    markDone('patch');
+  };
+  useEffect(() => { loadPatch(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Top listings ticker
   useEffect(() => {
     (async () => {
       try {
         const r = await fetch('/api/ddb/v2/market?limit=25&sort=created_at:desc&listing_state=active&has_expired=false&locale=en');
-        const d = r.ok ? await r.json() : { body: [] };
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
         const rows = (d.body || []).filter((l: any) => l.price > 0 && l.listing_state === 'active' && !l.has_expired);
         setTicker(rows);
         if (d.pagination?.total != null) setMarketTotal(d.pagination.total);
+        clearErr('ticker');
         for (const l of rows) if ((l.name || '').startsWith('id.') || !l.name) fetchItem(l.item_id);
-      } catch (e) { console.error('ticker fetch failed:', e); }
+      } catch (e) { console.error('ticker fetch failed:', e); markErr('ticker'); }
       markDone('ticker');
     })();
   }, []);
@@ -208,7 +217,7 @@ export default function Home() {
           </div>
           <div className="relative h-20 flex items-center" style={{ WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)', maskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)' }}>
             {ticker.length === 0 ? (
-              <div className="px-4">{done.ticker ? <p className="text-white/40 italic text-sm">Couldn&apos;t load listings right now. Try again in a moment.</p> : <Loader />}</div>
+              <div className="px-4">{done.ticker ? <p className="text-[#e6c65a]/70 italic text-sm">Couldn&apos;t load listings right now. Try again in a moment.</p> : <Loader />}</div>
             ) : (
               <div className="ticker-track flex gap-6 whitespace-nowrap will-change-transform">
                 {[...ticker, ...ticker].map((l, i) => {
@@ -281,7 +290,9 @@ export default function Home() {
                   </div>
                   );
                 })}
-                {messages.length === 0 && (done.chat ? <p className="text-white/40 italic text-sm">No chat messages to show right now.</p> : <Loader />)}
+                {messages.length === 0 && (errs.chat && done.chat ? (
+                  <LoadError compact message="The trade chat feed didn't answer." onRetry={loadChat} />
+                ) : done.chat ? <p className="text-white/40 italic text-sm">No chat messages to show right now.</p> : <Loader />)}
               </div>
             </div>
           </div>
@@ -351,7 +362,7 @@ export default function Home() {
         <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl shadow-2xl scale-border mt-6 p-4">
           <h3 className="text-white font-bold mb-3">Latest Patch & News</h3>
           {!patch && patchList.length === 0 ? (
-            done.patch ? <p className="text-white/40 italic text-sm">Couldn&apos;t load patch news right now.</p> : <Loader />
+            errs.patch && done.patch ? <LoadError compact message="Patch news didn't load." onRetry={loadPatch} /> : done.patch ? <p className="text-white/40 italic text-sm">Couldn&apos;t load patch news right now.</p> : <Loader />
           ) : (
             <div className="grid md:grid-cols-2 gap-6">
               {patch && (

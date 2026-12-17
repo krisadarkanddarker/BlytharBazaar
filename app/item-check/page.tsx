@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
+import LoadError from '../components/LoadError';
 import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales, loadCatalog } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { loadWatch, saveWatch } from '../lib/watchlist';
@@ -498,7 +499,7 @@ export default function ItemCheck() {
           )}
         </div>
 
-        {error && <p className="text-red-400 text-center mb-4">{error}</p>}
+        {error && <LoadError compact message={error} onRetry={runCheck} />}
         {loading && <div className="text-center"><Loader size={40} /><p className="text-[#d4b45f] mt-2">Loading item data...</p></div>}
         {!selected && <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-12 shadow-2xl text-center"><p className="text-white/50">Select an item and rarity</p></div>}
 
