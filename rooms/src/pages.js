@@ -116,7 +116,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${b}/notifi
 </div></span></span>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
-<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kits">Kits</a>
+<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
 </nav></header>
 ${body}
