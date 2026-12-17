@@ -5,6 +5,8 @@ import { boardPage, postPage, hostPage, notFoundPage } from './pages.js';
 import { authRoutes, currentUser } from './auth.js';
 import { characterRoutes } from './characters.js';
 import { profilePage, charactersPage } from './account-pages.js';
+import { socialRoutes } from './social.js';
+import { sendRoomReminders } from './reminders.js';
 
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -13,6 +15,10 @@ const SECURITY_HEADERS = {
 };
 
 export default {
+  // Cron: room-expiry email reminders.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(sendRoomReminders(env).catch((e) => console.error('reminders failed', e)));
+  },
   async fetch(req, env) {
     const url = new URL(req.url);
     const base = env.BASE_PATH || '/rooms';
@@ -69,6 +75,8 @@ async function route(req, env, ctx, url, path) {
   if (a) return a;
   const c = await characterRoutes(req, env, ctx, url, path);
   if (c) return c;
+  const s = await socialRoutes(req, env, ctx, url, path);
+  if (s) return s;
 
   if (path.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
   return notFoundPage(env, ctx);

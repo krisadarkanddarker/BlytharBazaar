@@ -1,5 +1,5 @@
 // Sign-in: Google, Discord and emailed one-time links. Sessions live in D1; the cookie holds a random id.
-import { json, fail, randomId, sha256, cookie, UserError, readJson, verifyTurnstile, ipHash, rateLimited, cleanName, cleanText, pick, REGIONS, season } from './util.js';
+import { json, fail, randomId, sha256, cookie, UserError, readJson, verifyTurnstile, ipHash, rateLimited, cleanName, cleanText, pick, REGIONS, season, sendMail } from './util.js';
 import { accountPage, emailConfirmPage, messagePage } from './account-pages.js';
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -107,16 +107,8 @@ async function upsertUser(env, p) {
 }
 
 async function sendLoginEmail(env, to, link) {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new UserError('Email sign-in is not set up yet.', 503);
-  const r = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      from: env.EMAIL_FROM, to: [to], subject: 'Your Blythar Bazaar sign-in link',
-      text: `Use this link to sign in to the Blythar Bazaar room board. It works once and runs out in 15 minutes.\n\n${link}\n\nIf you didn't ask for this, you can ignore this email.`
-    })
-  });
-  if (!r.ok) { console.error('email send failed', r.status, await r.text()); throw new UserError("Couldn't send the email. Please try again later.", 502); }
+  await sendMail(env, to, 'Your Blythar Bazaar sign-in link',
+    `Use this link to sign in to the Blythar Bazaar room board. It works once and runs out in 15 minutes.\n\n${link}\n\nIf you didn't ask for this, you can ignore this email.`);
 }
 
 // Who the visitor is, for the rest of blytharbazaar.com. The market site calls
@@ -135,6 +127,7 @@ export async function apiMe(env, ctx) {
       isAdmin: !!u.isAdmin,
       verifiedCharacters: verified?.n || 0,
       memberSince: u.created_at,
+      avatarUrl: u.avatar_updated ? `${env.BASE_PATH}/api/avatar/${u.id}?v=${u.avatar_updated}` : null,
     },
   });
 }

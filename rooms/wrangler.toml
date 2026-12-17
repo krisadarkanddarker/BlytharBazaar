@@ -46,3 +46,7 @@ DISCORD_CLIENT_ID = "1582929756121211063"
 
 # Needed by Cloudflare branch preview builds (npx wrangler preview).
 [previews]
+
+# Room-expiry email reminders (see src/reminders.js).
+[triggers]
+crons = ["*/5 * * * *"]
