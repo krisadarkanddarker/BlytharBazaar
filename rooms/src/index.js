@@ -6,6 +6,8 @@ import { authRoutes, currentUser } from './auth.js';
 import { characterRoutes } from './characters.js';
 import { profilePage, charactersPage } from './account-pages.js';
 import { socialRoutes } from './social.js';
+import { communityRoutes } from './community.js';
+import { friendsPage, kitsPage } from './community-pages.js';
 import { sendRoomReminders } from './reminders.js';
 
 const SECURITY_HEADERS = {
@@ -56,6 +58,8 @@ async function route(req, env, ctx, url, path) {
   if (path === '/post' && m === 'GET') return postPage(env, ctx);
   if ((p = path.match(/^\/u\/([A-Za-z0-9_-]{1,40})$/)) && m === 'GET') return profilePage(env, ctx, p[1]);
   if (path === '/characters' && m === 'GET') return charactersPage(env, ctx);
+  if (path === '/friends' && m === 'GET') return friendsPage(env, ctx);
+  if (path === '/kits' && m === 'GET') return kitsPage(env, ctx);
   if ((p = path.match(/^\/manage\/([A-Za-z0-9_-]+)$/)) && m === 'GET') return hostPage(env, ctx, p[1]);
 
   if (path === '/api/rooms' && m === 'GET') return listRooms(env, url);
@@ -77,6 +81,8 @@ async function route(req, env, ctx, url, path) {
   if (c) return c;
   const s = await socialRoutes(req, env, ctx, url, path);
   if (s) return s;
+  const cm = await communityRoutes(req, env, ctx, url, path);
+  if (cm) return cm;
 
   if (path.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
   return notFoundPage(env, ctx);

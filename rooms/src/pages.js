@@ -55,6 +55,12 @@ label.inline{flex-direction:row;align-items:center;gap:8px}
 .ok{color:#6fcf8a}
 .verified{margin-left:6px;font-size:13px;color:#6fcf8a}
 .navavatar{width:24px;height:24px;border-radius:50%;object-fit:cover;vertical-align:-6px;margin-right:6px}
+.acct{position:relative;display:inline-flex}
+.acctbtn{display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:#e8c35a;font:inherit;font-weight:600;cursor:pointer;padding:6px 10px;border-radius:8px}
+.acctbtn:hover{background:rgba(255,255,255,.06)}
+.acctmenu{position:absolute;right:0;top:calc(100% + 6px);min-width:210px;background:#0f1d15;border:1px solid rgba(232,195,90,.3);border-radius:10px;padding:6px;display:flex;flex-direction:column;z-index:70;box-shadow:0 12px 32px rgba(0,0,0,.6)}
+.acctmenu a,.acctmenu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:7px;color:#d8d2bf;text-decoration:none;font-size:15px;background:none;border:none;cursor:pointer;font-family:inherit}
+.acctmenu a:hover,.acctmenu button:hover{background:rgba(255,255,255,.07);color:#f3ead2}
 .avatar.img{object-fit:cover;background:#0a1610}
 .stars{color:#e8c35a;letter-spacing:2px;font-size:18px}
 .stars .off{color:rgba(216,210,191,.3)}
@@ -85,12 +91,21 @@ function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', t
 <title>${esc(title)} · Blythar Bazaar</title><style>${CSS}</style>
 ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>' : ''}
 </head><body><div class="wrap">
-<header class="top"><a class="brand" href="${esc(site)}/">Blythar Bazaar</a>
+<header class="top" style="flex-direction:column;align-items:stretch;gap:10px">
+<div class="row" style="justify-content:space-between;width:100%"><a class="brand" href="${esc(site)}/">Blythar Bazaar</a>
+${user ? `<span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
+<div class="acctmenu" data-acctmenu hidden>
+<a href="${b}/u/${esc(user.id)}">View Profile</a>
+<a href="${b}/account">Edit Page</a>
+<a href="${b}/characters">Verified Characters</a>
+<a href="${b}/friends">Friends</a>
+<button type="button" data-signout>Sign out</button>
+</div></span>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
 <a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/kit-builder">Kit Builder</a>
-<a href="${b}/"${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
-${user ? `<a href="${b}/account"${active === 'account' ? ' aria-current="page"' : ''}>${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}</a>` : `<a class="btn ghost" href="${b}/account">Sign in</a>`}
+<a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
+<a href="${b}/kits"${active === 'kits' ? ' aria-current="page"' : ''}>Kits</a>
 </nav></header>
 ${body}
 <footer class="row small" style="justify-content:space-between;border-top:1px solid rgba(232,195,90,.2);padding-top:16px">
@@ -119,6 +134,12 @@ const d=await r.json().catch(()=>({error:'Unexpected reply.'}));if(!r.ok)throw n
 function clock(ms){const s=Math.max(0,Math.floor(ms/1000));const p=(n)=>(n<10?'0':'')+n;return Math.floor(s/3600)+':'+p(Math.floor(s%3600/60))+':'+p(s%60);}
 function mmss(ms){const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+((s%60)<10?'0':'')+(s%60);}
 function bot(el){return new Promise((res)=>{const go=()=>{if(!window.turnstile)return setTimeout(go,200);el.innerHTML='';const id=turnstile.render(el,{sitekey:RB.siteKey,theme:'dark',callback:()=>{}});res(()=>turnstile.getResponse(id)||'');};go();});}
+// Account dropdown in the header.
+document.addEventListener('click',function(e){var btn=e.target.closest('[data-acct]');var menu=document.querySelector('[data-acctmenu]');
+if(btn){e.stopPropagation();if(menu)menu.hidden=!menu.hidden;return;}
+if(menu&&!menu.hidden&&!e.target.closest('[data-acctmenu]'))menu.hidden=true;});
+document.addEventListener('click',async function(e){var o=e.target.closest('[data-signout]');if(!o)return;
+try{await api('/api/auth/logout',{method:'POST',body:{}});}catch(x){}location.href=RB.base+'/';});
 // Weekly nudge to review character levels. Shows at most once every 7 days per
 // browser, only for signed-in players who have a live character.
 (function(){try{var KEY='rb_level_nag';if(Date.now()-(+localStorage.getItem(KEY)||0)<7*864e5)return;
@@ -178,6 +199,17 @@ var fd=new FormData();fd.set('type',f.type.value);fd.set('details',f.details.val
 for(var i=0;i<f.evidence.files.length;i++)fd.append('evidence',f.evidence.files[i]);
 try{await fetch(RB.base+'/api/reports',{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'Report failed.');});});bg.remove();alert('Report sent. Thanks for helping keep the board clean.');}
 catch(x){err.textContent=x.message;btn.disabled=false;}});}
+// Send a room to a friend: pick from your friend list, it lands in your DM chat.
+function sendToFriend(roomId,label){var bg=document.createElement('div');bg.className='modal-bg';
+bg.innerHTML='<div class="panel modal" role="dialog" aria-modal="true" style="max-width:400px"><div class="eyebrow">SEND TO FRIEND</div><h2 style="font-size:22px;margin:6px 0">'+h(label)+'</h2><div id="sf-list" class="muted" style="padding:10px 0">Loading friends…</div><p class="err" id="sf-err" role="alert"></p><div class="row" style="margin-top:8px"><button class="btn quiet" id="sf-x" type="button">Cancel</button></div></div>';
+document.body.appendChild(bg);document.getElementById('sf-x').onclick=function(){bg.remove();};bg.addEventListener('click',function(e){if(e.target===bg)bg.remove();});
+api('/api/friends').then(function(d){var list=(d.friends||[]);var el=document.getElementById('sf-list');
+if(!list.length){el.innerHTML='<p class="muted">No friends yet. <a href="'+RB.base+'/friends">Add some on the Friends page</a>.</p>';return;}
+el.innerHTML='';list.forEach(function(f){var b=document.createElement('button');b.type='button';b.className='chip';b.style.cssText='width:100%;justify-content:flex-start;margin-bottom:6px';
+b.innerHTML=(f.avatar?'<img src="'+h(f.avatar)+'" style="width:22px;height:22px;border-radius:50%;object-fit:cover">':'')+h(f.name);b.onclick=async function(){b.disabled=true;document.getElementById('sf-err').textContent='';
+try{await api('/api/friends/'+f.id+'/messages',{method:'POST',body:{roomId:roomId,text:'Room: '+label}});bg.remove();alert('Sent to '+f.name+'.');}
+catch(x){document.getElementById('sf-err').textContent=x.message;b.disabled=false;}};el.appendChild(b);});})
+.catch(function(x){document.getElementById('sf-list').innerHTML='<p class="err">'+h(x.message)+'</p>';});}
 `;
 
 
@@ -247,7 +279,7 @@ return '<article id="room-'+h(r.id)+'" class="card'+(full||closed?' full':'')+(S
 '<div style="display:flex;flex-direction:column;gap:6px"><div class="row small" style="justify-content:space-between"><span class="muted">Hides in</span><span class="code" style="font-size:15px;color:'+(soon?'#f0a35a':'#f3ead2')+'" data-clock="'+h(r.id)+'">'+clock(ms)+'</span></div><div class="bar'+(soon?' soon':'')+'"><div style="width:'+Math.round(Math.min(1,ms/10800000)*100)+'%"></div></div></div>'+
 (r.note?'<p style="margin:0;font-size:14px;line-height:1.45;color:#c9c3b0">'+h(r.note)+'</p>':'')+
 '<div style="margin-top:auto;display:flex;flex-direction:column;gap:10px">'+codeArea+'</div>'+
-'<div class="row small muted" style="justify-content:space-between"><span>Posted '+ago(r.createdAt)+'</span><span class="row" style="gap:14px"><button class="linkbtn" data-share="'+h(r.id)+'">Share</button><button class="linkbtn" data-report="'+h(r.id)+'">Report</button></span></div></article>';}
+'<div class="row small muted" style="justify-content:space-between"><span>Posted '+ago(r.createdAt)+'</span><span class="row" style="gap:14px"><button class="linkbtn" data-share="'+h(r.id)+'">Share</button><button class="linkbtn" data-send="'+h(r.id)+'|'+h(title)+'">Send</button><button class="linkbtn" data-report="'+h(r.id)+'">Report</button></span></div></article>';}
 function ago(t){const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' hr ago';}
 function roomEnd(){const el=$('[data-roomend]');const s=S.seat;if(!el||!s||s.roomMsLeft==null)return;const ms=s.roomMsLeft-(Date.now()-S.at);
 if(ms>600000){el.hidden=true;return;}el.hidden=false;el.innerHTML='<span style="color:#f3ead2">This room comes off the board in <span class="code">'+mmss(Math.max(0,ms))+'</span>. The host can keep it open from their host page.</span>';}
@@ -286,7 +318,9 @@ else if(t.dataset.leave){if(!confirm('Leave this room?'))return;try{await api('/
 else if(t.id==='myroom'){$('#myroom-err').textContent='';try{const d=await api('/api/me/room',{method:'POST',body:{}});if(d.room)location.href=d.room.manageUrl;else $('#myroom-err').textContent='You have no live room right now.';}catch(err){$('#myroom-err').textContent=err.message;}}
 else if(t.dataset.share){const u=location.origin+RB.base+'/#room-'+t.dataset.share;
 try{if(navigator.share){await navigator.share({title:'Dark and Darker room',url:u});}else{await navigator.clipboard.writeText(u);t.textContent='Link copied ✓';}}catch(err){if(err&&err.name!=='AbortError')t.textContent='Copy failed';}}
-else if(t.dataset.report){reportModal(t.dataset.report);});
+else if(t.dataset.report){reportModal(t.dataset.report);}
+else if(t.dataset.send){const parts=t.dataset.send.split('|');sendToFriend(parts[0],parts.slice(1).join('|')||'a room');}
+});
 document.addEventListener('submit',async(e)=>{const f=e.target.closest('form[data-take]');if(!f)return;e.preventDefault();const err=f.querySelector('[data-err]');err.textContent='';
 try{const d=await api('/api/rooms/'+f.dataset.take+'/seat',{method:'POST',body:{name:f.elements.name.value,turnstile:f._bot?f._bot():''}});try{localStorage.setItem('rb_name',f.elements.name.value.trim());}catch{}S.seat=d.seat;S.taking=null;S.at=Date.now();document.activeElement.blur();await load();window.scrollTo({top:0,behavior:'smooth'});}
 catch(x){err.textContent=x.message;if(window.turnstile)turnstile.reset();}});
