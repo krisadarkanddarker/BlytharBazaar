@@ -76,8 +76,8 @@ async function checkPriceAlerts(env) {
     if (!Array.isArray(list)) continue;
     const targets = list.filter((w) => w && w.target != null && w.itemId);
     if (!targets.length) continue;
-    const user = await env.DB.prepare('SELECT email, display_name, email_prefs FROM users WHERE id = ? AND email IS NOT NULL').bind(uid).first();
-    if (!user?.email || !emailPref(user.email_prefs, 'alerts')) continue;
+    const user = await env.DB.prepare('SELECT email, display_name, email_prefs FROM users WHERE id = ?').bind(uid).first();
+    if (!user) continue;
     let state = {};
     try { state = JSON.parse((await env.SHOTS.get(`alerts:${uid}`)) || '{}') || {}; } catch { state = {}; }
     const hits = [];
@@ -102,9 +102,13 @@ async function checkPriceAlerts(env) {
     try { await env.SHOTS.put(`alerts:${uid}`, JSON.stringify(state)); } catch { /* ignore */ }
     if (!hits.length) continue;
     const lines = hits.map((h) => `- ${h.name}: ${h.price.toLocaleString()}g (target ${h.target.toLocaleString()}g)`).join('\n');
-    try {
-      await sendMail(env, user.email, `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit`,
-        `Hi${user.display_name ? ` ${user.display_name}` : ''}, these watched items just dropped to your target price:\n\n${lines}\n\nSee your watchlist at ${env.SITE_URL}/\n\nYou're getting this because you set a target price on the Blythar Bazaar watchlist.`);
-    } catch (e) { console.error('price alert email failed', uid, e); }
+    const summary = `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit — best: ${hits[0].name} at ${hits[0].price.toLocaleString()}g.`;
+    try { await notify(env, uid, 'watch', summary, `${env.SITE_URL}/`); } catch (e) { console.error('watchlist notify failed', uid, e); }
+    if (user.email && emailPref(user.email_prefs, 'alerts')) {
+      try {
+        await sendMail(env, user.email, `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit`,
+          `Hi${user.display_name ? ` ${user.display_name}` : ''}, these watched items just dropped to your target price:\n\n${lines}\n\nSee your watchlist at ${env.SITE_URL}/\n\nYou're getting this because you set a target price on the Blythar Bazaar watchlist.`);
+      } catch (e) { console.error('price alert email failed', uid, e); }
+    }
   }
 }
