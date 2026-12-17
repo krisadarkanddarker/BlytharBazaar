@@ -139,10 +139,35 @@ export async function apiMe(env, ctx) {
   });
 }
 
+// Per-user JSON data for the rest of the site (watchlist etc). Stored in the
+// SHOTS KV namespace under data:<user>:<key> — small blobs, no migration needed.
+const DATA_KEYS = { watchlist: 50000 };
+const dataKvKey = (u, key) => `data:${u.id}:${key}`;
+
+async function apiDataGet(env, ctx, key) {
+  if (!ctx.user) return fail('Sign in first.', 401);
+  if (!DATA_KEYS[key]) return fail('Unknown data key.', 404);
+  const raw = await env.SHOTS.get(dataKvKey(ctx.user, key));
+  return json({ value: raw ? JSON.parse(raw) : null });
+}
+
+async function apiDataPut(req, env, ctx, key) {
+  if (!ctx.user) return fail('Sign in first.', 401);
+  if (!DATA_KEYS[key]) return fail('Unknown data key.', 404);
+  const b = await readJson(req);
+  const s = JSON.stringify(b.value ?? null);
+  if (s.length > DATA_KEYS[key]) throw new UserError('Saved data is too large.', 413);
+  await env.SHOTS.put(dataKvKey(ctx.user, key), s);
+  return json({ ok: true });
+}
+
 export async function authRoutes(req, env, ctx, url, path) {
   const m = req.method;
   let p;
   if (path === '/api/me' && m === 'GET') return apiMe(env, ctx);
+  if ((p = path.match(/^\/api\/me\/data\/([a-z]+)$/)) && (m === 'GET' || m === 'PUT')) {
+    return m === 'GET' ? apiDataGet(env, ctx, p[1]) : apiDataPut(req, env, ctx, p[1]);
+  }
   if (path === '/account' && m === 'GET') return accountPage(env, ctx, url);
 
   if ((p = path.match(/^\/auth\/(google|discord)$/)) && m === 'GET') {
