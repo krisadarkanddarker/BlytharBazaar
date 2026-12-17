@@ -133,6 +133,9 @@ async function api(path,opts={}){const r=await fetch(RB.base+path,{method:opts.m
 const d=await r.json().catch(()=>({error:'Unexpected reply.'}));if(!r.ok)throw new Error(d.error||'Request failed.');return d;}
 function clock(ms){const s=Math.max(0,Math.floor(ms/1000));const p=(n)=>(n<10?'0':'')+n;return Math.floor(s/3600)+':'+p(Math.floor(s%3600/60))+':'+p(s%60);}
 function mmss(ms){const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+':'+((s%60)<10?'0':'')+(s%60);}
+// Themed failed-to-load panel with a retry button (CSP-safe: bound via addEventListener).
+function failBox(msg){return '<div class="panel" style="text-align:center;padding:32px 20px;display:flex;flex-direction:column;align-items:center;gap:8px"><div style="font-size:36px" aria-hidden="true">⚔️</div><p style="margin:0;color:#f3ead2">'+h(msg||'Something failed to load.')+'</p><p class="muted small" style="margin:0">The trail went cold — try again, or come back in a moment.</p><button class="btn" type="button" data-retry>Try again</button></div>';}
+function showFail(el,msg,fn){if(!el)return;el.innerHTML=failBox(msg);const b=el.querySelector('[data-retry]');if(b)b.addEventListener('click',()=>{el.innerHTML='<p class="muted">Loading…</p>';fn();});}
 function bot(el){return new Promise((res)=>{const go=()=>{if(!window.turnstile)return setTimeout(go,200);el.innerHTML='';const id=turnstile.render(el,{sitekey:RB.siteKey,theme:'dark',callback:()=>{}});res(()=>turnstile.getResponse(id)||'');};go();});}
 // Account dropdown in the header.
 document.addEventListener('click',function(e){var btn=e.target.closest('[data-acct]');var menu=document.querySelector('[data-acctmenu]');
@@ -313,11 +316,12 @@ $('#st-open').textContent=all.filter((r)=>r.filled<r.party&&!r.started).length;$
 $('#chips').innerHTML=['All'].concat(RB.modes).map((k)=>'<button class="chip" data-mode="'+k+'" aria-pressed="'+(S.mode===k)+'" style="--c:'+(COLORS[k]||'#e8c35a')+'">'+k+' <span style="opacity:.75">'+(k==='All'?vis.length:vis.filter((r)=>r.mode===k).length)+'</span></button>').join('');
 if(keep)return;
 const modes=S.mode==='All'?RB.modes:[S.mode];let shown=0;
-$('#sections').innerHTML=(S.loadErr?'<p class="err">Couldn\\'t load rooms: '+h(S.loadErr)+'</p>':'')+modes.map((m)=>{const rs=sorted(vis.filter((r)=>r.mode===m));shown+=rs.length;
+$('#sections').innerHTML=(S.loadErr?'<div class="panel" style="text-align:center;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:10px"><div style="font-size:44px" aria-hidden="true">⚔️</div><h2 style="font-size:24px;margin:0">The dungeon gate is sealed</h2><p class="muted" style="margin:0">Couldn\'t load rooms: '+h(S.loadErr)+'</p><p class="muted small" style="margin:0">The trail went cold — try again, or come back in a moment.</p><button class="btn" id="retryload" type="button">Try again</button></div>':'')+modes.map((m)=>{const rs=sorted(vis.filter((r)=>r.mode===m));shown+=rs.length;
 return '<section style="display:flex;flex-direction:column;gap:16px;margin-bottom:28px"><div class="row" style="padding-bottom:10px;border-bottom:1px solid rgba(232,195,90,.2)"><h2>'+m+' rooms</h2></div>'+(rs.length?'<div class="grid">'+rs.map(card).join('')+'</div>':'<div class="panel muted">No rooms match right now. <a href="'+RB.base+'/post">Host one</a></div>')+'</section>';}).join('');
 $('#shown').textContent='Showing '+shown+' rooms';if(!S.loadErr)shareJump();
 const f=$('form[data-take]');if(f){bot(f.querySelector('[data-bot]')).then((get)=>{f._bot=get;});const inp=f.querySelector('input');try{if(!inp.value)inp.value=localStorage.getItem('rb_name')||'';}catch{}inp.focus();}}
 document.addEventListener('click',async(e)=>{const t=e.target.closest('button');if(!t)return;
+if(t.id==='retryload'){load();return;}
 if(t.dataset.mode){S.mode=t.dataset.mode;S.taking=null;render();}
 else if(t.dataset.open){S.taking=t.dataset.open;render();}
 else if(t.hasAttribute('data-cancel')){S.taking=null;render();}

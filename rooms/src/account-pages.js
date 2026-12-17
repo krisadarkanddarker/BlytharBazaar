@@ -113,10 +113,10 @@ ${u.isAdminAccount ? `<a href="${ctx.base}/admin">Review queue</a>` : ''}
 </aside></div>`;
   const script = `
 const LABEL={verified:'✓ Verified',waiting:'Waiting for review',rejected:'Not approved'};
-async function load(){const d=await api('/api/characters');const live=d.characters.filter((c)=>c.status==='verified'||c.status==='waiting');
+async function load(){try{const d=await api('/api/characters');const live=d.characters.filter((c)=>c.status==='verified'||c.status==='waiting');
 $('#count').textContent=d.characters.filter((c)=>c.status==='verified').length+' of '+d.max+' verified';
 $('#chars').innerHTML=d.characters.length?d.characters.map((c)=>'<div class="card" style="--c:'+(c.status==='verified'?'#6fcf8a':c.status==='waiting'?'#f0a35a':'#9fa898')+'"><h3>'+h(c.name)+'</h3><div class="muted">'+h(c.cls)+' · level '+c.level+'</div><div>'+LABEL[c.status]+(c.reason?' <span class="muted small">('+h(c.reason)+')</span>':'')+'</div><button class="linkbtn" data-rm="'+c.id+'" type="button">Remove</button></div>').join(''):'<p class="muted">No characters yet.</p>';
-$('#s1').querySelector('[type=submit]').disabled=live.length>=d.max;}
+$('#s1').querySelector('[type=submit]').disabled=live.length>=d.max;}catch(x){showFail($('#chars'),x.message,load);}}
 $('#chars').addEventListener('click',async(e)=>{const b=e.target.closest('[data-rm]');if(!b||!confirm('Remove this character?'))return;try{await api('/api/characters/'+b.dataset.rm+'/remove',{method:'POST'});load();}catch(x){alert(x.message);}});
 const steps=(n)=>{for(const i of [1,2,3,4]){const el=$('#s'+i);el.hidden=i!==n;const li=document.querySelector('.steps [data-s="'+i+'"]');if(i===n)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current');li.classList.toggle('done',i<n);}};
 let claim=null;
@@ -230,10 +230,10 @@ export function charactersPage(env, ctx) {
 const S=${sNow};
 const LABEL={verified:'✓ Verified',waiting:'Waiting for review',rejected:'Not approved'};
 function state(c){if(c.status==='verified')return c.season===S?{t:'✓ Verified · Season '+c.season,c:'#6fcf8a'}:{t:'Season '+c.season+' — verify again for Season '+S,c:'#f0a35a'};return{t:LABEL[c.status]||c.status,c:c.status==='waiting'?'#f0a35a':'#9fa898'};}
-async function load(){const d=await api('/api/characters');const live=d.characters.filter((c)=>c.status==='verified'&&c.season===d.season||c.status==='waiting');
+async function load(){try{const d=await api('/api/characters');const live=d.characters.filter((c)=>c.status==='verified'&&c.season===d.season||c.status==='waiting');
 $('#count').textContent=live.filter((c)=>c.status==='verified').length+' of '+d.max+' verified';
 $('#chars').innerHTML=d.characters.length?d.characters.map((c)=>{const s=state(c);const lv=c.status==='verified'?'<span class="row" style="gap:6px;align-items:center"><span class="muted small">Lv.</span><input type="number" min="1" max="999" value="'+c.level+'" data-lv="'+c.id+'" style="width:76px;padding:6px 8px;border-radius:8px;border:1px solid rgba(232,195,90,.3);background:#0a1610;color:#f3ead2"><button class="linkbtn" data-save="'+c.id+'" type="button">Save</button></span>':'level '+c.level;
-return '<div class="card" style="--c:'+s.c+'"><h3>'+h(c.name)+'</h3><div class="muted">'+h(c.cls)+' · '+lv+'</div><div>'+s.t+(c.reason?' <span class="muted small">('+h(c.reason)+')</span>':'')+'</div><button class="linkbtn" data-rm="'+c.id+'" type="button">Remove</button></div>';}).join(''):'<p class="muted">No characters yet.</p>';}
+return '<div class="card" style="--c:'+s.c+'"><h3>'+h(c.name)+'</h3><div class="muted">'+h(c.cls)+' · '+lv+'</div><div>'+s.t+(c.reason?' <span class="muted small">('+h(c.reason)+')</span>':'')+'</div><button class="linkbtn" data-rm="'+c.id+'" type="button">Remove</button></div>';}).join(''):'<p class="muted">No characters yet.</p>';}catch(x){showFail($('#chars'),x.message,load);}}
 $('#chars').addEventListener('click',async(e)=>{const sv=e.target.closest('[data-save]');const rm=e.target.closest('[data-rm]');
 if(sv){const inp=document.querySelector('[data-lv="'+sv.dataset.save+'"]');try{await api('/api/characters/'+sv.dataset.save+'/level',{method:'POST',body:{level:+inp.value}});load();}catch(x){alert(x.message);}}
 else if(rm&&confirm('Remove this character?')){try{await api('/api/characters/'+rm.dataset.rm+'/remove',{method:'POST'});load();}catch(x){alert(x.message);}}});
@@ -297,8 +297,8 @@ ${own ? '' : ctx.user ? `<form id="cform" style="display:flex;flex-direction:col
   const script = `
 const PID=${JSON.stringify(id)};
 function starsHtml(n){var s='';for(var i=1;i<=5;i++)s+='<span style="color:'+(i<=n?'#e8c35a':'rgba(216,210,191,.3)')+'">★</span>';return s;}
-async function loadComments(){const d=await api('/api/users/'+PID+'/comments');const el=$('#comments');
-el.innerHTML=d.comments.length?d.comments.map((c)=>'<div class="comment"><span class="avatar sm" style="--c:#9fa898;flex:none">'+(c.avatar?'<img src="'+h(c.avatar)+'" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover">':h(c.author.charAt(0)))+'</span><div style="flex:1;min-width:0"><div class="small"><a href="'+RB.base+'/u/'+h(c.authorId)+'" style="color:#f3ead2">'+h(c.author)+'</a>'+(c.verified?' <span class="verified">✓ Verified</span>':'')+' <span class="muted">· '+ago2(c.at)+'</span>'+(c.mine?' <button class="linkbtn" data-del="'+c.id+'">Delete</button>':'')+'</div><div style="color:#d8d2bf;line-height:1.45;overflow-wrap:anywhere">'+h(c.body)+'</div></div></div>').join(''):'<p class="muted">No comments yet.</p>';}
+async function loadComments(){try{const d=await api('/api/users/'+PID+'/comments');const el=$('#comments');
+el.innerHTML=d.comments.length?d.comments.map((c)=>'<div class="comment"><span class="avatar sm" style="--c:#9fa898;flex:none">'+(c.avatar?'<img src="'+h(c.avatar)+'" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover">':h(c.author.charAt(0)))+'</span><div style="flex:1;min-width:0"><div class="small"><a href="'+RB.base+'/u/'+h(c.authorId)+'" style="color:#f3ead2">'+h(c.author)+'</a>'+(c.verified?' <span class="verified">✓ Verified</span>':'')+' <span class="muted">· '+ago2(c.at)+'</span>'+(c.mine?' <button class="linkbtn" data-del="'+c.id+'">Delete</button>':'')+'</div><div style="color:#d8d2bf;line-height:1.45;overflow-wrap:anywhere">'+h(c.body)+'</div></div></div>').join(''):'<p class="muted">No comments yet.</p>';}catch(x){showFail($('#comments'),x.message,loadComments);}}
 function ago2(t){const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':Math.round(m/1440)+' d ago';}
 $('#histbtn').addEventListener('click',async()=>{const el=$('#hist');if(!el.hidden){el.hidden=true;return;}el.hidden=false;el.innerHTML='<p class="muted">Loading…</p>';
 try{const d=await api('/api/users/'+PID+'/ratings');el.innerHTML=d.history.length?d.history.map((r)=>'<div class="histrow"><span class="stars" style="font-size:14px">'+starsHtml(r.stars)+'</span><span style="flex:1;min-width:0;color:#f3ead2">'+h(r.from)+(r.feedback?' <span class="muted small">— '+h(r.feedback)+'</span>':'')+'</span><span class="muted small">'+ago2(r.at)+'</span></div>').join(''):'<p class="muted">No ratings yet.</p>';}catch(x){el.innerHTML='<p class="err">'+h(x.message)+'</p>';}});
