@@ -9,5 +9,37 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+
+  // Room board (merged from the blythar-rooms worker): same D1 database and
+  // KV namespace, shared with the headless cron worker that still runs
+  // room-expiry reminders and price alerts.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "blythar-rooms",
+      "database_id": "4aa63e1b-8f50-4ffd-9ede-b2d57a4201a9",
+      "migrations_dir": "rooms/migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "SHOTS",
+      "id": "08bace0b59184fec8667a70ac53e64a2"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "BASE_PATH": "/rooms",
+    "SITE_URL": "https://blytharbazaar.com",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGzesF-kHEcVwjny",
+    "ADMIN_EMAILS": "krisadarkanddarker@gmail.com",
+    "SEASON": "11",
+    "EMAIL_FROM": "Blythar Bazaar <no-reply@blytharbazaar.com>",
+    "BOT_DAILY_LIMIT": "300",
+    "GOOGLE_CLIENT_ID": "984765046363-hsgnlt3lkl0ns383te961a3m3tp3l1tj.apps.googleusercontent.com",
+    "DISCORD_CLIENT_ID": "1582929756121211063"
   }
 }
