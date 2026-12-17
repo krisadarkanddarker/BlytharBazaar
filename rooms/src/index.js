@@ -7,6 +7,7 @@ import { characterRoutes } from './characters.js';
 import { profilePage, charactersPage } from './account-pages.js';
 import { socialRoutes } from './social.js';
 import { communityRoutes } from './community.js';
+import { pinRoutes } from './pins.js';
 import { friendsPage, notificationsPage } from './community-pages.js';
 import { sendRoomReminders } from './reminders.js';
 
@@ -83,6 +84,8 @@ async function route(req, env, ctx, url, path) {
   if (s) return s;
   const cm = await communityRoutes(req, env, ctx, url, path);
   if (cm) return cm;
+  const pn = await pinRoutes(req, env, ctx, url, path);
+  if (pn) return pn;
 
   if (path.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
   return notFoundPage(env, ctx);
