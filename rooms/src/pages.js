@@ -193,10 +193,10 @@ catch(x){document.getElementById('rv-err').textContent=x.message;b.disabled=fals
 show();}).catch(function(){});}catch(e){}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',reviewPopup);else reviewPopup();
 // Report modal: typed report with optional evidence files and a link.
-function reportModal(roomId){var bg=document.createElement('div');bg.className='modal-bg';
+function reportModal(roomId,userId,targetName){var bg=document.createElement('div');bg.className='modal-bg';
 bg.innerHTML='<div class="panel modal" role="dialog" aria-modal="true"><div class="eyebrow">REPORT</div><h2 style="font-size:24px;margin:6px 0">Report to moderators</h2>'+
 '<form id="rp-form" style="display:flex;flex-direction:column;gap:12px"><label>What happened?<select name="type" required><option value="">Pick a type</option><option>Harassment</option><option>Cheating or exploits</option><option>Spam</option><option>Inappropriate content</option><option>Room disruption</option><option>Other</option></select></label>'+
-'<label>Who or what is it about? (name, optional)<input type="text" name="targetName" maxlength="40" autocomplete="off"></label>'+
+'<label>Who or what is it about? (name, optional)<input type="text" name="targetName" maxlength="40" autocomplete="off" value="'+h(targetName||'')+'"></label>'+
 '<label>Details<textarea name="details" maxlength="1000" rows="4" placeholder="What happened, when, and where"></textarea></label>'+
 '<label>Link (optional, http/https)<input type="url" name="link" maxlength="300" placeholder="https://…"></label>'+
 '<label>Evidence (optional, up to 4 images or videos, 15 MB each)<input type="file" name="evidence" multiple accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"></label>'+
@@ -204,7 +204,7 @@ bg.innerHTML='<div class="panel modal" role="dialog" aria-modal="true"><div clas
 document.body.appendChild(bg);document.getElementById('rp-x').onclick=function(){bg.remove();};
 bg.addEventListener('click',function(e){if(e.target===bg)bg.remove();});
 document.getElementById('rp-form').addEventListener('submit',async function(e){e.preventDefault();var f=e.target;var err=document.getElementById('rp-err');err.textContent='';var btn=f.querySelector('[type=submit]');btn.disabled=true;
-var fd=new FormData();fd.set('type',f.type.value);fd.set('details',f.details.value);fd.set('link',f.link.value);fd.set('targetName',f.targetName.value);if(roomId)fd.set('roomId',roomId);
+var fd=new FormData();fd.set('type',f.type.value);fd.set('details',f.details.value);fd.set('link',f.link.value);fd.set('targetName',f.targetName.value);if(roomId)fd.set('roomId',roomId);if(userId)fd.set('targetUserId',userId);
 for(var i=0;i<f.evidence.files.length;i++)fd.append('evidence',f.evidence.files[i]);
 try{await fetch(RB.base+'/api/reports',{method:'POST',body:fd,credentials:'same-origin'}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'Report failed.');});});bg.remove();alert('Report sent. Thanks for helping keep the board clean.');}
 catch(x){err.textContent=x.message;btn.disabled=false;}});}
