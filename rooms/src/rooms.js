@@ -145,8 +145,15 @@ async function roomPlayers(env, seat, now) {
 
 export async function mySeat(env, ctx) {
   const now = Date.now();
+  // When the visitor is hosting, surface their live room so the board can pin it.
+  let hosting = null;
+  if (ctx.user) {
+    const hr = await env.DB.prepare(`SELECT r.*, (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id AND ${ACTIVE_SEAT}) AS taken, ${HOST_VERIFIED_SQL(season(env))} AS host_verified
+      FROM rooms r WHERE r.host_user_id = ? AND r.closed = 0 AND r.expires_at > ? ORDER BY r.created_at DESC LIMIT 1`).bind(ctx.user.id, now).first();
+    if (hr) hosting = publicRoom(hr, now);
+  }
   const s = await activeSeatFor(env, ctx.guest, now);
-  if (s) return json({ seat: { ...seatView(s, now), players: await roomPlayers(env, s, now) } });
+  if (s) return json({ seat: { ...seatView(s, now), players: await roomPlayers(env, s, now) }, hosting });
   // Tell the player why a recent seat ended, so a kick or a timeout isn't silent.
   const last = await env.DB.prepare(`SELECT s.status, s.deadline_at, s.updated_at, r.name AS room_name, r.team AS room_type, r.closed FROM seats s
       JOIN rooms r ON r.id = s.room_id WHERE s.guest = ? AND s.created_at > ? ORDER BY s.created_at DESC LIMIT 1`).bind(ctx.guest, now - 15 * 60 * 1000).first();
@@ -155,7 +162,7 @@ export async function mySeat(env, ctx) {
     const reason = last.status === 'kicked' ? 'kicked' : last.status === 'left' ? null : last.closed ? 'closed' : last.status === 'pending' ? 'timeout' : null;
     if (reason) ended = { reason, roomName: last.room_name || last.room_type };
   }
-  return json({ seat: null, ended });
+  return json({ seat: null, ended, hosting });
 }
 
 export async function takeSeat(req, env, ctx, roomId) {
