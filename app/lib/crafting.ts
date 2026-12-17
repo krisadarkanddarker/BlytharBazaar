@@ -112,10 +112,17 @@ export function loadCraftCatalog() {
   return catalogPromise;
 }
 
-// Watched craft recipe keys + profit history, persisted locally.
+// Watched craft item ids + profit history, persisted locally.
+// Legacy keys were `${merchantId}:${itemId}` — migrate to the bare item id.
 export const WATCH_KEY = 'bb_watched_crafts';
 export function loadWatchedCrafts(): string[] {
-  try { if (typeof localStorage === 'undefined') return []; const v = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const v = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]');
+    if (!Array.isArray(v)) return [];
+    const out = v.map((k: string) => (typeof k === 'string' && k.includes(':') ? k.slice(k.indexOf(':') + 1) : k));
+    return [...new Set(out)];
+  } catch { return []; }
 }
 export function saveWatchedCrafts(keys: string[]) {
   try { localStorage.setItem(WATCH_KEY, JSON.stringify(keys)); window.dispatchEvent(new Event('craft-watch-changed')); } catch { /* ignore */ }
@@ -138,8 +145,18 @@ export function pushCraftHistory(key: string, profit: number) {
   } catch { /* ignore */ }
 }
 
-// Market fair value via price-checks (cached upstream). Returns gold per unit.
-export type MarketInfo = { ask: number | null; fair: number | null; rarity?: string };
+// Market pricing via price-checks (cached upstream). `fair` is DarkerDB's
+// comparable-sales estimate (median-like); `ask` is the lowest live listing.
+export type MarketInfo = {
+  ask: number | null;
+  fair: number | null;
+  low?: number | null;
+  high?: number | null;
+  confidence?: string;
+  sample?: number;
+  basis?: string;
+  rarity?: string;
+};
 
 const marketCache = new Map<string, Promise<MarketInfo | null>>();
 export function marketInfo(itemId: string): Promise<MarketInfo | null> {
@@ -147,12 +164,21 @@ export function marketInfo(itemId: string): Promise<MarketInfo | null> {
   if (!p) {
     p = ddb(`v2/price-checks?item_id=${encodeURIComponent(itemId)}&locale=en`)
       .then(j => {
-        const v = bodyOf(j)?.valuation;
+        const b = bodyOf(j);
+        const v = b?.valuation;
         if (!v) return null;
-        const ask = typeof v.lowest_ask === 'number' && v.lowest_ask > 0 ? v.lowest_ask : null;
-        const fair = typeof v.fair_value === 'number' && v.fair_value > 0 ? v.fair_value : ask;
-        const rarity = bodyOf(j)?.item?.rarity || undefined;
-        return { ask, fair, rarity };
+        const num = (x: any) => (typeof x === 'number' && x > 0 ? x : null);
+        const ask = num(v.lowest_ask);
+        const fair = num(v.fair_value) ?? ask;
+        if (ask == null && fair == null) return { ask: null, fair: null, rarity: b?.item?.rarity || undefined };
+        return {
+          ask, fair,
+          low: num(v.low), high: num(v.high),
+          confidence: v.confidence || undefined,
+          sample: typeof v.sample_size === 'number' ? v.sample_size : undefined,
+          basis: v.basis || undefined,
+          rarity: b?.item?.rarity || undefined,
+        };
       })
       .catch(() => null);
     marketCache.set(itemId, p);
@@ -164,11 +190,11 @@ export function marketValue(itemId: string): Promise<number | null> {
   return marketInfo(itemId).then(m => m?.fair ?? null);
 }
 
-// Bulk market pricing with a localStorage cache (~10 min TTL) so repeat visits
+// Bulk market pricing with a localStorage cache (~30 min TTL) so repeat visits
 // and the home ticker don't re-hit the rate-limited upstream.
-const MKT_KEY = 'bb_craft_market_v1';
+const MKT_KEY = 'bb_craft_market_v2';
 const MKT_TTL = 30 * 60_000;
-type MktStore = { ts: number; data: Record<string, [number | null, number | null, string?]> };
+type MktStore = { ts: number; data: Record<string, [number | null, number | null, string?, string?, number?]> };
 function loadMktStore(): MktStore {
   try { if (typeof localStorage === 'undefined') return { ts: 0, data: {} }; const s = JSON.parse(localStorage.getItem(MKT_KEY) || '{}'); return { ts: s.ts || 0, data: s.data || {} }; } catch { return { ts: 0, data: {} }; }
 }
@@ -187,8 +213,8 @@ export async function loadMarketPrices(
   const fresh = Date.now() - store.ts < MKT_TTL;
   const queue = [...new Set(ids)].filter(id => {
     if (fresh && store.data[id]) {
-      const [ask, fair, rarity] = store.data[id];
-      out.set(id, { ask, fair, rarity });
+      const [ask, fair, rarity, confidence, sample] = store.data[id];
+      out.set(id, { ask, fair, rarity, confidence, sample });
       return false;
     }
     return true;
@@ -204,7 +230,7 @@ export async function loadMarketPrices(
       const info = await marketInfo(id);
       if (info) {
         out.set(id, info);
-        store.data[id] = [info.ask, info.fair, info.rarity];
+        store.data[id] = [info.ask, info.fair, info.rarity, info.confidence, info.sample];
       }
       done++;
       sinceReport++;
@@ -221,10 +247,18 @@ export async function loadMarketPrices(
 // Cost/value maps built from everything in the localStorage cache (any age) —
 // used so craft-cost recursion sees market prices fetched by any page visit.
 export function cachedMarketMaps(): { cost: Map<string, number>; fair: Map<string, number> } {
+  const infos = cachedMarketInfos();
+  return { cost: marketCostMap(infos), fair: marketFairMap(infos) };
+}
+
+// Full MarketInfo for every cached item (any age) — keeps rarity/confidence.
+export function cachedMarketInfos(): Map<string, MarketInfo> {
   const store = loadMktStore();
   const infos = new Map<string, MarketInfo>();
-  for (const [id, [ask, fair, rarity]] of Object.entries(store.data)) infos.set(id, { ask, fair, rarity });
-  return { cost: marketCostMap(infos), fair: marketFairMap(infos) };
+  for (const [id, [ask, fair, rarity, confidence, sample]] of Object.entries(store.data)) {
+    infos.set(id, { ask, fair, rarity, confidence, sample });
+  }
+  return infos;
 }
 
 // All item ids a catalog touches (results + materials).
@@ -269,6 +303,9 @@ export function craftCosts(
   const src = new Map<string, string>();
   const unknown = new Set<string>();
   const byResult = catalog.byResult;
+  // Gold coins are a craft material but have no market listing — 1 coin = 1g.
+  unit.set(GOLD, 1);
+  src.set(GOLD, 'gold');
 
   const cost = (id: string, depth: number): number | null => {
     if (unit.has(id)) return unit.get(id)!;
@@ -280,7 +317,7 @@ export function craftCosts(
     if (mb != null && mb > 0) opts.push({ v: mb, s: 'merchant' });
     const recs = byResult.get(id);
     if (recs) {
-      for (const r of recs.slice(0, 3)) {
+      for (const r of recs) {
         let total = 0;
         let ok = true;
         for (const m of r.materials) {
@@ -306,6 +343,17 @@ export function craftCosts(
   return { unit, src, unknown };
 }
 
+// Rarity is encoded in the item id suffix: _1001 poor … _8001 artifact
+// (same codes Item Check uses). No suffix means the base/common item.
+const RARITY_BY_CODE: Record<string, string> = {
+  '1001': 'poor', '2001': 'common', '3001': 'uncommon', '4001': 'rare',
+  '5001': 'epic', '6001': 'legendary', '7001': 'unique', '8001': 'artifact',
+};
+export function rarityFromId(itemId: string): string | undefined {
+  const m = /_(\d{4})$/.exec(itemId || '');
+  return m ? RARITY_BY_CODE[m[1]] : undefined;
+}
+
 export type Profit = {
   recipe: Recipe;
   matCost: number;
@@ -314,6 +362,11 @@ export type Profit = {
   margin: number; // profit / revenue
   missing: Mat[]; // materials with no resolvable cost
   valueSrc: string;
+  // Market valuation metadata for the result (when priced via market).
+  confidence?: string;
+  sample?: number;
+  low?: number | null;
+  high?: number | null;
 };
 
 export function recipeProfit(
@@ -321,6 +374,7 @@ export function recipeProfit(
   costs: CostMaps,
   prices: PriceMaps,
   marketFair?: Map<string, number>,
+  info?: MarketInfo | null,
 ): Profit {
   let matCost = 0;
   const missing: Mat[] = [];
@@ -329,11 +383,103 @@ export function recipeProfit(
     if (c == null) missing.push(m);
     else matCost += c * m.amount;
   }
-  // Revenue: market fair value first, merchant sell-back as fallback.
+  // Revenue: market fair value (comparable-sales median) first, merchant
+  // sell-back as fallback. Rolls decide the real sale price, so we surface
+  // the estimate's confidence/sample alongside it.
   const mv = marketFair?.get(r.resultId);
   const ms = prices.sell.get(r.resultId);
   const revenue = mv ?? ms ?? 0;
   const valueSrc = mv != null ? 'market' : ms != null ? 'merchant' : 'none';
   const profit = revenue - matCost;
-  return { recipe: r, matCost, revenue, profit, margin: revenue > 0 ? profit / revenue : 0, missing, valueSrc };
+  return {
+    recipe: r, matCost, revenue, profit,
+    margin: revenue > 0 ? profit / revenue : 0, missing, valueSrc,
+    confidence: valueSrc === 'market' ? info?.confidence : undefined,
+    sample: valueSrc === 'market' ? info?.sample : undefined,
+    low: valueSrc === 'market' ? info?.low : undefined,
+    high: valueSrc === 'market' ? info?.high : undefined,
+  };
+}
+
+// Cheapest recipe for an item across all merchants (by resolved material cost).
+export function bestRecipeFor(
+  itemId: string,
+  cat: { byResult: Map<string, Recipe[]> },
+  costs: CostMaps,
+): Recipe | null {
+  const recs = cat.byResult.get(itemId) || [];
+  let best: Recipe | null = null;
+  let bestCost = Infinity;
+  for (const r of recs) {
+    let sum = 0, ok = true;
+    for (const m of r.materials) {
+      const c = costs.unit.get(m.itemId);
+      if (c == null) { ok = false; break; }
+      sum += c * m.amount;
+    }
+    if (ok && sum < bestCost) { bestCost = sum; best = r; }
+  }
+  return best;
+}
+
+// One node in the "what gets turned into what" tree. `children` only expands
+// when crafting is the cheapest way to get that material; `craftCost`/`buyCost`
+// always show the alternatives so the UI can compare.
+export type CraftNode = {
+  itemId: string;
+  name: string;
+  icon?: string;
+  qty: number;
+  unit: number | null;      // chosen cost per unit
+  src: string | null;       // 'market' | 'merchant' | 'craft'
+  buyCost: number | null;   // best non-craft price per unit
+  craftCost: number | null; // cheapest craft cost per unit (if craftable)
+  recipe?: Recipe;          // recipe achieving craftCost
+  children: CraftNode[];
+};
+
+export function craftTree(
+  itemId: string,
+  name: string,
+  icon: string | undefined,
+  qty: number,
+  cat: { byResult: Map<string, Recipe[]>; prices: PriceMaps },
+  costs: CostMaps,
+  market?: Map<string, number>,
+  depth = 0,
+  seen = new Set<string>(),
+  forceCraft = false,
+): CraftNode {
+  const unit = costs.unit.get(itemId) ?? null;
+  const src = costs.src.get(itemId) ?? null;
+  const buyOpts = [cat.prices.buy.get(itemId), market?.get(itemId)].filter((v): v is number => v != null && v > 0);
+  const buyCost = buyOpts.length ? Math.min(...buyOpts) : null;
+
+  let craftCost: number | null = null;
+  let recipe: Recipe | undefined;
+  const recs = cat.byResult.get(itemId) || [];
+  if (depth < 6) {
+    let bestSum = Infinity;
+    for (const r of recs) {
+      let sum = 0, ok = true;
+      for (const m of r.materials) {
+        const c = costs.unit.get(m.itemId);
+        if (c == null) { ok = false; break; }
+        sum += c * m.amount;
+      }
+      if (ok && sum < bestSum) { bestSum = sum; recipe = r; }
+    }
+    if (recipe) craftCost = bestSum;
+  }
+
+  const children: CraftNode[] = [];
+  const expand = (src === 'craft' || forceCraft) && recipe && depth < 6 && !seen.has(itemId);
+  if (expand) {
+    const next = new Set(seen);
+    next.add(itemId);
+    for (const m of recipe!.materials) {
+      children.push(craftTree(m.itemId, m.name, m.icon, m.amount, cat, costs, market, depth + 1, next));
+    }
+  }
+  return { itemId, name, icon, qty, unit, src, buyCost, craftCost, recipe, children };
 }

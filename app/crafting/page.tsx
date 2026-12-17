@@ -5,7 +5,8 @@ import Header from '../components/Header';
 import LoadError from '../components/LoadError';
 import {
   loadCraftCatalog, craftCosts, recipeProfit, marketInfo, loadMarketPrices,
-  catalogItemIds, cachedMarketMaps,
+  catalogItemIds, cachedMarketMaps, cachedMarketInfos,
+  craftTree, rarityFromId, type CraftNode,
   loadWatchedCrafts, saveWatchedCrafts, loadCraftHistory, pushCraftHistory,
   type Recipe, type Profit, type CostMaps, type MarketInfo,
 } from '../lib/crafting';
@@ -20,9 +21,11 @@ const RARITY_TEXT: Record<string, string> = {
   poor: '#6b7280', common: '#d1d5db', uncommon: '#86efac', rare: '#7dd3fc',
   epic: '#c4b5fd', legendary: '#fdba74', unique: '#fde047', artifact: '#f87171',
 };
-// Craft result ids carry a rarity/variant suffix ("..._2001"); strip it to group
-// the same item across rarities.
-const archOf = (itemId: string) => itemId.replace(/_\d+$/, '');
+// Craft result ids carry a rarity suffix ("..._4001" = rare); strip only the
+// known codes so genuinely different items never merge.
+const archOf = (itemId: string) => itemId.replace(/_(1001|2001|3001|4001|5001|6001|7001|8001)$/, '');
+const rarOf = (itemId: string, infos?: Map<string, MarketInfo>) =>
+  rarityFromId(itemId) || infos?.get(itemId)?.rarity;
 
 type Catalog = NonNullable<Awaited<ReturnType<typeof loadCraftCatalog>>>;
 
@@ -73,17 +76,127 @@ function useMarket(ids: string[] | null) {
   return { infos, progress, costMap: merged.cost, fairMap: merged.fair };
 }
 
+// ---------- craft detail (crafting line tree) ----------
+
+const CONF_COLOR: Record<string, string> = { low: '#f87171', medium: '#e8c35a', high: '#6fcf8a' };
+
+function CraftNodeRow({ node, depth }: { node: CraftNode; depth: number }) {
+  const total = node.unit != null ? node.unit * node.qty : null;
+  const craftTotal = node.craftCost != null ? node.craftCost * node.qty : null;
+  const buyTotal = node.buyCost != null ? node.buyCost * node.qty : null;
+  const cheaper = craftTotal != null && buyTotal != null ? (craftTotal <= buyTotal ? 'craft' : 'buy') : null;
+  return (
+    <div>
+      <div className="flex items-center gap-2 px-2 py-1 rounded hover:bg-white/5" style={{ marginLeft: depth * 18 }}>
+        {node.icon && <img src={node.icon} alt="" className="w-6 h-6 object-contain shrink-0" />}
+        <span className="text-sm text-[#f3ecd0] flex-1 min-w-0 truncate">
+          {node.name}{node.qty !== 1 ? <span className="text-white/40"> ×{node.qty}</span> : null}
+        </span>
+        <span className="text-xs text-white/50 tabular-nums shrink-0">
+          {node.src === 'craft' && craftTotal != null ? `craft ~${Math.round(craftTotal)}g` : total != null ? `~${Math.round(total)}g` : 'price?'}
+        </span>
+        {node.src && <span className="text-[10px] px-1.5 py-0.5 rounded border border-white/15 text-white/45 shrink-0">{SRC_LABEL[node.src] || node.src}</span>}
+      </div>
+      {node.children.length === 0 && craftTotal != null && buyTotal != null && Math.abs(craftTotal - buyTotal) > 1 && (
+        <p className="text-[10px] text-white/35 px-2" style={{ marginLeft: depth * 18 + 8 }}>
+          {cheaper === 'craft' ? `crafting ~${Math.round(craftTotal)}g beats buying ~${Math.round(buyTotal)}g` : `buying ~${Math.round(buyTotal)}g beats crafting ~${Math.round(craftTotal)}g`}
+        </p>
+      )}
+      {node.children.map((c, i) => <CraftNodeRow key={c.itemId + i} node={c} depth={depth + 1} />)}
+    </div>
+  );
+}
+
+function CraftDetail({ cat, costs, market, infos, recipe, profit, onClose }: {
+  cat: Catalog;
+  costs: CostMaps;
+  market: Map<string, number>;
+  infos: Map<string, MarketInfo>;
+  recipe: Recipe;
+  profit: Profit | null;
+  onClose: () => void;
+}) {
+  const root = useMemo(
+    () => craftTree(recipe.resultId, recipe.resultName, recipe.resultIcon, 1, cat, costs, market, 0, new Set(), true),
+    [recipe, cat, costs, market],
+  );
+  const info = infos.get(recipe.resultId);
+  const rar = rarOf(recipe.resultId, infos);
+  const craftCost = root.craftCost ?? profit?.matCost ?? null;
+  const buyAlt = root.buyCost;
+  return (
+    <div className="fixed inset-0 z-[9998] bg-black/75 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" onClick={onClose}>
+      <div className="bb-panel rounded-xl w-full max-w-2xl my-4 p-4" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {recipe.resultIcon && <img src={recipe.resultIcon} alt="" className="w-12 h-12 object-contain" />}
+            <div className="min-w-0">
+              <h3 className="text-[#f3ecd0] font-bold text-xl truncate capitalize" style={{ fontFamily: 'Cinzel, serif', color: RARITY_TEXT[rar || ''] || '#f3ecd0' }}>{recipe.resultName}</h3>
+              <p className="text-xs text-white/50">Crafted at <b className="text-[#e8c35a]">{recipe.merchantName}</b>{rar ? ` · ${rar}` : ''}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="text-white/50 hover:text-white text-2xl leading-none" aria-label="Close">×</button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 text-center">
+          <div className="rounded-lg bg-white/5 py-2"><p className="text-[10px] uppercase tracking-wider text-white/40">Craft cost</p><p className="text-[#f3ecd0] font-bold tabular-nums">{craftCost != null ? `~${Math.round(craftCost)}g` : '—'}</p></div>
+          <div className="rounded-lg bg-white/5 py-2"><p className="text-[10px] uppercase tracking-wider text-white/40">Median value</p><p className="text-[#f3ecd0] font-bold tabular-nums">{profit?.revenue ? `~${Math.round(profit.revenue)}g` : '—'}</p></div>
+          <div className="rounded-lg bg-white/5 py-2"><p className="text-[10px] uppercase tracking-wider text-white/40">Profit</p>
+            <p className={`font-bold tabular-nums ${profit && profit.profit > 0 ? 'text-green-400' : profit && profit.profit < 0 ? 'text-red-400' : 'text-yellow-300'}`}>{profit && craftCost != null ? `${profit.profit > 0 ? '+' : ''}${Math.round(profit.profit)}g` : '—'}</p></div>
+          <div className="rounded-lg bg-white/5 py-2"><p className="text-[10px] uppercase tracking-wider text-white/40">Confidence</p>
+            <p className="font-bold capitalize" style={{ color: CONF_COLOR[profit?.confidence || ''] || '#9ca3af' }}>{profit?.confidence || '—'}</p></div>
+        </div>
+
+        {info && (
+          <p className="text-[11px] text-white/45 mb-3">
+            Median estimate {info.low != null && info.high != null ? `${Math.round(info.low)}–${Math.round(info.high)}g range · ` : ''}
+            {info.sample != null ? `${info.sample} comparable sale${info.sample === 1 ? '' : 's'}` : ''}
+            {info.basis ? ` · ${String(info.basis).replace(/_/g, ' ')}` : ''}
+            {buyAlt != null ? ` · market floor ~${Math.round(buyAlt)}g` : ''}
+          </p>
+        )}
+        {buyAlt != null && craftCost != null && (
+          <p className="text-xs text-white/60 mb-3">
+            {buyAlt <= craftCost
+              ? <>Buying this outright (~{Math.round(buyAlt)}g) is <b className="text-green-400">cheaper than crafting</b> (~{Math.round(craftCost)}g).</>
+              : <>Crafting (~{Math.round(craftCost)}g) beats buying (~{Math.round(buyAlt)}g) by <b className="text-green-400">{Math.round(buyAlt - craftCost)}g</b>.</>}
+          </p>
+        )}
+
+        <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Crafting line</p>
+        <div className="rounded-lg border border-white/10 bg-white/[0.02] py-1">
+          <CraftNodeRow node={root} depth={0} />
+        </div>
+        <p className="text-[10px] text-white/35 mt-2">Costs use the cheapest source per material — market ask, merchant price, or crafting it yourself. Crafted gear sells by rolls, so treat the median as a guide, not a guarantee.</p>
+      </div>
+    </div>
+  );
+}
+
 // ---------- calculator ----------
 
 function Calculator({ cat }: { cat: Catalog }) {
   const [q, setQ] = useState('');
   const [arch, setArch] = useState('');
   const [selKey, setSelKey] = useState('');
+  const [showLine, setShowLine] = useState(false);
+  const group = useMemo(() => (arch ? cat.recipes.filter(r => archOf(r.resultId) === arch) : []), [cat, arch]);
+  // Price the transitive closure: a craftable material's own materials count too
+  // (ore inside the ingot inside the gauntlet), or deep chains show "price?".
   const ids = useMemo(() => {
-    if (!arch) return null;
-    const group = cat.recipes.filter(r => archOf(r.resultId) === arch);
-    return [...new Set(group.flatMap(r => [r.resultId, ...r.materials.map(m => m.itemId)]))];
-  }, [cat, arch]);
+    if (!group.length) return null;
+    const seen = new Set<string>();
+    const queue = group.flatMap(r => [r.resultId, ...r.materials.map(m => m.itemId)]);
+    while (queue.length) {
+      const id = queue.shift()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const r of cat.byResult.get(id) || []) {
+        for (const m of r.materials) if (!seen.has(m.itemId)) queue.push(m.itemId);
+      }
+    }
+    return [...seen];
+  }, [cat, group]);
   const { infos, costMap, fairMap } = useMarket(ids);
   // Throttle the full-catalog cost recompute to every 4s (see Scanner).
   const mapsRef = useRef({ cost: costMap, fair: fairMap });
@@ -111,9 +224,8 @@ function Calculator({ cat }: { cat: Catalog }) {
       .slice(0, 12);
   }, [cat, q]);
 
-  const group = useMemo(() => (arch ? cat.recipes.filter(r => archOf(r.resultId) === arch) : []), [cat, arch]);
   const sel = group.find(r => r.key === selKey) || group[0] || null;
-  const p = useMemo(() => (sel ? recipeProfit(sel, costs, cat.prices, snap.fair) : null), [sel, costs, cat, snap.fair]);
+  const p = useMemo(() => (sel ? recipeProfit(sel, costs, cat.prices, snap.fair, infos.get(sel.resultId)) : null), [sel, costs, cat, snap.fair, infos]);
   const info = (id: string) => infos.get(id);
 
   const copyList = () => {
@@ -159,13 +271,16 @@ function Calculator({ cat }: { cat: Catalog }) {
                 <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: 'Cinzel, serif' }}>{sel.resultName}</h3>
                 <p className="text-xs text-white/50">Crafted at <b className="text-[#e8c35a]">{sel.merchantName}</b> · market value ~{p.revenue ? `${Math.round(p.revenue)}g` : 'unknown'}</p>
               </div>
-              <button onClick={copyList} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs font-bold hover:bg-[#e6c65a]/10">Copy buy list</button>
+              <div className="flex gap-2">
+                <button onClick={() => setShowLine(true)} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs font-bold hover:bg-[#e6c65a]/10">Crafting line</button>
+                <button onClick={copyList} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs font-bold hover:bg-[#e6c65a]/10">Copy buy list</button>
+              </div>
             </div>
 
             {group.length > 1 && (
               <div className="flex flex-wrap gap-1.5">
                 {group.map((r, i) => {
-                  const rar = infos.get(r.resultId)?.rarity;
+                  const rar = rarOf(r.resultId, infos);
                   const active = sel?.key === r.key;
                   const col = rar ? RARITY_TEXT[rar] : '#e8c35a';
                   return (
@@ -209,7 +324,9 @@ function Calculator({ cat }: { cat: Catalog }) {
 
             <div className="bb-panel p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               <div><p className="text-[10px] uppercase tracking-wider text-white/40">Craft cost</p><p className="text-[#f3ecd0] font-bold tabular-nums">{p.missing.length ? '—' : `~${Math.round(p.matCost)}g`}</p></div>
-              <div><p className="text-[10px] uppercase tracking-wider text-white/40">Market value</p><p className="text-[#f3ecd0] font-bold tabular-nums">{p.revenue ? `~${Math.round(p.revenue)}g` : '—'}</p></div>
+              <div><p className="text-[10px] uppercase tracking-wider text-white/40">Median value</p>
+                <p className="text-[#f3ecd0] font-bold tabular-nums">{p.revenue ? `~${Math.round(p.revenue)}g` : '—'}</p>
+                {p.confidence && <p className="text-[9px] capitalize" style={{ color: CONF_COLOR[p.confidence] || '#9ca3af' }}>{p.confidence}{p.sample != null ? ` · ${p.sample} sales` : ''}</p>}</div>
               <div><p className="text-[10px] uppercase tracking-wider text-white/40">Profit / craft</p>
                 <p className={`font-bold tabular-nums ${p.profit > 0 ? 'text-green-400' : p.profit < 0 ? 'text-red-400' : 'text-yellow-300'}`}>{p.missing.length ? '—' : `${p.profit > 0 ? '+' : ''}${Math.round(p.profit)}g`}</p></div>
               <div><p className="text-[10px] uppercase tracking-wider text-white/40">Margin</p>
@@ -218,16 +335,29 @@ function Calculator({ cat }: { cat: Catalog }) {
 
             {(() => {
               const buyPrice = cat.prices.buy.get(sel.resultId);
-              if (buyPrice == null || p.missing.length) return null;
-              const diff = buyPrice - p.matCost;
-              return (
-                <p className="text-sm text-white/60">
+              const ask = info(sel.resultId)?.ask;
+              if (p.missing.length) return null;
+              const lines: React.ReactNode[] = [];
+              if (buyPrice != null) {
+                const diff = buyPrice - p.matCost;
+                lines.push(<p key="m" className="text-sm text-white/60">
                   {sel.merchantName} sells this for <b className="text-[#f3ecd0]">{Math.round(buyPrice)}g</b> —{' '}
                   {diff > 0 ? <>buying it is <b className="text-green-400">{Math.round(diff)}g cheaper</b> than crafting.</> : <>crafting saves <b className="text-green-400">{Math.round(-diff)}g</b> vs merchant price.</>}
-                </p>
-              );
+                </p>);
+              }
+              if (ask != null) {
+                const diff = ask - p.matCost;
+                lines.push(<p key="a" className="text-sm text-white/60">
+                  Market floor (lowest ask) is <b className="text-[#f3ecd0]">{Math.round(ask)}g</b> —{' '}
+                  {diff > 0 ? <>buying a rolled copy is <b className="text-green-400">{Math.round(diff)}g cheaper</b> than crafting.</> : <>crafting costs <b className="text-green-400">{Math.round(-diff)}g less</b> than the market floor.</>}
+                </p>);
+              }
+              return lines.length ? <>{lines}</> : null;
             })()}
           </div>
+        )}
+        {sel && p && showLine && (
+          <CraftDetail cat={cat} costs={costs} market={snap.cost} infos={infos} recipe={sel} profit={p} onClose={() => setShowLine(false)} />
         )}
       </div>
     </div>
@@ -281,35 +411,50 @@ function Scanner({ cat }: { cat: Catalog }) {
   const profits = useMemo(() => {
     // While market prices stream in, fall back to merchant buy/sell so rows
     // are never empty — market values simply take over as they arrive.
-    return cat.recipes.map(r => recipeProfit(r, costs, cat.prices, snap.fair));
-  }, [cat, costs, snap.fair]);
+    return cat.recipes.map(r => recipeProfit(r, costs, cat.prices, snap.fair, infos.get(r.resultId)));
+  }, [cat, costs, snap.fair, infos]);
+
+  // One card per item: the same result craftable at several merchants collapses
+  // to its most profitable recipe. Watch keys are item ids, not recipes.
+  const bestByItem = useMemo(() => {
+    const m = new Map<string, Profit>();
+    for (const p of profits) {
+      const cur = m.get(p.recipe.resultId);
+      if (!cur || p.profit > cur.profit) m.set(p.recipe.resultId, p);
+    }
+    return m;
+  }, [profits]);
+  const merchantsOf = (itemId: string) =>
+    [...new Set((cat.byResult.get(itemId) || []).map(r => r.merchantName))].sort();
 
   // Record history for watched crafts as profits update.
   useEffect(() => {
     for (const k of watched) {
-      const p = profits.find(x => x.recipe.key === k);
+      const p = bestByItem.get(k);
       if (p && !p.missing.length) pushCraftHistory(k, p.profit);
     }
     setHistory(loadCraftHistory());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profits, watched]);
+  }, [bestByItem, watched]);
 
   const merchants = useMemo(() => [...new Set(cat.recipes.map(r => r.merchantName))].sort(), [cat]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    let list = profits.filter(p => !p.missing.length && p.revenue > 0);
-    if (merchant) list = list.filter(p => p.recipe.merchantName === merchant);
+    let list = [...bestByItem.values()].filter(p => !p.missing.length && p.revenue > 0);
+    if (merchant) list = list.filter(p => p.recipe.merchantName === merchant || merchantsOf(p.recipe.resultId).includes(merchant));
     if (profitFilter === 'win') list = list.filter(p => p.profit > 0);
     else if (profitFilter === 'even') list = list.filter(p => p.profit === 0);
     else if (profitFilter === 'lose') list = list.filter(p => p.profit < 0);
-    if (term) list = list.filter(p => p.recipe.resultName.toLowerCase().includes(term) || p.recipe.merchantName.toLowerCase().includes(term));
+    if (term) list = list.filter(p => p.recipe.resultName.toLowerCase().includes(term) || merchantsOf(p.recipe.resultId).some(m => m.toLowerCase().includes(term)));
     return list.sort((a, b) => b.profit - a.profit || b.margin - a.margin);
-  }, [profits, q, merchant, profitFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bestByItem, q, merchant, profitFilter, cat]);
 
+  const [detail, setDetail] = useState<{ recipe: Recipe; profit: Profit } | null>(null);
   const pricedCount = infos.size;
-  const toggleWatch = (key: string) => {
-    const next = watched.includes(key) ? watched.filter(k => k !== key) : [...watched, key];
+  const toggleWatch = (itemId: string) => {
+    const next = watched.includes(itemId) ? watched.filter(k => k !== itemId) : [...watched, itemId];
     saveWatchedCrafts(next);
     setWatched(next);
   };
@@ -339,12 +484,15 @@ function Scanner({ cat }: { cat: Catalog }) {
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
         {rows.map(p => {
-          const hist = (history[p.recipe.key] || []).map(x => x.p);
+          const itemId = p.recipe.resultId;
+          const hist = (history[itemId] || []).map(x => x.p);
           const profitable = p.profit > 0;
-          const watchedIt = watched.includes(p.recipe.key);
+          const watchedIt = watched.includes(itemId);
+          const mnames = merchantsOf(itemId);
           return (
-            <div key={p.recipe.key} className={`bb-panel bb-card p-3 flex flex-col items-center text-center gap-1.5 relative ${watchedIt ? 'border-[#e8c35a]/60' : ''}`}>
-              <button onClick={() => toggleWatch(p.recipe.key)} title={watchedIt ? 'Stop watching' : 'Watch this craft'}
+            <div key={itemId} onClick={() => setDetail({ recipe: p.recipe, profit: p })}
+              className={`bb-panel bb-card p-3 flex flex-col items-center text-center gap-1.5 relative cursor-pointer hover:border-[#e6c65a]/50 transition-colors ${watchedIt ? 'border-[#e8c35a]/60' : ''}`}>
+              <button onClick={e => { e.stopPropagation(); toggleWatch(itemId); }} title={watchedIt ? 'Stop watching' : 'Watch this craft'}
                 className={`absolute top-2 right-2 w-6 h-6 rounded-full border text-xs font-bold leading-none ${watchedIt ? 'bg-[#e8c35a] text-[#14110a] border-[#e8c35a]' : 'border-white/20 text-white/40 hover:border-[#e8c35a] hover:text-[#e8c35a]'}`}>
                 {watchedIt ? '★' : '☆'}
               </button>
@@ -352,14 +500,15 @@ function Scanner({ cat }: { cat: Catalog }) {
                 ? <img src={p.recipe.resultIcon} alt="" className="w-16 h-16 object-contain icon-halo" />
                 : <span className="w-16 h-16 rounded bg-white/5" />}
               {(() => {
-                const rar = infos.get(p.recipe.resultId)?.rarity;
+                const rar = rarOf(itemId, infos);
                 return (
                   <p className="text-sm font-bold leading-tight line-clamp-2 capitalize" style={{ color: rar ? RARITY_TEXT[rar] || '#f3ecd0' : '#f3ecd0' }}>
                     {p.recipe.resultName}{rar ? ` · ${rar}` : ''}
                   </p>
                 );
               })()}
-              <p className="text-[10px] text-white/40">{p.recipe.merchantName}</p>
+              <p className="text-[10px] text-white/40">{mnames.join(', ')}</p>
+              {p.confidence && <p className="text-[9px] capitalize" style={{ color: CONF_COLOR[p.confidence] || '#9ca3af' }}>{p.confidence} confidence{p.sample != null ? ` · ${p.sample} sales` : ''}</p>}
               <Sparkline series={hist} w={104} h={22} />
               <div className="flex items-baseline gap-2 mt-0.5">
                 <span className="text-[10px] text-white/40 tabular-nums">{Math.round(p.matCost)}g →</span>
@@ -373,7 +522,10 @@ function Scanner({ cat }: { cat: Catalog }) {
         })}
       </div>
       {rows.length === 0 && !progress && <p className="text-white/40 italic text-center py-10">No crafts match — market prices are still loading or everything is unpriced.</p>}
-      {rows.length > 0 && <p className="text-white/35 text-xs text-center mt-4">Click ☆ to watch a craft — it appears on the home page ticker.</p>}
+      {rows.length > 0 && <p className="text-white/35 text-xs text-center mt-4">Click a card for the crafting line · ☆ watches it on the home page ticker.</p>}
+      {detail && (
+        <CraftDetail cat={cat} costs={costs} market={snap.cost} infos={infos} recipe={detail.recipe} profit={detail.profit} onClose={() => setDetail(null)} />
+      )}
     </div>
   );
 }

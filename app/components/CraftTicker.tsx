@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   loadCraftCatalog, craftCosts, recipeProfit, loadMarketPrices,
-  marketCostMap, marketFairMap,
+  cachedMarketMaps,
   loadWatchedCrafts, loadCraftHistory, pushCraftHistory,
 } from '../lib/crafting';
+import type { Recipe, Profit } from '../lib/crafting';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -27,24 +28,46 @@ export default function CraftTicker() {
     computing.current = true;
     try {
       const cat = await loadCraftCatalog();
-      const infos = await loadMarketPrices(
-        [...new Set(keys.flatMap(k => {
-          const r = cat.recipes.find(x => x.key === k);
-          return r ? [r.resultId, ...r.materials.map(m => m.itemId)] : [];
-        }))],
-      );
-      const costs = craftCosts(cat, marketCostMap(infos));
-      const fair = marketFairMap(infos);
+      // Watch keys are item ids — price the transitive closure of every recipe
+      // variant's materials (ore inside the ingot inside the gauntlet).
+      const needed = new Set<string>();
+      const queue = [...keys];
+      while (queue.length) {
+        const id = queue.shift()!;
+        if (needed.has(id)) continue;
+        needed.add(id);
+        for (const r of cat.byResult.get(id) || []) {
+          for (const m of r.materials) if (!needed.has(m.itemId)) queue.push(m.itemId);
+        }
+      }
+      const infos = await loadMarketPrices([...needed]);
+      // Merge the localStorage cache so craftable intermediates see every price
+      // ever fetched, not just this watch list's ids.
+      const cm = cachedMarketMaps();
+      for (const [id, i] of infos) {
+        const c = i.ask ?? i.fair;
+        if (c != null) cm.cost.set(id, c);
+        const f = i.fair ?? i.ask;
+        if (f != null) cm.fair.set(id, f);
+      }
+      const costs = craftCosts(cat, cm.cost);
+      const fair = cm.fair;
       const out: Row[] = [];
-      for (const k of keys) {
-        const r = cat.recipes.find(x => x.key === k);
-        if (!r) continue;
-        const p = recipeProfit(r, costs, cat.prices, fair);
-        if (p.missing.length) continue;
-        pushCraftHistory(k, p.profit);
+      for (const id of keys) {
+        const recs = cat.byResult.get(id) || [];
+        if (!recs.length) continue;
+        let best: { r: Recipe; p: Profit } | null = null;
+        for (const r of recs) {
+          const p = recipeProfit(r, costs, cat.prices, fair, infos.get(r.resultId));
+          if (p.missing.length) continue;
+          if (!best || p.profit > best.p.profit) best = { r, p };
+        }
+        if (!best) continue;
+        pushCraftHistory(id, best.p.profit);
+        const merchants = [...new Set(recs.map(r => r.merchantName))].sort().join(', ');
         out.push({
-          key: k, name: r.resultName, merchant: r.merchantName, profit: p.profit,
-          icon: r.resultIcon, hist: (loadCraftHistory()[k] || []).map(x => x.p),
+          key: id, name: best.r.resultName, merchant: merchants, profit: best.p.profit,
+          icon: best.r.resultIcon, hist: (loadCraftHistory()[id] || []).map(x => x.p),
         });
       }
       setRows(out);
