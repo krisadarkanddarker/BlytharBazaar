@@ -1,22 +1,44 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Header from '../components/Header';
+
+const SORTS = [
+  { v: 'new', label: 'Newest' },
+  { v: 'old', label: 'Oldest' },
+  { v: 'cost', label: 'Cheapest' },
+  { v: 'costdesc', label: 'Priciest' },
+  { v: 'gs', label: 'Highest gear score' },
+];
 
 export default function CommunityKits() {
   const [kits, setKits] = useState<any[] | null>(null);
+  const [classes, setClasses] = useState<string[]>([]);
+  const [q, setQ] = useState('');
+  const [cls, setCls] = useState('');
+  const [sort, setSort] = useState('new');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const params = (p: number) => {
+    const s = new URLSearchParams({ page: String(p) });
+    if (q.trim()) s.set('q', q.trim());
+    if (cls) s.set('cls', cls);
+    if (sort !== 'new') s.set('sort', sort);
+    return s;
+  };
 
   const load = async (p: number, append = false) => {
     if (append) setLoadingMore(true);
     try {
-      const r = await fetch(`/rooms/api/kits?page=${p}`);
+      const r = await fetch(`/rooms/api/kits?${params(p)}`);
       const d = r.ok ? await r.json() : { kits: [] };
       setKits(prev => append ? [...(prev || []), ...(d.kits || [])] : (d.kits || []));
       setHasMore(!!d.hasMore);
       setPage(p + 1);
+      if (d.classes) setClasses(d.classes);
     } catch {
       if (!append) setKits([]);
     } finally {
@@ -24,7 +46,13 @@ export default function CommunityKits() {
     }
   };
 
-  useEffect(() => { load(1); }, []);
+  // Reload from page 1 whenever filters change (debounced for typing).
+  useEffect(() => {
+    if (debounce.current) clearTimeout(debounce.current);
+    debounce.current = setTimeout(() => { setKits(null); load(1); }, q ? 350 : 0);
+    return () => { if (debounce.current) clearTimeout(debounce.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, cls, sort]);
 
   const useKit = async (id: string) => {
     try {
@@ -34,20 +62,38 @@ export default function CommunityKits() {
     } catch { /* ignore */ }
   };
 
+  const inputCls = 'px-3 py-2 bg-[#0a1610] border border-[#e8c35a]/40 rounded-lg text-sm text-[#f3ead2] placeholder-white/30 focus:outline-none focus:border-[#e8c35a]';
+
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
       <div className="max-w-[1200px] mx-auto relative z-10">
         <Header />
-        <header className="mb-8 text-center">
+        <header className="mb-6 text-center">
           <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Community Kits</h1>
           <p className="text-[#bea8f2] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Loadouts players built and published</p>
           <a href="/kit-builder" className="inline-block px-5 py-2 rounded border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/20 transition-colors">Create a kit</a>
         </header>
 
+        <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
+          <input
+            value={q}
+            onChange={e => setQ(e.target.value)}
+            placeholder="Search by name…"
+            className={`${inputCls} w-56`}
+          />
+          <select value={cls} onChange={e => setCls(e.target.value)} className={inputCls}>
+            <option value="">All classes</option>
+            {classes.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select value={sort} onChange={e => setSort(e.target.value)} className={inputCls}>
+            {SORTS.map(s => <option key={s.v} value={s.v}>{s.label}</option>)}
+          </select>
+        </div>
+
         {kits === null ? (
           <p className="text-center text-white/50">Loading…</p>
         ) : kits.length === 0 ? (
-          <p className="text-center text-white/40 italic">No kits published yet — build one in the Kit Builder and hit Publish kit.</p>
+          <p className="text-center text-white/40 italic">{q || cls ? 'No kits match those filters.' : 'No kits published yet — build one in the Kit Builder and hit Publish kit.'}</p>
         ) : (
           <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
