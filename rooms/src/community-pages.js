@@ -69,8 +69,23 @@ export function notificationsPage(env, ctx) {
 const KIND=${JSON.stringify(KIND_LABEL)};
 function ago2(t){const m=Math.round((Date.now()-t)/60000);if(m<1)return'just now';if(m<60)return m+'m ago';const h2=Math.round(m/60);if(h2<24)return h2+'h ago';return Math.round(h2/24)+'d ago';}
 async function load(){try{const d=await api('/api/me/notifications');
-$('#notifs').innerHTML=d.notifications.length?d.notifications.map((n)=>'<div class="row" style="justify-content:space-between;gap:12px;padding:10px 4px;border-bottom:1px solid rgba(232,195,90,.12)'+(n.read?'':';background:rgba(232,195,90,.06)')+'"><div style="min-width:0"><span class="tag plain" style="margin-right:8px">'+h(KIND[n.kind]||n.kind)+'</span><span style="color:#f3ead2">'+h(n.text)+'</span></div><span class="row" style="gap:10px;flex:none"><span class="muted small">'+ago2(n.at)+'</span>'+(n.link?'<a class="linkbtn" href="'+h(n.link)+'">Open</a>':'')+'</span></div>').join(''):'<p class="muted">Nothing yet — friend requests, messages and room updates show up here.</p>';}catch(x){showFail($('#notifs'),x.message,load);}}
-$('#readall').addEventListener('click',async()=>{try{await api('/api/me/notifications/read',{method:'POST',body:{all:true}});load();document.querySelectorAll('[data-notifcount]').forEach((el)=>{el.hidden=true;});}catch(x){alert(x.message);}});
+$('#notifs').innerHTML=d.notifications.length?d.notifications.map((n)=>'<div class="notif" data-id="'+n.id+'" data-read="'+(n.read?1:0)+'" style="border-bottom:1px solid rgba(232,195,90,.12);cursor:pointer'+(n.read?'':';background:rgba(232,195,90,.06)')+'">'
++'<div class="row" style="justify-content:space-between;gap:12px;padding:10px 4px">'
++'<div style="min-width:0"><span class="tag plain" style="margin-right:8px">'+h(KIND[n.kind]||n.kind)+'</span>'
++'<span class="ntext" style="color:#f3ead2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">'+h(n.text)+'</span></div>'
++'<span class="row" style="gap:10px;flex:none;align-items:center"><span class="muted small">'+ago2(n.at)+'</span><span class="muted small" aria-hidden="true">▾</span></span></div>'
++'<div class="nexp" hidden style="display:flex;gap:12px;align-items:center;padding:0 4px 10px">'
++'<span class="muted small">'+(n.read?'Read':'New')+' · '+ago2(n.at)+(n.read?' · deletes 48h after reading':'')+'</span>'
++(n.link?'<a class="linkbtn" href="'+h(n.link)+'">Open →</a>':'')
++'</div></div>').join(''):'<p class="muted">Nothing yet — friend requests, messages and room updates show up here.</p>';bumpUnread(d.unread);}catch(x){showFail($('#notifs'),x.message,load);}}
+function bumpUnread(n){document.querySelectorAll('[data-notifcount]').forEach((el)=>{el.textContent=n;el.hidden=n<1;});}
+$('#notifs').addEventListener('click',async(e)=>{const a=e.target.closest('a');if(a)return;const row=e.target.closest('.notif');if(!row)return;
+const exp=row.querySelector('.nexp');const opening=exp.hasAttribute('hidden');exp.toggleAttribute('hidden',!opening);
+if(opening&&row.dataset.read!=='1'){row.dataset.read='1';
+try{await api('/api/me/notifications/read',{method:'POST',body:{id:Number(row.dataset.id)}});}catch(x){}
+row.style.background='';const t=row.querySelector('.ntext');if(t)t.style.webkitLineClamp='';
+document.querySelectorAll('[data-notifcount]').forEach((el)=>{const n=Math.max(0,(parseInt(el.textContent,10)||1)-1);el.textContent=n;el.hidden=n<1;});}});
+$('#readall').addEventListener('click',async()=>{try{await api('/api/me/notifications/read',{method:'POST',body:{all:true}});load();bumpUnread(0);}catch(x){alert(x.message);}});
 load();`;
   return layout(env, ctx, { title: 'Notifications', nonce, body, script, active: 'account' });
 }

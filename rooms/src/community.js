@@ -355,6 +355,9 @@ async function apiKitUpdate(req, env, ctx, id) {
 
 async function apiNotificationsGet(env, ctx, url) {
   needUser(ctx);
+  // Read notifications are mail: they self-destruct 48h after being opened.
+  await env.DB.prepare('DELETE FROM notifications WHERE user_id = ? AND read_at IS NOT NULL AND read_at < ?')
+    .bind(ctx.user.id, Date.now() - 48 * 60 * 60 * 1000).run();
   const unreadOnly = url.searchParams.get('unread') === '1';
   const { results } = await env.DB.prepare(`SELECT id, kind, text, link, created_at, read_at FROM notifications
     WHERE user_id = ?${unreadOnly ? ' AND read_at IS NULL' : ''} ORDER BY id DESC LIMIT 50`).bind(ctx.user.id).all();

@@ -9,6 +9,9 @@ const ALERT_MAX_FETCHES = 80; // market lookups per run, to stay polite to the A
 
 export async function sendRoomReminders(env) {
   const now = Date.now();
+  // Read notifications are mail: purge anything opened more than 48h ago.
+  await env.DB.prepare('DELETE FROM notifications WHERE read_at IS NOT NULL AND read_at < ?')
+    .bind(now - 48 * 60 * 60 * 1000).run().catch(() => {});
   // ~30 minutes left: expires within the next 35 min but more than 12 min away.
   const soon = await env.DB.prepare(`SELECT r.id, r.name, r.mode, r.team, r.map, r.code, r.expires_at, u.email, u.email_prefs
     FROM rooms r JOIN users u ON u.id = r.host_user_id
