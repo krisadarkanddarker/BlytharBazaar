@@ -16,6 +16,13 @@ const inputCls = 'px-3 py-2 bg-[#0a1610] border border-[#e8c35a]/40 rounded-lg t
 const chip = (active: boolean) =>
   `px-3 py-1 rounded-full text-xs font-bold border transition-colors ${active ? 'bg-[#e8c35a] text-[#14110a] border-[#e8c35a]' : 'bg-white/5 border-white/15 text-white/70 hover:border-white/30'}`;
 const SRC_LABEL: Record<string, string> = { market: 'market', merchant: 'merchant', craft: 'craftable' };
+const RARITY_TEXT: Record<string, string> = {
+  poor: '#6b7280', common: '#d1d5db', uncommon: '#86efac', rare: '#7dd3fc',
+  epic: '#c4b5fd', legendary: '#fdba74', unique: '#fde047', artifact: '#f87171',
+};
+// Craft result ids carry a rarity/variant suffix ("..._2001"); strip it to group
+// the same item across rarities.
+const archOf = (itemId: string) => itemId.replace(/_\d+$/, '');
 
 type Catalog = NonNullable<Awaited<ReturnType<typeof loadCraftCatalog>>>;
 
@@ -70,8 +77,13 @@ function useMarket(ids: string[] | null) {
 
 function Calculator({ cat }: { cat: Catalog }) {
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState<Recipe | null>(null);
-  const ids = useMemo(() => (sel ? [sel.resultId, ...sel.materials.map(m => m.itemId)] : null), [sel]);
+  const [arch, setArch] = useState('');
+  const [selKey, setSelKey] = useState('');
+  const ids = useMemo(() => {
+    if (!arch) return null;
+    const group = cat.recipes.filter(r => archOf(r.resultId) === arch);
+    return [...new Set(group.flatMap(r => [r.resultId, ...r.materials.map(m => m.itemId)]))];
+  }, [cat, arch]);
   const { infos, costMap, fairMap } = useMarket(ids);
   // Throttle the full-catalog cost recompute to every 4s (see Scanner).
   const mapsRef = useRef({ cost: costMap, fair: fairMap });
@@ -83,14 +95,24 @@ function Calculator({ cat }: { cat: Catalog }) {
   }, []);
   const costs = useMemo(() => craftCosts(cat, snap.cost), [cat, snap.cost]);
 
+  // Search results are grouped by item archetype — rarities merge into one row.
   const results = useMemo(() => {
     const term = q.trim().toLowerCase();
-    if (!term) return [];
-    return cat.recipes
-      .filter(r => r.resultName.toLowerCase().includes(term) || r.resultId.toLowerCase().includes(term.replace(/\s+/g, '_')))
+    const m = new Map<string, Recipe[]>();
+    for (const r of cat.recipes) {
+      if (term && !r.resultName.toLowerCase().includes(term) && !r.resultId.toLowerCase().includes(term.replace(/\s+/g, '_'))) continue;
+      const k = archOf(r.resultId);
+      const l = m.get(k) || [];
+      l.push(r);
+      m.set(k, l);
+    }
+    return [...m.entries()]
+      .map(([k, rs]) => ({ arch: k, recipes: rs, name: rs[0].resultName }))
       .slice(0, 12);
   }, [cat, q]);
 
+  const group = useMemo(() => (arch ? cat.recipes.filter(r => archOf(r.resultId) === arch) : []), [cat, arch]);
+  const sel = group.find(r => r.key === selKey) || group[0] || null;
   const p = useMemo(() => (sel ? recipeProfit(sel, costs, cat.prices, snap.fair) : null), [sel, costs, cat, snap.fair]);
   const info = (id: string) => infos.get(id);
 
@@ -110,13 +132,16 @@ function Calculator({ cat }: { cat: Catalog }) {
       <div className="lg:col-span-2">
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search a craftable item — lockpicks, potions, arrows…" className={`${inputCls} w-full mb-3`} />
         <div className="space-y-1 max-h-[520px] overflow-y-auto pr-1">
-          {results.map(r => (
-            <button key={r.key} onClick={() => setSel(r)}
-              className={`w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${sel?.key === r.key ? 'border-[#e8c35a] bg-[#e8c35a]/10' : 'border-white/10 bg-white/[0.03] hover:border-white/25'}`}>
-              {r.resultIcon && <img src={r.resultIcon} alt="" className="w-8 h-8 object-contain shrink-0" />}
+          {results.map(g => (
+            <button key={g.arch} onClick={() => { setArch(g.arch); setSelKey(g.recipes[0].key); }}
+              className={`w-full text-left flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${arch === g.arch ? 'border-[#e8c35a] bg-[#e8c35a]/10' : 'border-white/10 bg-white/[0.03] hover:border-white/25'}`}>
+              {g.recipes[0].resultIcon && <img src={g.recipes[0].resultIcon} alt="" className="w-8 h-8 object-contain shrink-0" />}
               <span className="min-w-0 flex-1">
-                <span className="block text-sm text-[#f3ecd0] truncate">{r.resultName}</span>
-                <span className="block text-[11px] text-white/40">{r.merchantName}</span>
+                <span className="block text-sm text-[#f3ecd0] truncate">{g.name}</span>
+                <span className="block text-[11px] text-white/40">
+                  {[...new Set(g.recipes.map(r => r.merchantName))].join(', ')}
+                  {g.recipes.length > 1 ? ` · ${g.recipes.length} rarities` : ''}
+                </span>
               </span>
             </button>
           ))}
@@ -136,6 +161,23 @@ function Calculator({ cat }: { cat: Catalog }) {
               </div>
               <button onClick={copyList} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs font-bold hover:bg-[#e6c65a]/10">Copy buy list</button>
             </div>
+
+            {group.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                {group.map((r, i) => {
+                  const rar = infos.get(r.resultId)?.rarity;
+                  const active = sel?.key === r.key;
+                  const col = rar ? RARITY_TEXT[rar] : '#e8c35a';
+                  return (
+                    <button key={r.key} onClick={() => setSelKey(r.key)}
+                      className={`px-3 py-1 rounded-full text-xs font-bold border capitalize transition-colors ${active ? 'text-[#14110a]' : 'bg-white/5 border-white/15 text-white/70 hover:border-white/30'}`}
+                      style={active ? { background: col, borderColor: col } : { color: col, borderColor: `${col}55` }}>
+                      {rar || `variant ${i + 1}`}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="bb-panel p-4">
               <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Materials</p>
@@ -309,7 +351,14 @@ function Scanner({ cat }: { cat: Catalog }) {
               {p.recipe.resultIcon
                 ? <img src={p.recipe.resultIcon} alt="" className="w-16 h-16 object-contain icon-halo" />
                 : <span className="w-16 h-16 rounded bg-white/5" />}
-              <p className="text-[#f3ecd0] font-bold text-sm leading-tight line-clamp-2">{p.recipe.resultName}</p>
+              {(() => {
+                const rar = infos.get(p.recipe.resultId)?.rarity;
+                return (
+                  <p className="text-sm font-bold leading-tight line-clamp-2 capitalize" style={{ color: rar ? RARITY_TEXT[rar] || '#f3ecd0' : '#f3ecd0' }}>
+                    {p.recipe.resultName}{rar ? ` · ${rar}` : ''}
+                  </p>
+                );
+              })()}
               <p className="text-[10px] text-white/40">{p.recipe.merchantName}</p>
               <Sparkline series={hist} w={104} h={22} />
               <div className="flex items-baseline gap-2 mt-0.5">

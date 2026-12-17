@@ -139,7 +139,7 @@ export function pushCraftHistory(key: string, profit: number) {
 }
 
 // Market fair value via price-checks (cached upstream). Returns gold per unit.
-export type MarketInfo = { ask: number | null; fair: number | null };
+export type MarketInfo = { ask: number | null; fair: number | null; rarity?: string };
 
 const marketCache = new Map<string, Promise<MarketInfo | null>>();
 export function marketInfo(itemId: string): Promise<MarketInfo | null> {
@@ -151,7 +151,8 @@ export function marketInfo(itemId: string): Promise<MarketInfo | null> {
         if (!v) return null;
         const ask = typeof v.lowest_ask === 'number' && v.lowest_ask > 0 ? v.lowest_ask : null;
         const fair = typeof v.fair_value === 'number' && v.fair_value > 0 ? v.fair_value : ask;
-        return { ask, fair };
+        const rarity = bodyOf(j)?.item?.rarity || undefined;
+        return { ask, fair, rarity };
       })
       .catch(() => null);
     marketCache.set(itemId, p);
@@ -167,7 +168,7 @@ export function marketValue(itemId: string): Promise<number | null> {
 // and the home ticker don't re-hit the rate-limited upstream.
 const MKT_KEY = 'bb_craft_market_v1';
 const MKT_TTL = 30 * 60_000;
-type MktStore = { ts: number; data: Record<string, [number | null, number | null]> };
+type MktStore = { ts: number; data: Record<string, [number | null, number | null, string?]> };
 function loadMktStore(): MktStore {
   try { if (typeof localStorage === 'undefined') return { ts: 0, data: {} }; const s = JSON.parse(localStorage.getItem(MKT_KEY) || '{}'); return { ts: s.ts || 0, data: s.data || {} }; } catch { return { ts: 0, data: {} }; }
 }
@@ -186,8 +187,8 @@ export async function loadMarketPrices(
   const fresh = Date.now() - store.ts < MKT_TTL;
   const queue = [...new Set(ids)].filter(id => {
     if (fresh && store.data[id]) {
-      const [ask, fair] = store.data[id];
-      out.set(id, { ask, fair });
+      const [ask, fair, rarity] = store.data[id];
+      out.set(id, { ask, fair, rarity });
       return false;
     }
     return true;
@@ -203,7 +204,7 @@ export async function loadMarketPrices(
       const info = await marketInfo(id);
       if (info) {
         out.set(id, info);
-        store.data[id] = [info.ask, info.fair];
+        store.data[id] = [info.ask, info.fair, info.rarity];
       }
       done++;
       sinceReport++;
@@ -222,7 +223,7 @@ export async function loadMarketPrices(
 export function cachedMarketMaps(): { cost: Map<string, number>; fair: Map<string, number> } {
   const store = loadMktStore();
   const infos = new Map<string, MarketInfo>();
-  for (const [id, [ask, fair]] of Object.entries(store.data)) infos.set(id, { ask, fair });
+  for (const [id, [ask, fair, rarity]] of Object.entries(store.data)) infos.set(id, { ask, fair, rarity });
   return { cost: marketCostMap(infos), fair: marketFairMap(infos) };
 }
 
