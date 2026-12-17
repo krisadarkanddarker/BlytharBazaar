@@ -72,7 +72,7 @@ function dedupe(list: Marker[]): Marker[] {
 }
 const spawnsPath = (id: string) => `v2/modules/${encodeURIComponent(id)}/spawns?limit=200`;
 
-const ZOOM_MIN = 0.5;
+const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 4;
 
 
@@ -163,6 +163,21 @@ export default function MapPage() {
       const fx = (el.scrollLeft + px) / prev, fy = (el.scrollTop + py) / prev;
       requestAnimationFrame(() => { el.scrollLeft = fx * z - px; el.scrollTop = fy * z - py; });
     }
+  }, []);
+
+  // The rooms grid inside the board, measured to zoom so every room fits.
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  // Zoom so the whole grid of rooms fits in the board box (at most 100%, which
+  // already fits the width), then go back to the top-left.
+  const fitAll = useCallback(() => {
+    const el = boardRef.current, g = gridRef.current;
+    if (!el || !g) return;
+    const h1 = g.offsetHeight / zoomRef.current; // grid height at 100%
+    const room = el.clientHeight - 12; // box height minus its padding
+    const z = h1 > 0 ? Math.min(1, Math.max(ZOOM_MIN, Math.floor((room / h1) * 100) / 100)) : 1;
+    zoomRef.current = z;
+    setZoom(z);
+    requestAnimationFrame(() => { el.scrollLeft = 0; el.scrollTop = 0; });
   }, []);
 
   // Ctrl + scroll (and trackpad pinch, which arrives as ctrl + wheel) zooms the board;
@@ -435,6 +450,14 @@ export default function MapPage() {
   // floor's total room area (a 2x2 room counts as 4).
   const floorArea = floorRooms.reduce((n, m) => n + Math.max(1, m.size_x || 1) * Math.max(1, m.size_y || 1), 0);
   const cols = Math.max(2, Math.ceil(Math.sqrt(floorArea)));
+  // Open each map, floor and room selection zoomed to fit every room.
+  const layoutKey = `${cols}|${floorRooms.map(m => m.id).join(',')}`;
+  useEffect(() => {
+    if (!boardEl || !floorRooms.length) return;
+    const id = requestAnimationFrame(fitAll);
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardEl, layoutKey, fitAll]);
   // Room names grow a little as you zoom in, so they stay readable.
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
   // Symbols get smaller on screen as you zoom in, so close-up rooms aren't covered.
@@ -1052,7 +1075,7 @@ export default function MapPage() {
                   <SmallBtn onClick={() => zoomTo(zoom / 1.25)} label="Zoom out">−</SmallBtn>
                   <span className="w-12 text-center text-[#f3ecd0]">{Math.round(zoom * 100)}%</span>
                   <SmallBtn onClick={() => zoomTo(zoom * 1.25)} label="Zoom in">+</SmallBtn>
-                  <SmallBtn onClick={() => zoomTo(1)}>Fit</SmallBtn>
+                  <SmallBtn onClick={fitAll}>Fit</SmallBtn>
                   <span className="w-full text-white/40 text-[11px]">{wide ? 'Ctrl + scroll or pinch to zoom, drag to move around.' : 'Pinch to zoom, drag to move around.'}</span>
                 </div>
                 {floorRooms.length === 0 ? (
@@ -1071,6 +1094,7 @@ export default function MapPage() {
                   >
                   <div style={{ containerType: 'inline-size', width: `${zoom * 100}%`, margin: zoom < 1 ? '0 auto' : undefined }}>
                     <div
+                      ref={gridRef}
                       className="grid gap-1.5"
                       style={{
                         gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
