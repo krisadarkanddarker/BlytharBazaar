@@ -57,6 +57,8 @@ export interface Attrs {
   moveSpeedPenalty: number;   // negative move speed (armor debuffs)
   moveSpeedPct: number;       // move_speed_bonus rolls
   enchant: Record<string, number>; // flat enchantment stats keyed by slug
+  baseHealth?: number | null;        // class base health (DarkerDB classes.stats.base_health)
+  baseHealthRating?: number | null;  // health rating of the class's own base attributes
 }
 
 export const ATTR_KEYS = ['strength', 'vigor', 'agility', 'dexterity', 'will', 'knowledge', 'resourcefulness'] as const;
@@ -196,7 +198,12 @@ export function computeStats(a: Attrs): { title: string; rows: StatRow[] }[] {
   const healthRating = str * 0.25 + vig * 0.75;
   const actionRating = agi * 0.25 + dex * 0.75;
   const interactRating = dex * 0.25 + res * 0.75;
-  const baseHealth = (baseHealthCurve(healthRating) + 25 + (ench.max_health ?? ench.additional_health ?? 0)) * (1 + (ench.max_health_bonus ?? 0) / 100);
+  // Health anchors to the class's real base_health when known; attribute-driven
+  // HP above/below the class's own base attributes shifts it via the curve.
+  const healthBase = a.baseHealth != null && a.baseHealthRating != null
+    ? a.baseHealth + (baseHealthCurve(healthRating) - baseHealthCurve(a.baseHealthRating))
+    : baseHealthCurve(healthRating) + 25;
+  const baseHealth = (healthBase + (ench.max_health ?? ench.additional_health ?? 0)) * (1 + (ench.max_health_bonus ?? 0) / 100);
   // Cap positive move speed at 330, then apply gear penalties so debuffs always subtract
   const moveSpeedTotal = Math.min(330, (300 + moveSpeedFromAgi(agi) + a.moveSpeedFlat) * (1 + (a.moveSpeedPct + (ench.move_speed_bonus ?? 0)) / 100)) + a.moveSpeedPenalty;
   const memCapBonus = ench.memory_capacity_bonus ?? ench.memory_cap_bonus ?? 0;
@@ -256,7 +263,7 @@ export function computeStats(a: Attrs): { title: string; rows: StatRow[] }[] {
         { label: 'Persuasiveness', value: `${Math.round(persuasivenessCurve(res) * 10) / 10}` },
         { label: 'Buff Duration Bonus', value: pct(buffDurCurve(will) + (ench.buff_duration_bonus ?? 0)) },
         { label: 'Debuff Duration Reduction', value: pct(-(debuffDurCurve(will) - (ench.debuff_duration_reduction ?? ench.debuff_duration_bonus ?? 0))) },
-        { label: 'Cooldown Reduction Bonus', value: pct(Math.min(65, cooldownCurve(res) + (ench.cooldown_reduction ?? 0))) },
+        { label: 'Cooldown Reduction Bonus', value: pct(Math.min(65, cooldownCurve(res) + (ench.cooldown_reduction ?? 0) + (ench.cooldown_reduction_bonus ?? 0))) },
       ],
     },
     {
@@ -267,15 +274,15 @@ export function computeStats(a: Attrs): { title: string; rows: StatRow[] }[] {
         { label: 'Headshot Damage Reduction', value: pct(ench.headshot_damage_reduction ?? 0) },
         { label: 'Projectile Damage Reduction', value: pct(ench.projectile_damage_reduction ?? 0) },
         {
-          label: 'Physical Damage Reduction', value: pct(Math.min(65, physDRCurve(armorRating))),
-          sub: [{ label: 'From Armor Rating', value: `${armorRating} (${pct(physDRCurve(armorRating))})` }, { label: 'From Bonuses', value: pct(ench.physical_damage_reduction_bonus ?? 0) }],
+          label: 'Physical Damage Reduction', value: pct(Math.min(65, physDRCurve(armorRating) + (ench.physical_damage_reduction_bonus ?? 0) + (ench.physical_damage_reduction ?? 0))),
+          sub: [{ label: 'From Armor Rating', value: `${armorRating} (${pct(physDRCurve(armorRating))})` }, { label: 'From Bonuses', value: pct((ench.physical_damage_reduction_bonus ?? 0) + (ench.physical_damage_reduction ?? 0)) }],
         },
         {
-          label: 'Magical Damage Reduction', value: pct(Math.min(65, magicDRCurve(magicResist))),
-          sub: [{ label: 'From Magic Resistance', value: `${Math.round(magicResist)} (${pct(magicDRCurve(magicResist))})` }, { label: 'From Bonuses', value: pct(ench.magical_damage_reduction_bonus ?? 0) }],
+          label: 'Magical Damage Reduction', value: pct(Math.min(65, magicDRCurve(magicResist) + (ench.magical_damage_reduction_bonus ?? 0) + (ench.magical_damage_reduction ?? 0))),
+          sub: [{ label: 'From Magic Resistance', value: `${Math.round(magicResist)} (${pct(magicDRCurve(magicResist))})` }, { label: 'From Bonuses', value: pct((ench.magical_damage_reduction_bonus ?? 0) + (ench.magical_damage_reduction ?? 0)) }],
         },
-        { label: 'Undead Damage Reduction', value: `${ench.undead_damage_reduction ?? 0}` },
-        { label: 'Demon Damage Reduction', value: `${ench.demon_damage_reduction ?? 0}` },
+        { label: 'Undead Damage Reduction', value: pct(ench.undead_damage_reduction ?? 0) },
+        { label: 'Demon Damage Reduction', value: pct(ench.demon_damage_reduction ?? 0) },
       ],
     },
     {
@@ -283,23 +290,23 @@ export function computeStats(a: Attrs): { title: string; rows: StatRow[] }[] {
       rows: [
         { label: 'Headshot Damage Bonus', value: pct(ench.headshot_damage_bonus ?? 0) },
         {
-          label: 'Physical Power Bonus', value: pct(physPowerBonus(physPower) + (ench.physical_power_bonus ?? ench.physical_damage_bonus ?? 0)),
-          sub: [{ label: 'From Physical Power', value: `${physPower} (${pct(physPowerBonus(physPower))})` }, { label: 'From Bonuses', value: pct(ench.physical_power_bonus ?? ench.physical_damage_bonus ?? 0) }],
+          label: 'Physical Power Bonus', value: pct(physPowerBonus(physPower) + (ench.physical_power_bonus ?? 0) + (ench.physical_damage_bonus ?? 0)),
+          sub: [{ label: 'From Physical Power', value: `${physPower} (${pct(physPowerBonus(physPower))})` }, { label: 'From Bonuses', value: pct((ench.physical_power_bonus ?? 0) + (ench.physical_damage_bonus ?? 0)) }],
         },
         {
-          label: 'Magic Power Bonus', value: pct(magicPowerBonus(magicPower) + (ench.magic_power_bonus ?? ench.magical_damage_bonus ?? 0)),
-          sub: [{ label: 'From Magic Power', value: `${magicPower} (${pct(magicPowerBonus(magicPower))})` }, { label: 'From Bonuses', value: pct(ench.magic_power_bonus ?? ench.magical_damage_bonus ?? 0) }],
+          label: 'Magic Power Bonus', value: pct(magicPowerBonus(magicPower) + (ench.magic_power_bonus ?? 0) + (ench.magical_power_bonus ?? 0) + (ench.magical_damage_bonus ?? 0)),
+          sub: [{ label: 'From Magic Power', value: `${magicPower} (${pct(magicPowerBonus(magicPower))})` }, { label: 'From Bonuses', value: pct((ench.magic_power_bonus ?? 0) + (ench.magical_power_bonus ?? 0) + (ench.magical_damage_bonus ?? 0)) }],
         },
-        { label: 'Undead Damage Bonus', value: `${ench.undead_damage_bonus ?? 0}` },
-        { label: 'Demon Damage Bonus', value: `${ench.demon_damage_bonus ?? 0}` },
+        { label: 'Undead Damage Bonus', value: pct(ench.undead_damage_bonus ?? 0) },
+        { label: 'Demon Damage Bonus', value: pct(ench.demon_damage_bonus ?? 0) },
         { label: 'True Physical Damage', value: `${ench.true_physical_damage ?? 0}` },
         { label: 'True Magical Damage', value: `${ench.true_magical_damage ?? 0}` },
         { label: 'Additional Physical Damage', value: `${ench.additional_physical_damage ?? 0}` },
         { label: 'Additional Magical Damage', value: `${ench.additional_magical_damage ?? 0}` },
-        { label: 'Weapon Damage', value: `${ench.weapon_damage ?? 0}` },
+        { label: 'Weapon Damage', value: `${(ench.weapon_damage ?? 0) + (ench.additional_weapon_damage ?? 0)}` },
         { label: 'Impact Power', value: `${ench.impact_power ?? 0}` },
         { label: 'Impact Resistance', value: `${ench.impact_resistance ?? 0}` },
-        { label: 'Backstab Power', value: `${ench.physical_backstab_power ?? 0}` },
+        { label: 'Backstab Power', value: `${ench.physical_backstab_power ?? ench.backstab_power ?? 0}` },
         { label: 'Ammo Count', value: `${ench.ammo_count ?? 0}` },
       ],
     },

@@ -12,12 +12,24 @@ const SORTS = [
   { v: 'gs', label: 'Highest gear score' },
 ];
 
+function timeAgo(ms: number): string {
+  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60); if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60); if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24); if (d < 30) return `${d}d ago`;
+  const mo = Math.floor(d / 30); if (mo < 12) return `${mo}mo ago`;
+  return `${Math.floor(mo / 12)}y ago`;
+}
+
 export default function CommunityKits() {
   const [kits, setKits] = useState<any[] | null>(null);
   const [classes, setClasses] = useState<string[]>([]);
+  const [gamemodes, setGamemodes] = useState<string[]>([]);
   const [tagCounts, setTagCounts] = useState<{ tag: string; count: number }[]>([]);
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('');
+  const [gm, setGm] = useState('');
   const [tag, setTag] = useState('');
   const [sort, setSort] = useState('new');
   const [page, setPage] = useState(1);
@@ -30,6 +42,7 @@ export default function CommunityKits() {
     const s = new URLSearchParams({ page: String(p) });
     if (q.trim()) s.set('q', q.trim());
     if (cls) s.set('cls', cls);
+    if (gm) s.set('gm', gm);
     if (tag) s.set('tag', tag);
     if (sort !== 'new') s.set('sort', sort);
     return s;
@@ -46,6 +59,7 @@ export default function CommunityKits() {
       setPage(p + 1);
       setLoadErr(false);
       if (d.classes) setClasses(d.classes);
+      if (d.gamemodes) setGamemodes(d.gamemodes);
     } catch {
       if (!append) { setKits([]); setLoadErr(true); }
     } finally {
@@ -64,7 +78,7 @@ export default function CommunityKits() {
     debounce.current = setTimeout(() => { setKits(null); load(1); }, q ? 350 : 0);
     return () => { if (debounce.current) clearTimeout(debounce.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, cls, tag, sort]);
+  }, [q, cls, gm, tag, sort]);
 
   const useKit = async (id: string) => {
     try {
@@ -107,6 +121,10 @@ export default function CommunityKits() {
             <option value="">All classes</option>
             {classes.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
+          <select value={gm} onChange={e => setGm(e.target.value)} className={inputCls}>
+            <option value="">All gamemodes</option>
+            {gamemodes.map(g => <option key={g} value={g}>{g}</option>)}
+          </select>
           <select value={sort} onChange={e => setSort(e.target.value)} className={inputCls}>
             {SORTS.map(s => <option key={s.v} value={s.v}>{s.label}</option>)}
           </select>
@@ -115,7 +133,7 @@ export default function CommunityKits() {
         {tagCounts.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 mb-6">
             <button onClick={() => setTag('')} className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${!tag ? 'bg-[#bea8f2]/30 border-[#bea8f2] text-[#e6dcff]' : 'bg-white/5 border-white/15 text-white/70 hover:border-[#bea8f2]/60 hover:text-[#e6dcff]'}`}>All</button>
-            {tagCounts.slice(0, 20).map(t => tagChip(t.tag, tag === t.tag, t.count))}
+            {tagCounts.slice(0, 10).map(t => tagChip(t.tag, tag === t.tag, t.count))}
           </div>
         )}
         {tag && !tagCounts.some(t => t.tag === tag) && (
@@ -132,7 +150,7 @@ export default function CommunityKits() {
           <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {kits.map(k => (
-                <div key={k.id} className="rounded-xl border border-white/10 bg-[#0f1d15]/95 p-4 flex flex-col gap-2">
+                <div key={k.id} className="bb-panel bb-card p-4 flex flex-col gap-2">
                   <div className="flex items-center gap-3">
                     {k.posterAvatar
                       ? <img src={k.posterAvatar} className="w-9 h-9 rounded-full object-cover border border-[#bea8f2]/40" alt="" />
@@ -145,7 +163,12 @@ export default function CommunityKits() {
                       </p>
                     </div>
                   </div>
-                  <p className="text-white/60 text-xs">{[k.cls, k.gearScore != null ? `GS ${k.gearScore}` : null, k.cost != null ? `${k.cost.toLocaleString()}g` : null].filter(Boolean).join(' · ')}</p>
+                  <p className="text-white/60 text-xs">{[k.gamemode, k.cls, k.gearScore != null ? `GS ${k.gearScore}` : null, k.cost != null ? `${k.cost.toLocaleString()}g` : null].filter(Boolean).join(' · ')}</p>
+                  <p className="text-white/40 text-[11px]">
+                    {k.patch ? <span title="Game patch this kit was built on">{k.patch}</span> : null}
+                    {k.patch && k.createdAt ? ' · ' : ''}
+                    {k.createdAt ? <span title={new Date(k.createdAt).toLocaleDateString()}>posted {timeAgo(k.createdAt)}</span> : null}
+                  </p>
                   {k.tags?.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {k.tags.map((t: string) => (

@@ -321,7 +321,8 @@ export default function KitBuilder() {
   const [me, setMe] = useState<any>(undefined);
   const [savedKits, setSavedKits] = useState<{ name: string; kit: string; cls: string }[]>([]);
   const [pubOpen, setPubOpen] = useState(false);
-  const [pubForm, setPubForm] = useState({ name: '', description: '' });
+  const [pubForm, setPubForm] = useState({ name: '', description: '', gamemode: '' });
+  const [gmOptions, setGmOptions] = useState<string[]>(['Normals', 'High Roller', 'Arena']);
   const [pubMsg, setPubMsg] = useState('');
   const [pubTags, setPubTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -588,7 +589,16 @@ export default function KitBuilder() {
   // Aggregate stats: class base + primary attributes + rolls → run through the stat engine
   const statSections = (() => {
     const a: Attrs = { strength: 0, vigor: 0, agility: 0, dexterity: 0, will: 0, knowledge: 0, resourcefulness: 0, moveSpeedFlat: 0, moveSpeedPenalty: 0, moveSpeedPct: 0, enchant: {} };
-    if (selectedClass?.stats) for (const [k, v] of Object.entries(selectedClass.stats)) feedStat(a, k, v as number);
+    if (selectedClass?.stats) {
+      const cs = selectedClass.stats;
+      // move_speed (300) is already the formula's base; base_health anchors health separately.
+      a.baseHealth = typeof cs.base_health === 'number' ? cs.base_health : null;
+      a.baseHealthRating = typeof cs.strength === 'number' && typeof cs.vigor === 'number' ? cs.strength * 0.25 + cs.vigor * 0.75 : null;
+      for (const [k, v] of Object.entries(cs)) {
+        if (k === 'move_speed' || k === 'base_health' || typeof v !== 'number') continue;
+        feedStat(a, k, v);
+      }
+    }
     // Character skin stat modifiers
     const selectedSkin = skins.find(s => s.id === skin);
     if (selectedSkin?.modifiers) {
@@ -695,6 +705,14 @@ export default function KitBuilder() {
 
   // Publish the current build to the public kits list (rooms worker).
   const kitPayload = () => new URLSearchParams(window.location.search).get('kit') || '';
+  // Current game patch title ("Hotfix #134"), cached for the session.
+  const patchTitle = async (): Promise<string | null> => {
+    try {
+      const r = await fetch('/api/ddb/v2/patches/current?locale=en');
+      const d = r.ok ? await r.json() : null;
+      return d?.body?.title || null;
+    } catch { return null; }
+  };
   const kitMeta = () => ({
     payload: kitPayload(),
     cls: classes.find(c => c.id === cls)?.name || cls || null,
@@ -709,18 +727,24 @@ export default function KitBuilder() {
     try {
       const r = await fetch('/rooms/api/kits', {
         method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, tags: pubTags, ...kitMeta() })
+        body: JSON.stringify({ name: pubForm.name, description: pubForm.description, gamemode: pubForm.gamemode || null, tags: pubTags, patch: await patchTitle(), ...kitMeta() })
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'Publish failed.');
       setPubMsg('Published! Find it under Community Kits.');
-      setPubForm({ name: '', description: '' });
+      setPubForm({ name: '', description: '', gamemode: '' });
       setPubTags([]); setTagInput('');
     } catch (x: any) { setPubMsg(x.message); }
   };
 
   const openPublish = async () => {
     setPubOpen(true);
+    // Gamemode suggestions: presets plus whatever the community has used.
+    try {
+      const r = await fetch('/rooms/api/kits?page=1');
+      const d = r.ok ? await r.json() : null;
+      if (d?.gamemodes?.length) setGmOptions([...new Set([...['Normals', 'High Roller', 'Arena'], ...d.gamemodes])]);
+    } catch { /* presets remain */ }
     if (tagSuggestions === null) {
       try {
         const r = await fetch('/rooms/api/kits/tags');
@@ -811,12 +835,17 @@ export default function KitBuilder() {
         {/* Publish kit modal */}
         {pubOpen && (
           <div className="fixed inset-0 z-[9998] bg-black/70 flex items-center justify-center p-4" onClick={() => setPubOpen(false)}>
-            <div className="bg-[#0f1d15] border border-[#e6c65a]/30 rounded-xl p-5 w-full max-w-md" onClick={e => e.stopPropagation()}>
+            <div className="bb-panel rounded-xl p-5 w-full max-w-md" onClick={e => e.stopPropagation()}>
               <h3 className="text-[#f3ecd0] font-bold text-lg mb-3" style={{ fontFamily: "Cinzel, serif" }}>Publish kit</h3>
               <p className="text-white/50 text-xs mb-3">Class, gear score ({gearScore}) and cost ({totalCost.toLocaleString()}g) are filled in automatically.</p>
               <div className="space-y-3">
                 <input value={pubForm.name} onChange={e => setPubForm(f => ({ ...f, name: e.target.value }))} maxLength={60} placeholder="Kit name" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
                 <textarea value={pubForm.description} onChange={e => setPubForm(f => ({ ...f, description: e.target.value }))} maxLength={500} rows={3} placeholder="Description (optional)" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
+                <div>
+                  <p className="text-white/50 text-xs mb-1">Gamemode (optional)</p>
+                  <input value={pubForm.gamemode} onChange={e => setPubForm(f => ({ ...f, gamemode: e.target.value }))} maxLength={30} list="gm-options" placeholder="e.g. Normals, High Roller, Arena" className="w-full px-3 py-2 bg-white/10 border border-white/20 rounded text-sm text-white" />
+                  <datalist id="gm-options">{gmOptions.map(g => <option key={g} value={g} />)}</datalist>
+                </div>
                 <div>
                   <p className="text-white/50 text-xs mb-1.5">Tags (optional — up to 8)</p>
                   <div className="flex flex-wrap gap-1.5 mb-1.5">
@@ -855,7 +884,7 @@ export default function KitBuilder() {
         {/* Send to friend modal */}
         {sendOpen && (
           <div className="fixed inset-0 z-[9998] bg-black/70 flex items-center justify-center p-4" onClick={() => setSendOpen(false)}>
-            <div className="bg-[#0f1d15] border border-[#e6c65a]/30 rounded-xl p-5 w-full max-w-sm" onClick={e => e.stopPropagation()}>
+            <div className="bb-panel rounded-xl p-5 w-full max-w-sm" onClick={e => e.stopPropagation()}>
               <h3 className="text-[#f3ecd0] font-bold text-lg mb-3" style={{ fontFamily: "Cinzel, serif" }}>Send kit to a friend</h3>
               {friends === null ? <Loader /> : friends.length === 0 ? (
                 <p className="text-white/50 text-sm">No friends yet — <a className="text-[#e6c65a] underline" href="/rooms/friends">add some on the Friends page</a>.</p>
@@ -875,7 +904,7 @@ export default function KitBuilder() {
         )}
 
         {/* Book: left page = class, perks, skills, spells; right page = gear */}
-        <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/15 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)] grid lg:grid-cols-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] overflow-hidden">
+        <div className="bb-panel rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)] grid lg:grid-cols-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] overflow-hidden">
         <div className="p-3 sm:p-5 space-y-5 border-b lg:border-b-0 lg:border-r border-[#e6c65a]/20">
         {/* Class + Skin selectors */}
         <div>
@@ -1300,7 +1329,7 @@ export default function KitBuilder() {
           {/* Summary panel */}
           <div className="contents">
             {/* Kit cost */}
-            <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/15 rounded-2xl p-5 shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)]">
+            <div className="bb-panel rounded-2xl p-5 shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)]">
               <div className="flex items-baseline justify-between mb-3">
                 <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Kit Cost</h3>
                 {kitSize > 0 && <span className="text-white/50 text-xs" title="Sum of the equipped items' gear scores">Gear score <span className="text-[#e6c65a] font-bold">{gearScore}</span></span>}

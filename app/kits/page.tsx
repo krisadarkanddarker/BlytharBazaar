@@ -29,7 +29,7 @@ export default function KitsHub() {
             <a
               key={c.href}
               href={c.href}
-              className="group rounded-2xl border bg-[#0f1d15]/95 p-8 text-center transition-all hover:-translate-y-1 hover:shadow-2xl"
+              className="bb-panel bb-card group p-8 text-center"
               style={{ borderColor: `${c.accent}44` }}
             >
               <h2 className="text-2xl font-bold mb-3 transition-colors" style={{ color: c.accent, fontFamily: "Cinzel, serif" }}>{c.title}</h2>
