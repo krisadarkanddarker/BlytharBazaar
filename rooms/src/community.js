@@ -150,11 +150,21 @@ async function apiKitsList(env, ctx, url) {
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
   const per = 30;
   const sNow = season(env);
+  const q = cleanText(url.searchParams.get('q') || '', { max: 60, field: 'Search', allowEmpty: true });
+  const cls = cleanText(url.searchParams.get('cls') || '', { max: 30, field: 'Class', allowEmpty: true });
+  const sort = url.searchParams.get('sort') || 'new';
+  const order = { new: 'k.created_at DESC', old: 'k.created_at ASC', cost: 'k.cost ASC', costdesc: 'k.cost DESC', gs: 'k.gear_score DESC' }[sort] || 'k.created_at DESC';
+  const where = [];
+  const args = [];
+  if (q) { where.push('k.name LIKE ?'); args.push(`%${q}%`); }
+  if (cls) { where.push('k.cls = ?'); args.push(cls); }
   const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at,
       u.display_name AS poster, u.avatar_updated, u.id AS poster_id,
       EXISTS(SELECT 1 FROM characters c WHERE c.user_id = u.id AND c.status = 'verified' AND c.season = ${sNow}) AS poster_verified
-    FROM published_kits k JOIN users u ON u.id = k.user_id ORDER BY k.created_at DESC LIMIT ? OFFSET ?`)
-    .bind(per, (page - 1) * per).all();
+    FROM published_kits k JOIN users u ON u.id = k.user_id${where.length ? ' WHERE ' + where.join(' AND ') : ''}
+    ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .bind(...args, per, (page - 1) * per).all();
+  const { results: classRows } = await env.DB.prepare(`SELECT DISTINCT cls FROM published_kits WHERE cls IS NOT NULL AND cls != '' ORDER BY cls`).all();
   return json({
     kits: kits.map((k) => ({
       id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin,
@@ -162,6 +172,7 @@ async function apiKitsList(env, ctx, url) {
       poster: k.poster, posterId: k.poster_id, posterVerified: !!k.poster_verified,
       posterAvatar: k.avatar_updated ? `${env.BASE_PATH}/api/avatar/${k.poster_id}?v=${k.avatar_updated}` : null
     })),
+    classes: classRows.map((r) => r.cls),
     page, hasMore: kits.length === per
   });
 }
