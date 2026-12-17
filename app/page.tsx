@@ -18,6 +18,14 @@ const RARITY_COLORS: Record<string, string> = {
 
 const stripP = (s: string) => String(s).replace(/^(primary_|secondary_|effect_)/, '');
 
+// Tiny inline sparkline for the players-online stat
+function PopSpark({ series }: { series: number[] }) {
+  const w = 90, h = 22, pad = 2;
+  const min = Math.min(...series), max = Math.max(...series), span = max - min || 1;
+  const pts = series.map((v, i) => `${(i / (series.length - 1)) * w},${(h - pad - ((v - min) / span) * (h - pad * 2)).toFixed(1)}`).join(' ');
+  return <svg width={w} height={h} className="opacity-70 shrink-0" aria-hidden="true"><polyline points={pts} fill="none" stroke="#6fcf8a" strokeWidth="1.5" /></svg>;
+}
+
 export default function Home() {
   const [messages, setMessages] = useState<any[]>([]);
   const seenIds = useRef<Set<number>>(new Set());
@@ -31,6 +39,7 @@ export default function Home() {
   const clearErr = (k: 'ticker' | 'chat' | 'patch') => setErrs(e => ({ ...e, [k]: false }));
   const [marketTotal, setMarketTotal] = useState<number | null>(null);
   const [displayTotal, setDisplayTotal] = useState(0);
+  const [pop, setPop] = useState<{ online: number; lobby: number; dungeon: number; series: number[] } | null>(null);
 
   // Count-up animation when the listing total first arrives
   useEffect(() => {
@@ -104,6 +113,25 @@ export default function Home() {
     markDone('patch');
   };
   useEffect(() => { loadPatch(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Server population — live counts plus a ~24h sparkline of players online
+  useEffect(() => {
+    (async () => {
+      try {
+        const [cur, hist] = await Promise.all([
+          fetch('/api/ddb/v2/population').then(r => { if (!r.ok) throw new Error(); return r.json(); }),
+          fetch('/api/ddb/v2/population/history?limit=200').then(r => { if (!r.ok) throw new Error(); return r.json(); }),
+        ]);
+        const b = cur?.body || {};
+        const rows = (hist?.body || [])
+          .map((r: any) => ({ t: new Date(r.timestamp).getTime(), n: r.num_online }))
+          .filter((r: any) => Number.isFinite(r.t) && Number.isFinite(r.n))
+          .sort((a: any, b: any) => a.t - b.t)
+          .slice(-96); // last ~24h at 15-minute intervals
+        setPop({ online: b.num_online ?? 0, lobby: b.num_lobby ?? 0, dungeon: b.num_dungeon ?? 0, series: rows.map((r: any) => r.n) });
+      } catch { /* stat is optional — leave it hidden */ }
+    })();
+  }, []);
 
   // Top listings ticker
   useEffect(() => {
@@ -202,6 +230,13 @@ export default function Home() {
             {marketTotal != null && (
               <p className="text-white/60 text-sm mt-5" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
                 <span className="text-yellow-300 font-bold">{displayTotal.toLocaleString()}</span> active listings on the market
+              </p>
+            )}
+            {pop && (
+              <p className="text-white/60 text-sm mt-2 flex items-center gap-2" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
+                <span className="text-green-300 font-bold">{pop.online.toLocaleString()}</span> players online
+                {pop.series.length > 1 && <PopSpark series={pop.series} />}
+                <span className="text-white/30 text-xs">{pop.dungeon.toLocaleString()} in dungeons · {pop.lobby.toLocaleString()} in lobby</span>
               </p>
             )}
           </div>
