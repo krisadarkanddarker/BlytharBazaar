@@ -5,7 +5,7 @@ import Header from '../components/Header';
 import LoadError from '../components/LoadError';
 import {
   loadCraftCatalog, craftCosts, recipeProfit, marketInfo, loadMarketPrices,
-  marketCostMap, marketFairMap, catalogItemIds,
+  catalogItemIds, cachedMarketMaps,
   loadWatchedCrafts, saveWatchedCrafts, loadCraftHistory, pushCraftHistory,
   type Recipe, type Profit, type CostMaps, type MarketInfo,
 } from '../lib/crafting';
@@ -31,6 +31,8 @@ function useCatalog() {
 }
 
 // Shared market-price state: ids -> MarketInfo, with bulk loading + progress.
+// `merged` folds in every price ever cached locally so craft-cost recursion
+// sees the full picture, not just this view's ids.
 function useMarket(ids: string[] | null) {
   const [infos, setInfos] = useState<Map<string, MarketInfo>>(new Map());
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -41,12 +43,27 @@ function useMarket(ids: string[] | null) {
     if (key === wanted.current) return;
     wanted.current = key;
     let dead = false;
-    loadMarketPrices(ids, (d, t) => { if (!dead) setProgress({ done: d, total: t }); })
+    loadMarketPrices(ids, (d, t, partial) => {
+      if (dead) return;
+      setInfos(partial);
+      setProgress(t > 0 ? { done: d, total: t } : null);
+    })
       .then(m => { if (!dead) { setInfos(m); setProgress(null); } })
       .catch(() => { if (!dead) setProgress(null); });
     return () => { dead = true; };
   }, [ids]);
-  return { infos, progress, costMap: marketCostMap(infos), fairMap: marketFairMap(infos) };
+  const merged = useMemo(() => {
+    const cm = cachedMarketMaps();
+    // Fresh infos win over possibly-stale cache entries.
+    for (const [id, i] of infos) {
+      const c = i.ask ?? i.fair;
+      if (c != null) cm.cost.set(id, c);
+      const f = i.fair ?? i.ask;
+      if (f != null) cm.fair.set(id, f);
+    }
+    return cm;
+  }, [infos]);
+  return { infos, progress, costMap: merged.cost, fairMap: merged.fair };
 }
 
 // ---------- calculator ----------
@@ -56,7 +73,15 @@ function Calculator({ cat }: { cat: Catalog }) {
   const [sel, setSel] = useState<Recipe | null>(null);
   const ids = useMemo(() => (sel ? [sel.resultId, ...sel.materials.map(m => m.itemId)] : null), [sel]);
   const { infos, costMap, fairMap } = useMarket(ids);
-  const costs = useMemo(() => craftCosts(cat, costMap), [cat, costMap]);
+  // Throttle the full-catalog cost recompute to every 4s (see Scanner).
+  const mapsRef = useRef({ cost: costMap, fair: fairMap });
+  mapsRef.current = { cost: costMap, fair: fairMap };
+  const [snap, setSnap] = useState(mapsRef.current);
+  useEffect(() => {
+    const t = setInterval(() => setSnap({ ...mapsRef.current }), 4000);
+    return () => clearInterval(t);
+  }, []);
+  const costs = useMemo(() => craftCosts(cat, snap.cost), [cat, snap.cost]);
 
   const results = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -66,7 +91,7 @@ function Calculator({ cat }: { cat: Catalog }) {
       .slice(0, 12);
   }, [cat, q]);
 
-  const p = useMemo(() => (sel ? recipeProfit(sel, costs, cat.prices, fairMap) : null), [sel, costs, cat, fairMap]);
+  const p = useMemo(() => (sel ? recipeProfit(sel, costs, cat.prices, snap.fair) : null), [sel, costs, cat, snap.fair]);
   const info = (id: string) => infos.get(id);
 
   const copyList = () => {
@@ -201,12 +226,21 @@ function Scanner({ cat }: { cat: Catalog }) {
     return () => { window.removeEventListener('craft-watch-changed', h); window.removeEventListener('storage', h); };
   }, []);
 
-  const costs = useMemo(() => craftCosts(cat, costMap), [cat, costMap]);
+  // Snapshot the price maps every 4s — craftCosts is O(recipes×items) and the
+  // market scan emits ~40 batches, so recomputing per batch would jank.
+  const mapsRef = useRef({ cost: costMap, fair: fairMap });
+  mapsRef.current = { cost: costMap, fair: fairMap };
+  const [snap, setSnap] = useState(mapsRef.current);
+  useEffect(() => {
+    const t = setInterval(() => setSnap({ ...mapsRef.current }), 4000);
+    return () => clearInterval(t);
+  }, []);
+  const costs = useMemo(() => craftCosts(cat, snap.cost), [cat, snap.cost]);
   const profits = useMemo(() => {
     // While market prices stream in, fall back to merchant buy/sell so rows
     // are never empty — market values simply take over as they arrive.
-    return cat.recipes.map(r => recipeProfit(r, costs, cat.prices, fairMap));
-  }, [cat, costs, fairMap]);
+    return cat.recipes.map(r => recipeProfit(r, costs, cat.prices, snap.fair));
+  }, [cat, costs, snap.fair]);
 
   // Record history for watched crafts as profits update.
   useEffect(() => {
@@ -314,7 +348,13 @@ export default function Crafting() {
         </header>
         {!cat && !err && <p className="text-white/50 text-center py-10">Reading the merchants' ledgers…</p>}
         {err && <LoadError compact message="The merchants didn't answer." onRetry={() => window.location.reload()} />}
-        {cat && (tab === 'calc' ? <Calculator cat={cat} /> : <Scanner cat={cat} />)}
+        {cat && (
+          <>
+            {/* Both tabs stay mounted so switching doesn't lose loaded prices/state. */}
+            <div className={tab === 'scan' ? '' : 'hidden'}><Scanner cat={cat} /></div>
+            <div className={tab === 'calc' ? '' : 'hidden'}><Calculator cat={cat} /></div>
+          </>
+        )}
       </div>
     </div>
   );

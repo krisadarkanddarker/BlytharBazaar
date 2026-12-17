@@ -166,7 +166,7 @@ export function marketValue(itemId: string): Promise<number | null> {
 // Bulk market pricing with a localStorage cache (~10 min TTL) so repeat visits
 // and the home ticker don't re-hit the rate-limited upstream.
 const MKT_KEY = 'bb_craft_market_v1';
-const MKT_TTL = 10 * 60_000;
+const MKT_TTL = 30 * 60_000;
 type MktStore = { ts: number; data: Record<string, [number | null, number | null]> };
 function loadMktStore(): MktStore {
   try { if (typeof localStorage === 'undefined') return { ts: 0, data: {} }; const s = JSON.parse(localStorage.getItem(MKT_KEY) || '{}'); return { ts: s.ts || 0, data: s.data || {} }; } catch { return { ts: 0, data: {} }; }
@@ -179,7 +179,7 @@ function saveMktStore(s: MktStore) {
 // `costOf` picks which field counts as acquisition cost (ask, falling back to fair).
 export async function loadMarketPrices(
   ids: string[],
-  onProgress?: (done: number, total: number) => void,
+  onProgress?: (done: number, total: number, partial: Map<string, MarketInfo>) => void,
 ): Promise<Map<string, MarketInfo>> {
   const out = new Map<string, MarketInfo>();
   const store = loadMktStore();
@@ -194,7 +194,9 @@ export async function loadMarketPrices(
   });
   const total = queue.length;
   let done = 0;
-  onProgress?.(0, total);
+  let sinceReport = 0;
+  const report = () => onProgress?.(done, total, new Map(out));
+  report();
   const worker = async () => {
     while (queue.length) {
       const id = queue.shift()!;
@@ -204,13 +206,24 @@ export async function loadMarketPrices(
         store.data[id] = [info.ask, info.fair];
       }
       done++;
-      onProgress?.(done, total);
+      sinceReport++;
+      if (sinceReport >= 15) { sinceReport = 0; report(); }
     }
   };
-  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker(), worker(), worker(), worker(), worker()]);
   store.ts = Date.now();
   saveMktStore(store);
+  report();
   return out;
+}
+
+// Cost/value maps built from everything in the localStorage cache (any age) —
+// used so craft-cost recursion sees market prices fetched by any page visit.
+export function cachedMarketMaps(): { cost: Map<string, number>; fair: Map<string, number> } {
+  const store = loadMktStore();
+  const infos = new Map<string, MarketInfo>();
+  for (const [id, [ask, fair]] of Object.entries(store.data)) infos.set(id, { ask, fair });
+  return { cost: marketCostMap(infos), fair: marketFairMap(infos) };
 }
 
 // All item ids a catalog touches (results + materials).
