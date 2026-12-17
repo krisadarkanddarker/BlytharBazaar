@@ -77,6 +77,31 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   to   { transform: rotate(360deg); }
 }
 
+/* Rooms-palette panels — matches the rooms worker's .panel/.card:
+   deep green #0f2219, gold hairline rgba(232,195,90,.28), 14px radius,
+   gentle rise-in and hover lift. */
+@keyframes bbRise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.bb-panel {
+  background: #0f2219;
+  border: 1px solid rgba(232, 195, 90, 0.28);
+  border-radius: 14px;
+  animation: bbRise 0.35s ease both;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+.bb-panel:hover { border-color: rgba(232, 195, 90, 0.5); }
+/* Item-sized cards get the extra lift */
+.bb-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bb-panel, .bb-card { animation: none; transition: none; }
+  .bb-panel:hover, .bb-card:hover { transform: none; }
+}
+
 /* Snake-scale border — diamond scale texture on card edges */
 .scale-border {
   position: relative;

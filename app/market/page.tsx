@@ -653,7 +653,7 @@ export default function Home() {
         </header>
 
         {/* Filter Bar */}
-        <div className="relative z-40 bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl px-4 py-3 mb-6 shadow-2xl">
+        <div className="relative z-40 bb-panel rounded-2xl px-4 py-3 mb-6 shadow-2xl">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-white/50 text-sm whitespace-nowrap">{listings.length} listings</span>
             <FilterDropdown
@@ -736,7 +736,7 @@ export default function Home() {
           )}
         </div>
 
-        <div className="relative z-0 bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl overflow-x-auto shadow-2xl">
+        <div className="relative z-0 bb-panel rounded-2xl overflow-x-auto shadow-2xl">
           <table className="w-full">
             <thead>
               <tr className="bg-[#07110c]/80 border-b border-[#e6c65a]/25">

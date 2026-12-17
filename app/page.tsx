@@ -211,7 +211,7 @@ export default function Home() {
         </header>
 
         {/* Big-sales ticker — marquee of the most expensive recent listings */}
-        <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl shadow-2xl mb-6 overflow-hidden scale-border">
+        <div className="bb-panel rounded-xl shadow-2xl mb-6 overflow-hidden scale-border">
           <div className="flex items-center justify-between px-4 pt-3 pb-1">
             <h3 className="text-white font-bold">Just Listed <span className="text-white/40 font-normal text-xs">newest listings on the market</span></h3>
           </div>
@@ -245,7 +245,7 @@ export default function Home() {
 
         <div className="grid md:grid-cols-2 gap-6">
           {/* Trade chat preview — fades at the bottom */}
-          <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl p-4 shadow-2xl">
+          <div className="bb-panel rounded-xl p-4 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-white font-bold">Live Trade Chat</h3>
               <Link href="/trade-chat" className="text-yellow-300/80 text-xs hover:text-yellow-300">View all →</Link>
@@ -298,7 +298,7 @@ export default function Home() {
           </div>
 
           {/* Watchlist */}
-          <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl p-4 shadow-2xl">
+          <div className="bb-panel rounded-xl p-4 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-white font-bold flex items-center gap-1.5">
                 Watchlist
@@ -359,7 +359,7 @@ export default function Home() {
         </div>
 
         {/* Latest patch & news */}
-        <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl shadow-2xl scale-border mt-6 p-4">
+        <div className="bb-panel rounded-xl shadow-2xl scale-border mt-6 p-4">
           <h3 className="text-white font-bold mb-3">Latest Patch & News</h3>
           {!patch && patchList.length === 0 ? (
             errs.patch && done.patch ? <LoadError compact message="Patch news didn't load." onRetry={loadPatch} /> : done.patch ? <p className="text-white/40 italic text-sm">Couldn&apos;t load patch news right now.</p> : <Loader />

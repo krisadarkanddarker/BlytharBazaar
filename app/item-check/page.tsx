@@ -435,7 +435,7 @@ export default function ItemCheck() {
         </header>
 
         {/* Selection bar */}
-        <div className="relative z-40 bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl px-4 py-4 mb-6 shadow-2xl">
+        <div className="relative z-40 bb-panel rounded-2xl px-4 py-4 mb-6 shadow-2xl">
           <div className="flex flex-wrap items-center gap-3">
             <SearchDropdown label="Select Item..." options={itemOptions} value={selected} onChange={(v) => { setSelected(v); setRarity(''); }} width="w-72" />
             <SearchDropdown
@@ -501,7 +501,7 @@ export default function ItemCheck() {
 
         {error && <LoadError compact message={error} onRetry={runCheck} />}
         {loading && <div className="text-center"><Loader size={40} /><p className="text-[#d4b45f] mt-2">Loading item data...</p></div>}
-        {!selected && <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-12 shadow-2xl text-center"><p className="text-white/50">Select an item and rarity</p></div>}
+        {!selected && <div className="bb-panel rounded-2xl p-12 shadow-2xl text-center"><p className="text-white/50">Select an item and rarity</p></div>}
 
         {/* ============ PRICE CHECK RESULTS ============ */}
         {priceCheck && !loading && (() => {
@@ -530,7 +530,7 @@ export default function ItemCheck() {
           return (
             <div className="space-y-4 mb-8">
               {/* Hero valuation */}
-              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-6 shadow-2xl">
+              <div className="bb-panel rounded-2xl p-6 shadow-2xl">
                 <div className="flex items-center gap-4 mb-4">
                   {priceCheck.item?.icon_url && <img src={priceCheck.item.icon_url} alt={priceCheck.item?.name} className="w-20 h-20 object-contain drop-shadow-lg" />}
                   <div>
@@ -575,7 +575,7 @@ export default function ItemCheck() {
 
               {/* Roll quality */}
               {rollDetails.length > 0 && (
-                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-6 shadow-2xl">
+                <div className="bb-panel rounded-2xl p-6 shadow-2xl">
                   <p className="text-white/50 text-xs uppercase mb-1">Roll quality — item-specific market quality</p>
                   <p className="text-white text-3xl font-bold mb-4">{rollQuality}<span className="text-white/40 text-lg"> / 100</span></p>
                   <div className="space-y-2">
@@ -594,7 +594,7 @@ export default function ItemCheck() {
 
               {/* Upgrade paths */}
               {priceCheck.upgrades?.plans?.length > 0 && (
-                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-6 shadow-2xl">
+                <div className="bb-panel rounded-2xl p-6 shadow-2xl">
                   <h3 className="text-white font-bold mb-1">Upgrade paths</h3>
                   <p className="text-white/40 text-xs mb-4">Best value at maximum gem rolls</p>
                   {priceCheck.upgrades.plans.map((plan: any, i: number) => (
@@ -620,7 +620,7 @@ export default function ItemCheck() {
 
               {/* Market evidence */}
               {evidence.length > 0 && (
-                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
+                <div className="bb-panel rounded-2xl p-4 shadow-2xl">
                   <h3 className="text-white font-bold mb-3">Market Evidence</h3>
                   <div className="space-y-3">
                     {evidence.map((s: any) => (
@@ -662,7 +662,7 @@ export default function ItemCheck() {
 
             {/* Attribute tables for the selected rarity */}
             <div className="grid md:grid-cols-2 gap-4">
-              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
+              <div className="bb-panel rounded-2xl p-4 shadow-2xl">
                 <h3 className="text-white font-bold mb-2">Primary Attributes <span className={`text-xs capitalize ${rarityColor}`}>({rarity})</span></h3>
                 <table className="w-full text-sm">
                   <tbody>
@@ -675,7 +675,7 @@ export default function ItemCheck() {
                   </tbody>
                 </table>
               </div>
-              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
+              <div className="bb-panel rounded-2xl p-4 shadow-2xl">
                 <h3 className="text-white font-bold mb-2">Secondary Pool <span className={`text-xs capitalize ${rarityColor}`}>({rarity} · {numSecondary} slots)</span></h3>
                 <div className="max-h-56 overflow-y-auto">
                   <table className="w-full text-sm">
@@ -707,7 +707,7 @@ export default function ItemCheck() {
 
             {/* Price history for this rarity */}
             {history.length > 0 && (
-              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
+              <div className="bb-panel rounded-2xl p-4 shadow-2xl">
                 <div className="flex items-center justify-between mb-1 flex-wrap gap-2">
                   <h3 className="text-white font-bold">Sale Price History <span className={`text-xs capitalize ${rarityColor}`}>({rarity})</span></h3>
                   <div className="flex gap-1">
@@ -819,7 +819,7 @@ export default function ItemCheck() {
             {/* Sources + live listings */}
             <div className="grid md:grid-cols-2 gap-4">
               {sources && (sources.drops?.length > 0 || sources.containers?.length > 0 || sources.merchants?.length > 0) && (
-                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl space-y-3">
+                <div className="bb-panel rounded-2xl p-4 shadow-2xl space-y-3">
                   {sources.drops?.length > 0 && (
                     <div>
                       <h4 className="text-white font-bold text-sm mb-1">Dropped By</h4>
@@ -853,7 +853,7 @@ export default function ItemCheck() {
                 </div>
               )}
               {listings.length > 0 && (
-                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
+                <div className="bb-panel rounded-2xl p-4 shadow-2xl">
                   <h4 className="text-white font-bold text-sm mb-2">Recent Listings <span className={`text-xs capitalize ${rarityColor}`}>({rarity})</span></h4>
                   <div className="space-y-1.5 max-h-64 overflow-y-auto">
                     {listings.map((l: any) => {
@@ -886,7 +886,7 @@ export default function ItemCheck() {
 
             {/* Trade chat mentions */}
             {detail && (
-              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
+              <div className="bb-panel rounded-2xl p-4 shadow-2xl">
                 <h3 className="text-white font-bold mb-2">Trade Chat <span className="text-white/40 font-normal text-xs">recent mentions of {detail.name}</span></h3>
                 {chatMsgs.length === 0 ? (
                   <p className="text-white/40 text-sm">No recent mentions</p>

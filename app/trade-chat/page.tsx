@@ -277,7 +277,7 @@ export default function TradeChat() {
           </div>
         </header>
 
-        <div ref={feedRef} className="max-w-[1200px] mx-auto bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl shadow-2xl divide-y divide-white/10">
+        <div ref={feedRef} className="max-w-[1200px] mx-auto bb-panel rounded-2xl shadow-2xl divide-y divide-white/10">
           {messages.length === 0 && (
             <div className="text-center py-12">
               <p className="text-[#d4b45f]">No trade messages</p>
