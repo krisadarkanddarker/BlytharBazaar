@@ -205,6 +205,7 @@ async function apiMessagesPost(req, env, ctx, otherId) {
 // they show up in suggestions before anyone uses them; the rest are the
 // in-game classes.
 const PRESET_TAGS = ['Normals', 'High Roller', 'Arena', 'Bard', 'Cleric', 'Fighter', 'Rogue', 'Ranger', 'Warlock', 'Wizard'];
+const PRESET_GAMEMODES = ['Normals', 'High Roller', 'Arena'];
 
 function cleanTags(input) {
   if (!Array.isArray(input)) return [];
@@ -264,7 +265,7 @@ async function apiKitsList(env, ctx, url) {
     })),
     classes: classRows.map((r) => r.cls),
     tags: tagRows.map((r) => r.tag),
-    gamemodes: gmRows.map((r) => r.gamemode),
+    gamemodes: [...new Set([...PRESET_GAMEMODES, ...gmRows.map((r) => r.gamemode)])].sort((a, b) => a.localeCompare(b)),
     creators: creatorRows.map((r) => r.name),
     page, hasMore: kits.length === per
   });
