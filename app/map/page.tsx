@@ -172,9 +172,17 @@ export default function MapPage() {
   const fitAll = useCallback(() => {
     const el = boardRef.current, g = gridRef.current;
     if (!el || !g) return;
-    const h1 = g.offsetHeight / zoomRef.current; // grid height at 100%
-    const room = el.clientHeight - 12; // box height minus its padding
-    const z = h1 > 0 ? Math.min(1, Math.max(ZOOM_MIN, Math.floor((room / h1) * 100) / 100)) : 1;
+    // The grid's width scales with zoom but its gaps don't, so solve for the
+    // zoom where rows * cell + gaps fills the box height. Width is taken
+    // without a scrollbar (the widest it gets), so the result never overflows.
+    const cs = getComputedStyle(g);
+    const c = cs.gridTemplateColumns.split(' ').length;
+    const r = cs.gridTemplateRows.split(' ').length;
+    const gap = parseFloat(cs.rowGap) || 0;
+    const w = el.offsetWidth - 2 - 12; // box width minus border and padding
+    const room = el.clientHeight - 12 - 2; // box height minus padding, small margin
+    const fit = r > 0 && w > 0 ? (c * (room - (r - 1) * gap) / r + (c - 1) * gap) / w : 1;
+    const z = Math.min(1, Math.max(ZOOM_MIN, Math.floor(fit * 100) / 100));
     zoomRef.current = z;
     setZoom(z);
     requestAnimationFrame(() => { el.scrollLeft = 0; el.scrollTop = 0; });
