@@ -10,7 +10,7 @@ const NAV = [
   { path: '/market', label: 'Live Market' },
   { path: '/trade-chat', label: 'Live Trade Chat' },
   { path: '/item-check', label: 'Item Check' },
-  { path: '/kit-builder', label: 'Kit Builder' },
+  { path: '/kits', label: 'Kits' },
 ];
 
 // Served by the separate Rooms worker, so these use plain links (a full page load), not Next's <Link>.
@@ -142,7 +142,7 @@ export default function Header() {
               <a href={profileUrl} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">View Profile</a>
               <a href={ACCOUNT_URL} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Edit Page</a>
               <a href="/rooms/characters" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Verified Characters</a>
-              <a href="/rooms/kits" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Kits</a>
+              <a href="/community-kits" className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Kits</a>
               <div className="my-1 border-t border-white/10" />
               <button onClick={signOut} className="w-full text-left px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-red-300">Sign out</button>
             </div>
@@ -179,7 +179,7 @@ export default function Header() {
               <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account')} block`}>Edit Page</a>
               <a href="/rooms/characters" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/characters')} block`}>Verified Characters</a>
               <a href="/rooms/friends" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/friends')} block`}>Friends</a>
-              <a href="/rooms/kits" onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/kits')} block`}>Kits</a>
+              <a href="/community-kits" onClick={() => setMenuOpen(false)} className={`${linkClass('/community-kits')} block`}>Kits</a>
               <button onClick={() => { setMenuOpen(false); signOut(); }} className="block w-full text-left px-3 py-2 text-white/70 hover:text-red-300">Sign out</button>
             </>
           )}
