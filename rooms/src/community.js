@@ -231,6 +231,8 @@ async function apiKitsList(env, ctx, url) {
   const cls = cleanText(url.searchParams.get('cls') || '', { max: 30, field: 'Class', allowEmpty: true });
   const tag = cleanText(url.searchParams.get('tag') || '', { max: 30, field: 'Tag', allowEmpty: true });
   const gm = cleanText(url.searchParams.get('gm') || '', { max: 30, field: 'Gamemode', allowEmpty: true });
+  const creator = cleanText(url.searchParams.get('creator') || '', { max: 40, field: 'Creator', allowEmpty: true });
+  const author = cleanText(url.searchParams.get('author') || '', { max: 40, field: 'Author', allowEmpty: true });
   const sort = url.searchParams.get('sort') || 'new';
   const order = { new: 'k.created_at DESC', old: 'k.created_at ASC', cost: 'k.cost ASC', costdesc: 'k.cost DESC', gs: 'k.gear_score DESC' }[sort] || 'k.created_at DESC';
   const where = [];
@@ -240,6 +242,8 @@ async function apiKitsList(env, ctx, url) {
   if (cls) { where.push('k.cls = ?'); args.push(cls); }
   if (tag) { where.push(`EXISTS(SELECT 1 FROM json_each(k.tags) je WHERE je.value = ?)`); args.push(tag); }
   if (gm) { where.push('k.gamemode = ?'); args.push(gm); }
+  if (creator) { where.push('u.display_name LIKE ?'); args.push(`%${creator}%`); }
+  if (author) { where.push('u.id = ?'); args.push(author); }
   if (ctx.user) { where.push(`NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id = ? AND b.blocked_id = u.id) OR (b.user_id = u.id AND b.blocked_id = ?))`); args.push(ctx.user.id, ctx.user.id); }
   const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at, k.tags, k.patch, k.gamemode,
       u.display_name AS poster, u.avatar_updated, u.id AS poster_id,
@@ -250,6 +254,7 @@ async function apiKitsList(env, ctx, url) {
   const { results: classRows } = await env.DB.prepare(`SELECT DISTINCT cls FROM published_kits WHERE cls IS NOT NULL AND cls != '' ORDER BY cls`).all();
   const { results: tagRows } = await env.DB.prepare(`SELECT je.value AS tag, COUNT(*) AS n FROM published_kits k, json_each(k.tags) je GROUP BY je.value`).all();
   const { results: gmRows } = await env.DB.prepare(`SELECT DISTINCT gamemode FROM published_kits WHERE gamemode IS NOT NULL AND gamemode != '' ORDER BY gamemode`).all();
+  const { results: creatorRows } = await env.DB.prepare(`SELECT DISTINCT u.display_name AS name FROM published_kits k JOIN users u ON u.id = k.user_id WHERE u.display_name IS NOT NULL ORDER BY name`).all();
   return json({
     kits: kits.map((k) => ({
       id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin, gamemode: k.gamemode,
@@ -260,6 +265,7 @@ async function apiKitsList(env, ctx, url) {
     classes: classRows.map((r) => r.cls),
     tags: tagRows.map((r) => r.tag),
     gamemodes: gmRows.map((r) => r.gamemode),
+    creators: creatorRows.map((r) => r.name),
     page, hasMore: kits.length === per
   });
 }
