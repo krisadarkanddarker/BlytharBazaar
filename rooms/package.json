@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "echo No build step for the room board",
     "dev": "wrangler dev",
     "migrate:local": "wrangler d1 migrations apply blythar-rooms --local",
     "test": "node test/run.mjs"
