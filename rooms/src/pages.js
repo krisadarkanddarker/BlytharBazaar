@@ -2,8 +2,10 @@
 import { esc, randomId, MODES, TYPES, MAPS, RARITIES, PARTY_MIN, PARTY_MAX, ARENA_SETTINGS, REGIONS, LANGS, season } from './util.js';
 
 const CSS = `
+@font-face{font-family:'Solmoe KimDaeGeon';src:url(__SITE__/fonts/solmoe-kimdaegeon-light.woff2) format('woff2');font-weight:100 599;font-display:swap}
+@font-face{font-family:'Solmoe KimDaeGeon';src:url(__SITE__/fonts/solmoe-kimdaegeon-medium.woff2) format('woff2');font-weight:600 900;font-display:swap}
 *{box-sizing:border-box}
-body{margin:0;font-family:Solmoe,Georgia,serif;color:#d8d2bf;background:#0a1610 radial-gradient(ellipse at 70% 0%,#173524 0%,#0a1610 60%) no-repeat;min-height:100vh}
+body{margin:0;font-family:'Solmoe KimDaeGeon',Georgia,serif;color:#d8d2bf;background:#0a1610 radial-gradient(ellipse at 70% 0%,#173524 0%,#0a1610 60%) no-repeat;min-height:100vh}
 body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(rgba(6,14,9,.45),rgba(6,14,9,.75)),url(/background.jpg) center/cover no-repeat,#0a1610}
 a{color:#e8c35a}a:hover{color:#f6dc8f}
 button,select,input,textarea{font-family:inherit;font-size:16px}
@@ -88,7 +90,7 @@ function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', t
   const b = ctx.base;
   const user = ctx.user;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · Blythar Bazaar</title><style>${CSS}</style>
+<title>${esc(title)} · Blythar Bazaar</title><style>${CSS.split('__SITE__').join(site)}</style>
 ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>' : ''}
 </head><body><div class="wrap">
 <header class="top" style="flex-direction:column;align-items:stretch;gap:10px">
