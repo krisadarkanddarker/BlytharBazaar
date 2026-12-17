@@ -6,12 +6,12 @@ import { useEffect, useState } from 'react';
 import { getMe, peekMe } from '../lib/account';
 
 const WATCH_KEY = 'krisa_watchlist';
-const NAV = [
+const NAV: { path: string; label: string; beta?: boolean }[] = [
   { path: '/market', label: 'Live Market' },
   { path: '/trade-chat', label: 'Live Trade Chat' },
   { path: '/item-check', label: 'Item Check' },
   { path: '/kits', label: 'Kits' },
-  { path: '/map', label: 'Map' },
+  { path: '/map', label: 'Map', beta: true },
   { path: '/compendium', label: 'Compendium' },
   { path: '/crafting', label: 'Crafting' },
 ];
@@ -153,7 +153,13 @@ export default function Header() {
         {/* Section links row — always visible, scrolls horizontally on narrow screens */}
         <div className="flex items-center gap-1 px-2 sm:px-3 pb-2 min-h-[34px] overflow-x-auto">
           {NAV.map((n) => (
-            <Link key={n.path} href={n.path} className={linkClass(n.path)}>{n.label}</Link>
+            <Link key={n.path} href={n.path} className={linkClass(n.path)}>
+              {n.label}
+              {/* Same red tilted "Beta" stamp as the map page title, sized for the menu */}
+              {n.beta && (
+                <span aria-label="Beta" className="inline-block ml-1.5 align-middle px-1 py-px border border-[#ef4444] rounded-sm text-[#ef4444] text-[9px] font-extrabold uppercase tracking-[0.15em] leading-none select-none" style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)' }}>Beta</span>
+              )}
+            </Link>
           ))}
           {EXTERNAL_NAV.map((n) => (
             <a key={n.path} href={n.path} className={linkClass(n.path)}>{n.label}</a>
