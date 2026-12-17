@@ -422,6 +422,91 @@ export function bestRecipeFor(
   return best;
 }
 
+// ---------- server-side price history (D1 snapshots from the cron worker) ----------
+
+export type PricePoint = [number, number | null, number | null]; // [ts, fair, ask]
+
+export async function fetchCraftPriceSeries(ids: string[]): Promise<Map<string, PricePoint[]>> {
+  const out = new Map<string, PricePoint[]>();
+  const uniq = [...new Set(ids)].slice(0, 300);
+  if (!uniq.length || typeof window === 'undefined') return out;
+  try {
+    const r = await fetch(`/api/craft-prices?ids=${encodeURIComponent(uniq.join(','))}`);
+    if (!r.ok) return out;
+    const body = (await r.json())?.body || {};
+    for (const [id, pts] of Object.entries(body)) out.set(id, pts as PricePoint[]);
+  } catch { /* history is best-effort */ }
+  return out;
+}
+
+// Reconstruct profit over time for one craftable item from price snapshots.
+// For each snapshot timestamp we rebuild the market price map (latest point at
+// or before that ts) and re-run the cost resolver, so craft-vs-buy decisions
+// reflect what prices actually were. Returns [ts, profit] pairs, ~48 max.
+export function profitSeriesFor(
+  itemId: string,
+  cat: { recipes: Recipe[]; prices: PriceMaps; byResult: Map<string, Recipe[]> },
+  series: Map<string, PricePoint[]>,
+): [number, number][] {
+  const recs = cat.byResult.get(itemId) || [];
+  if (!recs.length) return [];
+
+  // Transitive closure of everything these recipes can touch.
+  const needed = new Set<string>();
+  const queue: string[] = [];
+  for (const r of recs) { queue.push(r.resultId); for (const m of r.materials) queue.push(m.itemId); }
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (needed.has(id)) continue;
+    needed.add(id);
+    for (const r of cat.byResult.get(id) || []) for (const m of r.materials) queue.push(m.itemId);
+  }
+
+  // Union of timestamps, evenly sampled to <= 48 points.
+  const tsSet = new Set<number>();
+  for (const id of needed) for (const p of series.get(id) || []) tsSet.add(p[0]);
+  const all = [...tsSet].sort((a, b) => a - b);
+  if (all.length < 2) return [];
+  const step = Math.max(1, Math.ceil(all.length / 48));
+  const stamps = all.filter((_, i) => i % step === 0 || i === all.length - 1);
+
+  // Latest price at-or-before each stamp, per item.
+  const idx = new Map<string, number>();
+  const priceAt = (id: string, t: number): number | null => {
+    const pts = series.get(id);
+    if (!pts?.length) return null;
+    let i = idx.get(id) ?? 0;
+    // points are sorted; advance while next point is still <= t
+    while (i + 1 < pts.length && pts[i + 1][0] <= t) i++;
+    idx.set(id, i);
+    const p = pts[i];
+    if (p[0] > t) return null;
+    return p[1] ?? p[2];
+  };
+
+  const costMemo = new Map<string, CostMaps>();
+  const out: [number, number][] = [];
+  for (const t of stamps) {
+    idx.clear();
+    const px = new Map<string, number>();
+    for (const id of needed) {
+      const v = priceAt(id, t);
+      if (v != null) px.set(id, v);
+    }
+    if (!px.has(itemId)) continue; // no revenue point yet
+    const key = [...px.entries()].sort().map(([k, v]) => `${k}=${v}`).join('|');
+    let costs = costMemo.get(key);
+    if (!costs) { costs = craftCosts(cat, px); costMemo.set(key, costs); }
+    let best: number | null = null;
+    for (const r of recs) {
+      const p = recipeProfit(r, costs, cat.prices, px, null);
+      if (!p.missing.length && (best == null || p.profit > best)) best = p.profit;
+    }
+    if (best != null) out.push([t, best]);
+  }
+  return out;
+}
+
 // One node in the "what gets turned into what" tree. `children` only expands
 // when crafting is the cheapest way to get that material; `craftCost`/`buyCost`
 // always show the alternatives so the UI can compare.

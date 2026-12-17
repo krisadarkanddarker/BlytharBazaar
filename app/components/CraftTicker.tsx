@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   loadCraftCatalog, craftCosts, recipeProfit, loadMarketPrices,
-  cachedMarketMaps,
+  cachedMarketMaps, fetchCraftPriceSeries, profitSeriesFor,
   loadWatchedCrafts, loadCraftHistory, pushCraftHistory,
 } from '../lib/crafting';
 import type { Recipe, Profit } from '../lib/crafting';
@@ -52,6 +52,8 @@ export default function CraftTicker() {
       }
       const costs = craftCosts(cat, cm.cost);
       const fair = cm.fair;
+      // Real profit history from D1 price snapshots (shared across visitors).
+      const series = await fetchCraftPriceSeries([...needed]);
       const out: Row[] = [];
       for (const id of keys) {
         const recs = cat.byResult.get(id) || [];
@@ -65,9 +67,11 @@ export default function CraftTicker() {
         if (!best) continue;
         pushCraftHistory(id, best.p.profit);
         const merchants = [...new Set(recs.map(r => r.merchantName))].sort().join(', ');
+        const srv = profitSeriesFor(id, cat, series).map(x => x[1]);
+        const local = (loadCraftHistory()[id] || []).map(x => x.p);
         out.push({
           key: id, name: best.r.resultName, merchant: merchants, profit: best.p.profit,
-          icon: best.r.resultIcon, hist: (loadCraftHistory()[id] || []).map(x => x.p),
+          icon: best.r.resultIcon, hist: srv.length >= 2 ? srv.slice(-60) : local.slice(-60),
         });
       }
       setRows(out);

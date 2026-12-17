@@ -10,6 +10,7 @@ import { communityRoutes } from './community.js';
 import { pinRoutes } from './pins.js';
 import { friendsPage, notificationsPage } from './community-pages.js';
 import { sendRoomReminders } from './reminders.js';
+import { snapshotCraftPrices } from './craft-snapshots.js';
 
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -18,9 +19,10 @@ const SECURITY_HEADERS = {
 };
 
 export default {
-  // Cron: room-expiry email reminders.
+  // Cron: room-expiry email reminders + craft price snapshots.
   async scheduled(event, env, ctx) {
     ctx.waitUntil(sendRoomReminders(env).catch((e) => console.error('reminders failed', e)));
+    ctx.waitUntil(snapshotCraftPrices(env));
   },
   async fetch(req, env) {
     const url = new URL(req.url);
