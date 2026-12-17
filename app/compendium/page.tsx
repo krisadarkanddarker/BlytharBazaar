@@ -3,7 +3,7 @@
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import Header from '../components/Header';
 import LoadError from '../components/LoadError';
-import { extractLocations } from '../lib/mapData';
+import { groupMaps, modeOf, prettyId, type MapRow } from '../lib/mapData';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -42,6 +42,15 @@ const RARITY_COLOR: Record<string, string> = {
   epic: '#c4b5fd', legendary: '#fdba74', unique: '#fde047', artifact: '#f87171',
 };
 const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
+
+// Deep link into the map page filtered to one entity's pins.
+const mapLink = (mapId: string, roomId: string, focusName?: string, focusCat?: string) =>
+  `/map?map=${encodeURIComponent(mapId)}&room=${encodeURIComponent(roomId)}` +
+  (focusName ? `&focus=${encodeURIComponent(focusName)}` : '') +
+  (focusCat ? `&focuscat=${encodeURIComponent(focusCat)}` : '');
+
+const locChip =
+  'px-2 py-1 rounded bg-white/5 border border-white/10 text-[11px] text-white/60 hover:border-[#e6c65a]/50 hover:text-[#f3ecd0] transition-colors';
 
 function ensureModelViewer() {
   if (typeof document === 'undefined' || document.getElementById('model-viewer-script')) return;
@@ -140,12 +149,12 @@ function MonsterDetail({ group, onClose }: { group: MonsterGroup; onClose: () =>
   const [variantId, setVariantId] = useState(group.grades[group.grades.length - 1].id);
   const [detail, setDetail] = useState<any>(null);
   const [loot, setLoot] = useState<any[] | null>(null);
-  const [locs, setLocs] = useState<any[] | null>(null);
+  const [locRaw, setLocRaw] = useState<any>(null);
   const [err, setErr] = useState('');
 
   useEffect(() => {
     let dead = false;
-    setDetail(null); setLoot(null); setLocs(null); setErr('');
+    setDetail(null); setLoot(null); setLocRaw(null); setErr('');
     (async () => {
       try {
         const [d, l, lo] = await Promise.all([
@@ -156,7 +165,7 @@ function MonsterDetail({ group, onClose }: { group: MonsterGroup; onClose: () =>
         if (dead) return;
         setDetail(bodyOf(d));
         setLoot(rowsOf(l));
-        setLocs(extractLocations(lo));
+        setLocRaw(bodyOf(lo));
       } catch (e: any) { if (!dead) setErr(e.message); }
     })();
     return () => { dead = true; };
@@ -166,6 +175,10 @@ function MonsterDetail({ group, onClose }: { group: MonsterGroup; onClose: () =>
   const abilities: any[] = m?.abilities || [];
   const dr = m?.damage_reductions || {};
   const drRows = Object.entries(dr).filter(([, v]) => typeof v === 'number' && v !== 0);
+  // Marker names on the map are prettyId(monster spawn id) — all grade variants
+  // collapse to the same base name, which is what `focus` matches.
+  const focusName = prettyId(variantId) || group.name;
+  const dungeons: any[] = locRaw?.dungeons || [];
 
   return (
     <div className="fixed inset-0 z-[9998] bg-black/75 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" onClick={onClose}>
@@ -283,14 +296,30 @@ function MonsterDetail({ group, onClose }: { group: MonsterGroup; onClose: () =>
 
             <div className="bb-panel p-3">
               <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Where it spawns</p>
-              {!locs && !err && <p className="text-white/40 text-sm">Loading…</p>}
-              {locs?.length === 0 && <p className="text-white/40 text-sm">No known spawn locations.</p>}
-              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-                {locs?.map(l => (
-                  <a key={l.id} href={`/map?room=${encodeURIComponent(l.id)}`} className="px-2 py-1 rounded bg-white/5 border border-white/10 text-[11px] text-white/70 hover:border-[#e6c65a]/50 hover:text-[#f3ecd0]">
-                    {l.name}{l.dungeon ? <span className="text-white/35"> · {l.dungeon.replace(/_/g, ' ')}</span> : ''}
-                  </a>
-                ))}
+              {!locRaw && !err && <p className="text-white/40 text-sm">Loading…</p>}
+              {locRaw && dungeons.length === 0 && <p className="text-white/40 text-sm">No known spawn locations.</p>}
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {dungeons.map((d, i) => {
+                  // Prefer the normal-mode map for links; other modes spawn the same rooms.
+                  const maps: any[] = d.maps || [];
+                  const map = maps.find((x: any) => x.mode === 'normal') || maps[0];
+                  const mods: any[] = d.modules || [];
+                  return (
+                    <div key={d.dungeon || i}>
+                      <p className="text-xs font-semibold text-white/70 mb-1">
+                        {map?.name || prettyId(d.dungeon)}
+                        {map && maps.length > 1 ? <span className="text-white/35 font-normal"> · {maps.length} modes</span> : null}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {mods.map((mod: any) => (
+                          <a key={mod.id} href={map ? mapLink(map.id, mod.id, focusName) : '#'} className={locChip} title="Open this room on the map, filtered to this monster">
+                            {mod.name || prettyId(mod.id)}{mod.spawn_count > 1 ? ` ×${mod.spawn_count}` : ''}
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -306,16 +335,34 @@ function MonstersTab() {
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('');
   const [open, setOpen] = useState<MonsterGroup | null>(null);
+  // Map-family filter: lazily builds archetype -> dungeon families from each
+  // monster's locations endpoint the first time a family is picked.
+  const [families, setFamilies] = useState<{ key: string; label: string }[]>([]);
+  const [mapSel, setMapSel] = useState('');
+  const [indexTick, setIndexTick] = useState(0);
+  const [indexing, setIndexing] = useState<{ done: number; total: number } | null>(null);
+  const locIndex = useRef(new Map<string, Set<string>>());
+  const famOf = useRef(new Map<string, string>());
+  const openParam = useRef<string | null>(null);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') openParam.current = new URLSearchParams(window.location.search).get('open');
     let dead = false;
     ddbAll('v2/monsters?limit=50&locale=en')
       .then(r => { if (!dead) setRows(r); })
       .catch(e => { if (!dead) setErr(e.message); });
+    ddbAll('v2/maps?limit=200&locale=en')
+      .then(mrows => {
+        if (dead) return;
+        const gs = groupMaps(mrows as MapRow[]);
+        setFamilies(gs.map(g => ({ key: g.key, label: g.label })));
+        gs.forEach(g => g.modes.forEach(mo => famOf.current.set(mo.id, g.key)));
+      })
+      .catch(() => { /* map filter just won't offer families */ });
     return () => { dead = true; };
   }, []);
 
-  const groups = useMemo(() => {
+  const baseGroups = useMemo(() => {
     if (!rows) return [];
     let g = groupMonsters(rows);
     if (cls) g = g.filter(x => x.classType === cls);
@@ -325,6 +372,51 @@ function MonstersTab() {
     return g.sort((a, b) => (rank[a.classType as keyof typeof rank] ?? 3) - (rank[b.classType as keyof typeof rank] ?? 3) || a.name.localeCompare(b.name));
   }, [rows, q, cls]);
 
+  // Deep link: /compendium?open=<monster variant or archetype id>
+  useEffect(() => {
+    if (!openParam.current || open || !baseGroups.length) return;
+    const want = openParam.current;
+    const g = baseGroups.find(x => x.archetype === want || x.grades.some(v => v.id === want));
+    if (g) { setOpen(g); ensureModelViewer(); openParam.current = null; }
+  }, [baseGroups, open]);
+
+  // Kick off location indexing for the visible groups when a family is picked.
+  useEffect(() => {
+    if (!mapSel || !baseGroups.length) return;
+    const missing = baseGroups.filter(g => !locIndex.current.has(g.archetype));
+    if (!missing.length) return;
+    let dead = false;
+    setIndexing({ done: 0, total: missing.length });
+    const queue = [...missing];
+    const worker = async () => {
+      while (!dead && queue.length) {
+        const g = queue.shift()!;
+        const set = new Set<string>();
+        try {
+          const j = await ddb(`v2/monsters/${encodeURIComponent(g.grades[0].id)}/locations?locale=en`);
+          const b = bodyOf(j);
+          (b?.dungeons || []).forEach((d: any) => (d.maps || []).forEach((mp: any) => {
+            const f = famOf.current.get(mp.id);
+            if (f) set.add(f);
+          }));
+        } catch { /* leave empty */ }
+        locIndex.current.set(g.archetype, set);
+        if (!dead) setIndexing({ done: missing.length - queue.length, total: missing.length });
+      }
+    };
+    Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]).then(() => {
+      if (!dead) { setIndexing(null); setIndexTick(t => t + 1); }
+    });
+    return () => { dead = true; };
+  }, [mapSel, baseGroups]);
+
+  const groups = useMemo(() => {
+    if (!mapSel) return baseGroups;
+    return baseGroups.filter(g => locIndex.current.get(g.archetype)?.has(mapSel));
+    // indexTick re-renders as the lazy index fills in
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseGroups, mapSel, indexTick]);
+
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -332,11 +424,17 @@ function MonstersTab() {
         {[['', 'All'], ['boss', 'Bosses'], ['sub_boss', 'Sub-bosses'], ['normal', 'Monsters']].map(([v, l]) => (
           <button key={v} onClick={() => setCls(v)} className={chip(cls === v)} style={chipStyle(cls === v, '#e8c35a')}>{l}</button>
         ))}
-        <span className="text-white/40 text-xs ml-auto">{groups.length} monsters</span>
+        {families.length > 0 && (
+          <select value={mapSel} onChange={e => setMapSel(e.target.value)} className={`${inputCls} ml-auto`} title="Only monsters that spawn in this dungeon">
+            <option value="">All dungeons</option>
+            {families.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+          </select>
+        )}
+        <span className="text-white/40 text-xs">{groups.length} monsters{indexing ? ` · indexing spawns ${indexing.done}/${indexing.total}…` : ''}</span>
       </div>
       {rows === null && !err && <p className="text-white/50 text-center py-10">Summoning the bestiary…</p>}
       {err && <LoadError compact message="The bestiary didn't answer." onRetry={() => window.location.reload()} />}
-      {rows && groups.length === 0 && <p className="text-white/40 italic text-center py-10">No monsters match.</p>}
+      {rows && groups.length === 0 && <p className="text-white/40 italic text-center py-10">{mapSel && indexing ? 'Indexing spawn tables…' : 'No monsters match.'}</p>}
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
         {groups.map(g => <MonsterCard key={g.archetype} g={g} onOpen={() => { setOpen(g); ensureModelViewer(); }} />)}
       </div>
@@ -356,7 +454,40 @@ function LootTab() {
   const [err, setErr] = useState('');
   const [attempts, setAttempts] = useState(25);
   const [party, setParty] = useState(1);
+  const [fams, setFams] = useState<{ key: string; label: string; modes: MapRow[] }[]>([]);
+  const [contDetail, setContDetail] = useState<{ id: string; name: string; locs: any[] } | null>(null);
+  const [contLoading, setContLoading] = useState('');
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    ddbAll('v2/maps?limit=200&locale=en')
+      .then(r => setFams(groupMaps(r as MapRow[])))
+      .catch(() => { /* spawn links just won't resolve */ });
+  }, []);
+
+  // Spawn data names a dungeon type ("crypt", "goblin_cave"); map families use
+  // their own keys ("crypts", "goblin"). Fuzzy-match, preferring the normal mode.
+  const mapForDungeon = (dungeon: string): MapRow | undefined => {
+    const d = (dungeon || '').toLowerCase();
+    const f = fams.find(x => x.key === d)
+      || fams.find(x => x.key.startsWith(d) || d.startsWith(x.key))
+      || fams.find(x => x.key.split('_')[0] === d.split('_')[0]);
+    const modes = f?.modes || [];
+    return modes.find(m => modeOf(m.id) === 'n') || modes[0];
+  };
+
+  const openContainer = async (c: any) => {
+    const id = c.container_id || c.id;
+    if (!id) return;
+    if (contDetail?.id === id) { setContDetail(null); return; }
+    setContLoading(id); setContDetail(null);
+    try {
+      const j = await ddb(`v2/containers/${encodeURIComponent(id)}?locale=en`);
+      const b = bodyOf(j) || {};
+      setContDetail({ id, name: b.name || c.name || 'Container', locs: b.locations || [] });
+    } catch { setContDetail({ id, name: c.name || 'Container', locs: [] }); }
+    setContLoading('');
+  };
 
   useEffect(() => {
     const term = q.trim();
@@ -471,29 +602,63 @@ function LootTab() {
                 <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Monster drops ({drops.length})</p>
                 {drops.length === 0 && <p className="text-white/40 text-sm">No monster drops recorded.</p>}
                 <div className="space-y-2">
-                  {drops.map((d, i) => (
-                    <div key={d.monster_id || i} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/5 pb-2 last:border-0">
-                      <span className="text-sm font-semibold text-[#f3ecd0]">{d.name || d.monster_id}</span>
-                      <span className="text-xs text-white/60">{pct(d.drop_rate ?? d.conditional_drop_rate ?? 0)}{d.luck_applies ? ' · luck applies' : ''}</span>
-                      {(d.tiers || []).filter((t: any) => t.active).map((t: any) => (
-                        <span key={t.code} className="text-[10px] px-1.5 py-0.5 rounded border" style={{ borderColor: t.color || '#888', color: t.color || '#aaa' }}>{t.label}: {pct(t.rate)}</span>
-                      ))}
-                    </div>
-                  ))}
+                  {drops.map((d, i) => {
+                    const mid = d.variant_id || d.monster_id;
+                    return (
+                      <div key={mid || i} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/5 pb-2 last:border-0">
+                        {mid
+                          ? <a href={`/compendium?tab=monsters&open=${encodeURIComponent(mid)}`} className="text-sm font-semibold text-[#f3ecd0] hover:text-[#e8c35a] hover:underline" title="Open this monster in the Compendium">{d.name || mid}</a>
+                          : <span className="text-sm font-semibold text-[#f3ecd0]">{d.name || 'Unknown'}</span>}
+                        <span className="text-xs text-white/60">{pct(d.drop_rate ?? d.conditional_drop_rate ?? 0)}{d.luck_applies ? ' · luck applies' : ''}</span>
+                        {(d.tiers || []).filter((t: any) => t.active).map((t: any) => (
+                          <span key={t.code} className="text-[10px] px-1.5 py-0.5 rounded border" style={{ borderColor: t.color || '#888', color: t.color || '#aaa' }}>{t.label}: {pct(t.rate)}</span>
+                        ))}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* containers */}
               <div className="bb-panel p-4">
-                <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-2">Containers ({containers.length})</p>
+                <p className="text-[#e8c35a] text-[11px] font-bold uppercase tracking-[0.18em] mb-1">Containers ({containers.length})</p>
+                <p className="text-[11px] text-white/40 mb-2">Click a container to see where it spawns.</p>
                 {containers.length === 0 && <p className="text-white/40 text-sm">Not found in chests or containers.</p>}
                 <div className="flex flex-wrap gap-1.5">
-                  {containers.map((c, i) => (
-                    <span key={c.container_id || c.id || i} className="px-2 py-1 rounded bg-white/5 border border-white/10 text-xs text-white/70">
-                      {c.name || c.container_name || c.id || 'Container'}{c.drop_rate ? ` · ${pct(c.drop_rate)}` : ''}
-                    </span>
-                  ))}
+                  {containers.map((c, i) => {
+                    const cid = c.container_id || c.id;
+                    const active = contDetail?.id === cid;
+                    return (
+                      <button key={cid || i} onClick={() => openContainer(c)} disabled={contLoading === cid}
+                        className={`px-2 py-1 rounded border text-xs transition-colors ${active ? 'bg-[#e8c35a]/20 border-[#e8c35a] text-[#e8c35a]' : 'bg-white/5 border-white/10 text-white/70 hover:border-[#e6c65a]/50 hover:text-[#f3ecd0]'}`}>
+                        {c.name || c.container_name || cid || 'Container'}{contLoading === cid ? ' …' : ''}{c.drop_rate != null && c.drop_rate !== 1 ? ` · ${pct(c.drop_rate)}` : ''}
+                      </button>
+                    );
+                  })}
                 </div>
+                {contDetail && (
+                  <div className="mt-3 pt-3 border-t border-white/10">
+                    <p className="text-sm font-semibold text-[#f3ecd0] mb-2">{contDetail.name} — spawn rooms</p>
+                    {contDetail.locs.length === 0 && <p className="text-white/40 text-xs">No spawn data.</p>}
+                    <div className="space-y-2">
+                      {contDetail.locs.map((l: any, i: number) => {
+                        const map = mapForDungeon(l.dungeon);
+                        return (
+                          <div key={l.dungeon || i}>
+                            <p className="text-xs font-semibold text-white/70 mb-1">{map?.name || prettyId(l.dungeon)}{map ? '' : ` · ${prettyId(l.dungeon)}`}</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(l.modules || []).map((mod: any) => (
+                                <a key={mod.id} href={map ? mapLink(map.id, mod.id, contDetail.name) : '#'} className={locChip} title="Open this room on the map, filtered to this container">
+                                  {mod.name || prettyId(mod.id)}{mod.spawn_count > 1 ? ` ×${mod.spawn_count}` : ''}
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* world spawns */}
@@ -506,11 +671,16 @@ function LootTab() {
                       <span className="text-[#f3ecd0] font-semibold">{s.name}</span>
                       <span className="text-white/50 text-xs"> · {pct(s.spawn_rate ?? 0)}{s.spawn_count > 1 ? ` ×${s.spawn_count}` : ''}</span>
                       <div className="flex flex-wrap gap-1 mt-1">
-                        {(s.locations || []).flatMap((l: any) => (l.modules || []).map((m: any) => (
-                          <a key={m.id} href={`/map?room=${encodeURIComponent(m.id)}`} className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-white/60 hover:border-[#e6c65a]/50 hover:text-[#f3ecd0]">
-                            {m.name || m.id}{l.dungeon ? ` · ${String(l.dungeon).replace(/_/g, ' ')}` : ''}
-                          </a>
-                        )))}
+                        {(s.locations || []).flatMap((l: any) => (l.modules || []).map((m: any) => {
+                          const map = mapForDungeon(l.dungeon);
+                          return map ? (
+                            <a key={m.id} href={mapLink(map.id, m.id, undefined, 'loot')} className={locChip} title="Open this room on the map, showing only loose-loot pins">
+                              {m.name || prettyId(m.id)}{l.dungeon ? ` · ${prettyId(l.dungeon)}` : ''}
+                            </a>
+                          ) : (
+                            <span key={m.id} className={locChip}>{m.name || prettyId(m.id)}{l.dungeon ? ` · ${prettyId(l.dungeon)}` : ''}</span>
+                          );
+                        }))}
                       </div>
                     </div>
                   ))}
@@ -527,7 +697,8 @@ function LootTab() {
 // ---------- page ----------
 
 export default function Compendium() {
-  const [tab, setTab] = useState<'monsters' | 'loot'>('monsters');
+  const [tab, setTab] = useState<'monsters' | 'loot'>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'loot' ? 'loot' : 'monsters');
   return (
     <div className="min-h-screen p-3 sm:p-8" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
       <div className="max-w-[1400px] mx-auto relative z-10">
