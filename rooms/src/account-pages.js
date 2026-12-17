@@ -66,7 +66,7 @@ catch(x){$('#err').textContent=x.message;}b.disabled=false;if(window.turnstile)t
 <div id="s4" hidden style="display:flex;flex-direction:column;gap:12px"><div id="res"></div><button class="btn ghost" type="button" id="again">Verify another character</button></div>
 <p class="err" id="err" role="alert"></p><p class="muted" id="reset" aria-live="polite" style="margin:0"></p>
 </div></section>
-<aside style="flex:1 1 300px;display:flex;flex-direction:column;gap:16px">
+<aside style="flex:0 1 340px;min-width:280px;display:flex;flex-direction:column;gap:16px">
 <form id="profile" class="panel" style="display:flex;flex-direction:column;gap:12px">
 <h2 style="font-size:20px">Profile</h2>
 <label>Display name<input type="text" name="displayName" maxlength="20" required value="${esc(u.display_name || '')}"></label>
@@ -85,7 +85,7 @@ ${u.discord_id ? `<p style="margin:0">Connected${u.discord_name ? ` as <span sty
 ${u.avatar_updated ? `<img id="avprev" src="${ctx.base}/api/avatar/${esc(u.id)}?v=${u.avatar_updated}" alt="Your avatar" style="width:56px;height:56px;border-radius:50%;object-fit:cover">` : '<div class="avatar" style="width:56px;height:56px;font-size:24px;background:#e8c35a;color:#14110a">' + esc((u.display_name || '?').charAt(0).toUpperCase()) + '</div>'}
 <div style="flex:1;display:flex;flex-direction:column;gap:8px">
 <label class="small muted" for="avfile">PNG, JPEG or WEBP, up to 2 MB</label>
-<input type="file" id="avfile" accept="image/png,image/jpeg,image/webp" style="font-size:14px">
+<input type="file" id="avfile" accept="image/png,image/jpeg,image/webp">
 <div class="row"><button class="btn ghost" id="avup" type="button">Upload</button>${u.avatar_updated ? '<button class="linkbtn" id="avrm" type="button">Remove</button>' : ''}<span class="err" id="averr" role="alert"></span></div>
 </div></div></div>
 <div class="panel" style="display:flex;flex-direction:column;gap:10px">
@@ -100,7 +100,7 @@ ${u.email ? `<label class="inline"><input type="checkbox" id="pref-rooms" style=
 <p class="err" id="hookerr" role="alert"></p><p class="ok" id="hooksok" role="status"></p></div>
 <div class="panel" style="display:flex;flex-direction:column;gap:10px">
 <h2 style="font-size:20px">Blocked players</h2>
-<div id="blocks"><p class="muted small">Loading…</p></div></div>
+<div id="blocks" style="display:flex;flex-direction:column;gap:6px"><p class="muted small">Loading…</p></div></div>
 <div class="panel" style="display:flex;flex-direction:column;gap:10px">
 <h2 style="font-size:20px">Your data</h2>
 <div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn ghost" id="export" type="button">Download my data</button><button class="btn quiet" id="del" type="button" style="color:#e88">Delete account</button></div>
@@ -144,7 +144,7 @@ $('#pref-rooms').checked=pr.rooms!==false;$('#pref-alerts').checked=pr.alerts!==
 const save=async()=>{try{await api('/api/account/prefs',{method:'POST',body:{emailPrefs:{rooms:$('#pref-rooms').checked,alerts:$('#pref-alerts').checked}}});$('#pok').textContent='Preferences saved.';}catch(x){$('#perr').textContent=x.message;}};
 $('#pref-rooms').addEventListener('change',save);$('#pref-alerts').addEventListener('change',save);
 const lb=await api('/api/me/blocks');const bel=$('#blocks');
-bel.innerHTML=lb.blocked.length?lb.blocked.map((b)=>'<div class="row" style="justify-content:space-between;padding:6px 0"><a href="'+RB.base+'/u/'+h(b.id)+'" style="color:#f3ead2">'+h(b.name||'Player')+'</a><button class="linkbtn" data-unblock="'+h(b.id)+'" type="button">Unblock</button></div>').join(''):'<p class="muted small" style="margin:0">Nobody blocked.</p>';
+bel.innerHTML=lb.blocked.length?lb.blocked.map((b)=>'<div class="row" style="justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.04)"><a href="'+RB.base+'/u/'+h(b.id)+'" style="color:#f3ead2;min-width:0;overflow-wrap:anywhere">'+h(b.name||'Player')+'</a><button class="linkbtn" data-unblock="'+h(b.id)+'" type="button" style="flex:none">Unblock</button></div>').join(''):'<p class="muted small" style="margin:0">Nobody blocked.</p>';
 bel.addEventListener('click',async(e)=>{const b=e.target.closest('[data-unblock]');if(!b)return;try{await api('/api/me/blocks/'+b.dataset.unblock,{method:'DELETE'});location.reload();}catch(x){alert(x.message);}});}catch(x){}})();
 const hs=$('#hooksave');if(hs)hs.addEventListener('click',async()=>{$('#hookerr').textContent='';$('#hooksok').textContent='';hs.disabled=true;
 try{await api('/api/account/webhook',{method:'POST',body:{url:$('#hook').value}});$('#hooksok').textContent='Saved.';}catch(x){$('#hookerr').textContent=x.message;}hs.disabled=false;});
