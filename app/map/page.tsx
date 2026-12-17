@@ -32,6 +32,9 @@ type Hit = { label: string; kind: string; all: LocationModule[] };
 
 const HEADING = "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif";
 const CHECK_KEY = 'bb-map-checked';
+const PIN_SIZE_KEY = 'bb-map-pin-size';
+const PIN_SIZE_MIN = 0.5;
+const PIN_SIZE_MAX = 1.5;
 
 async function ddb(path: string): Promise<any> {
   const r = await fetch(`/api/ddb/${path}`);
@@ -122,6 +125,16 @@ export default function MapPage() {
   const [openCat, setOpenCat] = useState<Category | null>(null);
   // Board view: room names on/off, zoom level, and the scroll box that pans.
   const [showNames, setShowNames] = useState(true);
+  // Pin size slider (1 = default), remembered on this device.
+  const [pinScale, setPinScale] = useState(1);
+  useEffect(() => {
+    const v = Number(localStorage.getItem(PIN_SIZE_KEY));
+    if (v >= PIN_SIZE_MIN && v <= PIN_SIZE_MAX) setPinScale(v);
+  }, []);
+  const changePinScale = (v: number) => {
+    setPinScale(v);
+    try { localStorage.setItem(PIN_SIZE_KEY, String(v)); } catch { /* ignore */ }
+  };
   const [zoom, setZoom] = useState(1);
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
@@ -172,9 +185,17 @@ export default function MapPage() {
   const fitAll = useCallback(() => {
     const el = boardRef.current, g = gridRef.current;
     if (!el || !g) return;
-    const h1 = g.offsetHeight / zoomRef.current; // grid height at 100%
-    const room = el.clientHeight - 12; // box height minus its padding
-    const z = h1 > 0 ? Math.min(1, Math.max(ZOOM_MIN, Math.floor((room / h1) * 100) / 100)) : 1;
+    // The grid's width scales with zoom but its gaps don't, so solve for the
+    // zoom where rows * cell + gaps fills the box height. Width is taken
+    // without a scrollbar (the widest it gets), so the result never overflows.
+    const cs = getComputedStyle(g);
+    const c = cs.gridTemplateColumns.split(' ').length;
+    const r = cs.gridTemplateRows.split(' ').length;
+    const gap = parseFloat(cs.rowGap) || 0;
+    const w = el.offsetWidth - 2 - 12; // box width minus border and padding
+    const room = el.clientHeight - 12 - 2; // box height minus padding, small margin
+    const fit = r > 0 && w > 0 ? (c * (room - (r - 1) * gap) / r + (c - 1) * gap) / w : 1;
+    const z = Math.min(1, Math.max(ZOOM_MIN, Math.floor(fit * 100) / 100));
     zoomRef.current = z;
     setZoom(z);
     requestAnimationFrame(() => { el.scrollLeft = 0; el.scrollTop = 0; });
@@ -461,7 +482,7 @@ export default function MapPage() {
   // Room names grow a little as you zoom in, so they stay readable.
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
   // Symbols get smaller on screen as you zoom in, so close-up rooms aren't covered.
-  const markSize = Math.min(24, Math.max(7, Math.round((wide ? 16 : 13) / Math.sqrt(zoom))));
+  const markSize = Math.min(30, Math.max(5, Math.round((wide ? 13 : 11) * pinScale / Math.sqrt(zoom))));
   // Each symbol's clickable area is a little bigger than the symbol, so a click
   // near it opens its details rather than the room.
   const pinHit = Math.max(22, markSize + 12);
@@ -968,6 +989,7 @@ export default function MapPage() {
                     isChecked={m => checked.has(markerKey(roomId, m))}
                     full={full}
                     setFull={setFull}
+                    pinScale={pinScale}
                     onClose={() => { setRoomId(''); setFull(false); }}
                     toolbar={
                       <button onClick={copyLink} className="px-3 py-1.5 rounded-lg border border-white/15 text-xs text-[#f3ecd0] hover:bg-white/10">
@@ -1076,6 +1098,12 @@ export default function MapPage() {
                   <span className="w-12 text-center text-[#f3ecd0]">{Math.round(zoom * 100)}%</span>
                   <SmallBtn onClick={() => zoomTo(zoom * 1.25)} label="Zoom in">+</SmallBtn>
                   <SmallBtn onClick={fitAll}>Fit</SmallBtn>
+                  <label className="flex items-center gap-1.5 ml-2 text-[#f3ecd0]">
+                    Pin size
+                    <input type="range" min={PIN_SIZE_MIN} max={PIN_SIZE_MAX} step={0.05} value={pinScale}
+                      onChange={e => changePinScale(Number(e.target.value))}
+                      aria-label="Pin size" className="w-20 sm:w-28 accent-[#e6c65a]" />
+                  </label>
                   <span className="w-full text-white/40 text-[11px]">{wide ? 'Ctrl + scroll or pinch to zoom, drag to move around.' : 'Pinch to zoom, drag to move around.'}</span>
                 </div>
                 {floorRooms.length === 0 ? (
@@ -1164,7 +1192,7 @@ export default function MapPage() {
                             {floorPins.filter(p => p.room === m.id).map(p => (
                               <span key={p.id} title={p.note || pinState.catById.get(p.categoryId)?.name || 'Pin'} onClick={e => { e.stopPropagation(); goToPin(p, false); }}
                                 className="absolute z-10 cursor-pointer" style={{ left: `${p.fx * 100}%`, top: `${p.fy * 100}%`, transform: 'translate(-50%, -100%)' }}>
-                                <PinIcon color={pinState.catById.get(p.categoryId)?.color || '#999'} size={editPin === p.id ? 28 : 22} ring={editPin === p.id} />
+                                <PinIcon color={pinState.catById.get(p.categoryId)?.color || '#999'} size={Math.round((editPin === p.id ? 28 : 22) * pinScale)} ring={editPin === p.id} />
                               </span>
                             ))}
                             {showNames && (
@@ -1226,15 +1254,18 @@ function RoomView(props: {
   markers: Marker[]; hitPoints: { x: number; y: number }[]; hitLabel?: string;
   selected: Marker | null; onSelect: (m: Marker | null) => void; isChecked: (m: Marker) => boolean;
   full: boolean; setFull: (v: boolean) => void; onClose: () => void; toolbar: React.ReactNode;
+  pinScale: number;
 }) {
   const { room, loading, error, markers, hitPoints, selected, onSelect, isChecked, full, setFull } = props;
-  const [scale, setScale] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  // Scale plus top-left offset in px; the image is drawn at (x, y) scaled from its corner.
+  const [view, setView] = useState({ s: 1, x: 0, y: 0 });
+  const scale = view.s;
   const [aspect, setAspect] = useState<number | null>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ dist: number; scale: number } | null>(null);
+  const pinch = useRef<{ dist: number; scale: number; cx: number; cy: number } | null>(null);
   const moved = useRef(false);
+  const start = useRef({ x: 0, y: 0 });
 
   const bounds = defaultBounds(room?.size_x || 1, room?.size_y || 1);
   const boundsAspect = (bounds.max_y - bounds.min_y) / (bounds.max_x - bounds.min_x); // width / height
@@ -1242,7 +1273,36 @@ function RoomView(props: {
   const mismatch = aspect != null && Math.abs(aspect - boundsAspect) > 0.05;
 
   const clampScale = (s: number) => Math.min(6, Math.max(1, s));
-  const reset = () => { setScale(1); setPan({ x: 0, y: 0 }); };
+  // Keep the image covering the box, so it can't be dragged off screen.
+  const clampView = (v: { s: number; x: number; y: number }) => {
+    const el = viewRef.current;
+    const w = el?.clientWidth || 0, h = el?.clientHeight || 0;
+    return { s: v.s, x: Math.min(0, Math.max(w - w * v.s, v.x)), y: Math.min(0, Math.max(h - h * v.s, v.y)) };
+  };
+  // Zoom to `next` keeping the point (cx, cy) in screen px still; defaults to the box centre.
+  const zoomAt = (next: number, cx?: number, cy?: number) => {
+    const el = viewRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const px = cx == null ? r.width / 2 : cx - r.left, py = cy == null ? r.height / 2 : cy - r.top;
+    setView(v => {
+      const s = clampScale(next);
+      const k = s / v.s;
+      return clampView({ s, x: px - (px - v.x) * k, y: py - (py - v.y) * k });
+    });
+  };
+  const zoomBy = (f: number, cx?: number, cy?: number) => {
+    const el = viewRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const px = cx == null ? r.width / 2 : cx - r.left, py = cy == null ? r.height / 2 : cy - r.top;
+    setView(v => {
+      const s = clampScale(v.s * f);
+      const k = s / v.s;
+      return clampView({ s, x: px - (px - v.x) * k, y: py - (py - v.y) * k });
+    });
+  };
+  const reset = () => setView({ s: 1, x: 0, y: 0 });
   useEffect(reset, [room?.id]);
   useEffect(() => { setAspect(null); }, [room?.id]);
 
@@ -1260,21 +1320,19 @@ function RoomView(props: {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      setScale(s => clampScale(s * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   });
 
-  useEffect(() => { if (scale === 1) setPan({ x: 0, y: 0 }); }, [scale]);
-
   const onDown = (e: React.PointerEvent) => {
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moved.current = false;
-    if (scale > 1) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    start.current = { x: e.clientX, y: e.clientY };
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
-      pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale };
+      pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), scale, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
     }
   };
   const onMove = (e: React.PointerEvent) => {
@@ -1285,13 +1343,18 @@ function RoomView(props: {
     if (pointers.current.size === 2 && pinch.current) {
       const [a, b] = [...pointers.current.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      setScale(clampScale(pinch.current.scale * (d / (pinch.current.dist || 1))));
+      // Zoom around the point between the two fingers.
+      zoomAt(pinch.current.scale * (d / (pinch.current.dist || 1)), (a.x + b.x) / 2, (a.y + b.y) / 2);
       moved.current = true;
       return;
     }
     const dx = next.x - prev.x, dy = next.y - prev.y;
-    if (Math.abs(dx) + Math.abs(dy) > 2) moved.current = true;
-    if (scale > 1) setPan(p => ({ x: p.x + dx, y: p.y + dy }));
+    // Capture only once it's a drag, so a plain click on a symbol still opens it.
+    if (!moved.current && Math.hypot(next.x - start.current.x, next.y - start.current.y) > 4) {
+      moved.current = true;
+      if (scale > 1) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    }
+    if (scale > 1) setView(v => clampView({ s: v.s, x: v.x + dx, y: v.y + dy }));
   };
   const onUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
@@ -1304,8 +1367,8 @@ function RoomView(props: {
     <div className={full ? 'fixed inset-0 z-50 bg-[#07130d] p-2 sm:p-4 flex flex-col' : 'bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4'}>
       <div className="flex flex-wrap items-center gap-2 mb-2">
         <h2 className="text-lg font-bold text-[#f3ecd0] w-full sm:w-auto sm:flex-1 min-w-0 truncate" style={{ fontFamily: HEADING }}>{name}</h2>
-        <SmallBtn onClick={() => setScale(s => clampScale(s * 1.4))} label="Zoom in">+</SmallBtn>
-        <SmallBtn onClick={() => setScale(s => clampScale(s / 1.4))} label="Zoom out">−</SmallBtn>
+        <SmallBtn onClick={() => zoomBy(1.4)} label="Zoom in">+</SmallBtn>
+        <SmallBtn onClick={() => zoomBy(1 / 1.4)} label="Zoom out">−</SmallBtn>
         <SmallBtn onClick={reset}>Reset view</SmallBtn>
         <SmallBtn onClick={() => setFull(!full)}>{full ? 'Exit full screen' : 'Full screen'}</SmallBtn>
         {props.toolbar}
@@ -1329,7 +1392,7 @@ function RoomView(props: {
           onPointerCancel={onUp}
           onClick={() => { if (!moved.current) onSelect(null); }}
         >
-          <div className="absolute inset-0" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`, transformOrigin: 'center' }}>
+          <div className="absolute inset-0" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${scale})`, transformOrigin: '0 0' }}>
             {room?.image_url && room.has_image !== false ? (
               <img
                 src={room.image_url}
@@ -1362,14 +1425,13 @@ function RoomView(props: {
               const sel = selected?.key === m.key;
               const done = isChecked(m);
               // Same screen size at any zoom, minus a little as you zoom in.
-              const size = (sel ? 24 : 18) / scale / Math.sqrt(scale);
+              const size = (sel ? 24 : 18) * props.pinScale / scale / Math.sqrt(scale);
               return (
                 <button
                   key={m.key}
                   title={`${m.name}${m.note ? ` (${m.note})` : ''}`}
                   aria-label={m.name}
-                  onPointerDown={e => e.stopPropagation()}
-                  onClick={e => { e.stopPropagation(); onSelect(m); }}
+                  onClick={e => { e.stopPropagation(); if (!moved.current) onSelect(m); }}
                   className="absolute flex items-center justify-center"
                   style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: 24 / scale, height: 24 / scale, transform: 'translate(-50%, -50%)' }}
                 >
