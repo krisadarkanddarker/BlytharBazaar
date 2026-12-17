@@ -16,13 +16,31 @@ const NAV = [
 // Served by the separate Rooms worker, so these use plain links (a full page load), not Next's <Link>.
 const EXTERNAL_NAV = [
   { path: '/rooms', label: 'Rooms' },
-  { path: '/rooms/account', label: 'Sign in' },
 ];
+const ACCOUNT_URL = '/rooms/account';
+const ACCOUNT_API = '/rooms/api/me';
 
 export default function Header() {
   const pathname = usePathname();
   const [hasAlert, setHasAlert] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
+  const [me, setMe] = useState<any>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    const check = () => {
+      if (document.hidden) return;
+      fetch(ACCOUNT_API, { credentials: 'include' })
+        .then(r => (r.ok ? r.json() : { user: null }))
+        .then(d => { if (!cancelled) setMe(d.user || null); })
+        .catch(() => { if (!cancelled) setMe(null); });
+    };
+    check();
+    const onFocus = () => check();
+    window.addEventListener('focus', onFocus);
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus); };
+  }, []);
 
   // Poll watchlist targets — flash the Home link when any entry hits its target
   useEffect(() => {
@@ -84,6 +102,13 @@ export default function Header() {
               <a href={n.path} className={linkClass(n.path)}>{n.label}</a>
             </span>
           ))}
+          {me !== undefined && (
+            <span className="flex items-center">
+              <a href={ACCOUNT_URL} className={`${linkClass('/rooms/account')} ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+                {me ? (me.displayName || 'Account') : 'Sign in'}
+              </a>
+            </span>
+          )}
         </div>
 
         {/* Mobile hamburger */}
@@ -116,6 +141,11 @@ export default function Header() {
           {EXTERNAL_NAV.map(n => (
             <a key={n.path} href={n.path} onClick={() => setMenuOpen(false)} className={linkClass(n.path, true)}>{n.label}</a>
           ))}
+          {me !== undefined && (
+            <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account', true)} ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+              {me ? (me.displayName || 'Account') : 'Sign in'}
+            </a>
+          )}
         </div>
       )}
     </nav>
