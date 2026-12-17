@@ -11,6 +11,7 @@ const NAV = [
   { path: '/trade-chat', label: 'Live Trade Chat' },
   { path: '/item-check', label: 'Item Check' },
   { path: '/kits', label: 'Kits' },
+  { path: '/map', label: 'Map' },
 ];
 
 // Served by the separate Rooms worker, so these use plain links (a full page load), not Next's <Link>.
