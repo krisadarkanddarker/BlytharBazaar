@@ -230,15 +230,18 @@ async function apiKitsList(env, ctx, url) {
   const q = cleanText(url.searchParams.get('q') || '', { max: 60, field: 'Search', allowEmpty: true });
   const cls = cleanText(url.searchParams.get('cls') || '', { max: 30, field: 'Class', allowEmpty: true });
   const tag = cleanText(url.searchParams.get('tag') || '', { max: 30, field: 'Tag', allowEmpty: true });
+  const gm = cleanText(url.searchParams.get('gm') || '', { max: 30, field: 'Gamemode', allowEmpty: true });
   const sort = url.searchParams.get('sort') || 'new';
   const order = { new: 'k.created_at DESC', old: 'k.created_at ASC', cost: 'k.cost ASC', costdesc: 'k.cost DESC', gs: 'k.gear_score DESC' }[sort] || 'k.created_at DESC';
   const where = [];
   const args = [];
-  if (q) { where.push('k.name LIKE ?'); args.push(`%${q}%`); }
+  // Search matches the kit name or any of its tags.
+  if (q) { where.push('(k.name LIKE ? OR EXISTS(SELECT 1 FROM json_each(k.tags) je WHERE je.value LIKE ?))'); args.push(`%${q}%`, `%${q}%`); }
   if (cls) { where.push('k.cls = ?'); args.push(cls); }
   if (tag) { where.push(`EXISTS(SELECT 1 FROM json_each(k.tags) je WHERE je.value = ?)`); args.push(tag); }
+  if (gm) { where.push('k.gamemode = ?'); args.push(gm); }
   if (ctx.user) { where.push(`NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id = ? AND b.blocked_id = u.id) OR (b.user_id = u.id AND b.blocked_id = ?))`); args.push(ctx.user.id, ctx.user.id); }
-  const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at, k.tags,
+  const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at, k.tags, k.patch, k.gamemode,
       u.display_name AS poster, u.avatar_updated, u.id AS poster_id,
       EXISTS(SELECT 1 FROM characters c WHERE c.user_id = u.id AND c.status = 'verified' AND c.season = ${sNow}) AS poster_verified
     FROM published_kits k JOIN users u ON u.id = k.user_id${where.length ? ' WHERE ' + where.join(' AND ') : ''}
@@ -246,15 +249,17 @@ async function apiKitsList(env, ctx, url) {
     .bind(...args, per, (page - 1) * per).all();
   const { results: classRows } = await env.DB.prepare(`SELECT DISTINCT cls FROM published_kits WHERE cls IS NOT NULL AND cls != '' ORDER BY cls`).all();
   const { results: tagRows } = await env.DB.prepare(`SELECT je.value AS tag, COUNT(*) AS n FROM published_kits k, json_each(k.tags) je GROUP BY je.value`).all();
+  const { results: gmRows } = await env.DB.prepare(`SELECT DISTINCT gamemode FROM published_kits WHERE gamemode IS NOT NULL AND gamemode != '' ORDER BY gamemode`).all();
   return json({
     kits: kits.map((k) => ({
-      id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin,
-      gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at, tags: kitTags(k),
+      id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin, gamemode: k.gamemode,
+      gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at, patch: k.patch, tags: kitTags(k),
       poster: k.poster, posterId: k.poster_id, posterVerified: !!k.poster_verified,
       posterAvatar: k.avatar_updated ? `${env.BASE_PATH}/api/avatar/${k.poster_id}?v=${k.avatar_updated}` : null
     })),
     classes: classRows.map((r) => r.cls),
     tags: tagRows.map((r) => r.tag),
+    gamemodes: gmRows.map((r) => r.gamemode),
     page, hasMore: kits.length === per
   });
 }
@@ -274,7 +279,7 @@ async function apiKitGet(env, ctx, id) {
   if (!k) return fail('Kit not found.', 404);
   return json({
     id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin,
-    payload: k.payload, gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at,
+    payload: k.payload, gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at, patch: k.patch, gamemode: k.gamemode,
     tags: kitTags(k), poster: k.poster
   });
 }
@@ -288,8 +293,8 @@ async function apiKitPublish(req, env, ctx) {
   if (!payload || payload.length > 180000) throw new UserError('Kit data is missing or too large.');
   const tags = cleanTags(b.tags);
   const id = randomId(12);
-  await env.DB.prepare(`INSERT INTO published_kits (id, user_id, name, description, cls, skin, payload, gear_score, cost, tags, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+  await env.DB.prepare(`INSERT INTO published_kits (id, user_id, name, description, cls, skin, payload, gear_score, cost, tags, patch, gamemode, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(id, ctx.user.id, name, description,
       cleanText(b.cls || '', { max: 30, field: 'Class', allowEmpty: true }) || null,
       cleanText(b.skin || '', { max: 60, field: 'Skin', allowEmpty: true }) || null,
@@ -297,6 +302,8 @@ async function apiKitPublish(req, env, ctx) {
       Number.isInteger(b.gearScore) ? b.gearScore : null,
       Number.isFinite(b.cost) ? Math.round(b.cost) : null,
       tags.length ? JSON.stringify(tags) : null,
+      cleanText(b.patch || '', { max: 40, field: 'Patch', allowEmpty: true }) || null,
+      cleanText(b.gamemode || '', { max: 30, field: 'Gamemode', allowEmpty: true }) || null,
       Date.now()).run();
   return json({ ok: true, id }, 201);
 }
