@@ -294,7 +294,7 @@ export default function TradeChat() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-3 mb-1">
-                  <span className="text-[#ecefe9] font-semibold text-sm">{msg.sender}</span>
+                  <span className={`font-semibold text-sm ${verifiedNames.has((msg.sender || '').toLowerCase()) ? 'text-green-400' : 'text-[#ecefe9]'}`}>{msg.sender}</span>
                   {verifiedNames.has((msg.sender || '').toLowerCase()) && (
                     <span className="text-green-400 text-xs font-bold" title="Verified character">✓ Verified</span>
                   )}
