@@ -101,7 +101,8 @@ export default function Header() {
           ))}
           {me !== undefined && (
             <span className="flex items-center">
-              <a href={ACCOUNT_URL} className={`${linkClass('/rooms/account')} ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+              <a href={ACCOUNT_URL} className={`${linkClass('/rooms/account')} inline-flex items-center gap-2 ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+                {me?.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
                 {me ? (me.displayName || 'Account') : 'Sign in'}
               </a>
             </span>
@@ -139,7 +140,8 @@ export default function Header() {
             <a key={n.path} href={n.path} onClick={() => setMenuOpen(false)} className={linkClass(n.path, true)}>{n.label}</a>
           ))}
           {me !== undefined && (
-            <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account', true)} ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+            <a href={ACCOUNT_URL} onClick={() => setMenuOpen(false)} className={`${linkClass('/rooms/account', true)} inline-flex items-center gap-2 ${me ? 'text-[#e6c65a] font-semibold' : ''}`}>
+              {me?.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
               {me ? (me.displayName || 'Account') : 'Sign in'}
             </a>
           )}

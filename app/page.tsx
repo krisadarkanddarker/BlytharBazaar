@@ -7,6 +7,7 @@ import Loader from './components/Loader';
 import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
 import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watchlist';
+import { getVerifiedNames } from './lib/verifiedNames';
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -45,6 +46,8 @@ export default function Home() {
   const [patchList, setPatchList] = useState<any[]>([]);
   const [watch, setWatch] = useState<WatchEntry[]>([]);
   const [watchPrices, setWatchPrices] = useState<Record<string, number>>({});
+  const [verifiedNames, setVerifiedNames] = useState<Set<string>>(new Set());
+  useEffect(() => { getVerifiedNames().then(setVerifiedNames); }, []);
   const [, forceRender] = useState(0);
   useEffect(() => subscribeCache(() => forceRender(n => n + 1)), []);
 
@@ -244,6 +247,7 @@ export default function Home() {
                   <div key={msg.id} className={newIds.has(msg.id) ? 'msg-new rounded px-1' : ''}>
                     <div className="flex items-baseline gap-2">
                       <span className="text-[#d4c4a8] font-bold text-sm">{msg.sender}</span>
+                      {verifiedNames.has((msg.sender || '').toLowerCase()) && <span className="text-green-400 text-[10px] font-bold">✓ Verified</span>}
                       <span className="text-white/40 text-xs">{fmtTime(msg.timestamp)}</span>
                     </div>
                     <p className="text-white/85 text-sm leading-snug">

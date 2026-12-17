@@ -6,6 +6,8 @@ import Header from '../components/Header';
 import Loader from '../components/Loader';
 import { getCachedItem, fetchItem, subscribeCache, loadCatalog } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
+import { getMe } from '../lib/account';
+import { getAccountData, putAccountData } from '../lib/accountData';
 
 interface MarketListing {
   id: number;
@@ -233,6 +235,16 @@ export default function Home() {
   const [totalListings, setTotalListings] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const router = useRouter();
+
+  // Saved searches — stored on the account so they follow you across devices
+  const [me, setMe] = useState<any>(undefined);
+  const [savedSearches, setSavedSearches] = useState<{ name: string; qs: string }[]>([]);
+  useEffect(() => {
+    getMe().then(u => {
+      setMe(u);
+      if (u) getAccountData<{ name: string; qs: string }[]>('searches').then(d => { if (Array.isArray(d)) setSavedSearches(d); });
+    });
+  }, []);
 
   // Custom sales-history tooltip
   const [hoverTip, setHoverTip] = useState<{ x: number; y: number; itemId: string; name: string } | null>(null);
@@ -483,6 +495,36 @@ export default function Home() {
     fetchMarketData(empty, priceSort, 1);
   };
 
+  const applySearchQs = (qs: string) => {
+    const sp = new URLSearchParams(qs);
+    const f: FilterState = {
+      itemName: sp.get('item') || '', rarity: sp.get('rarity') || '', itemClass: sp.get('class') || '',
+      slot: sp.get('slot') || '', type: sp.get('type') || '', primaryAttr: sp.get('primary') || '',
+      secondaryAttrs: sp.get('secondary') ? sp.get('secondary')!.split(',').filter(Boolean) : [],
+    };
+    const sort = sp.get('sort') === 'desc' ? 'desc' : 'asc';
+    setFilters(f); setPriceSort(sort); setPage(1);
+    if (f.itemClass) fetchClassItems(f.itemClass);
+    fetchMarketData(f, sort, 1);
+  };
+
+  const saveSearch = async () => {
+    const name = window.prompt('Name this search (e.g. "Cheap bows, rare+"') ;
+    if (!name?.trim()) return;
+    const sp = new URLSearchParams(window.location.search);
+    sp.delete('page');
+    const qs = sp.toString();
+    const next = [...savedSearches.filter(s => s.name !== name.trim()), { name: name.trim().slice(0, 40), qs }].slice(-20);
+    setSavedSearches(next);
+    await putAccountData('searches', next);
+  };
+
+  const deleteSearch = async (name: string) => {
+    const next = savedSearches.filter(s => s.name !== name);
+    setSavedSearches(next);
+    await putAccountData('searches', next);
+  };
+
   const getRarityColor = (rarity: string) => {
     const colors: Record<string, string> = {
       poor: 'text-gray-500 border-gray-600',
@@ -662,6 +704,15 @@ export default function Home() {
               onChange={(v) => updateFilter('secondaryAttrs', v)}
             />
             <div className="ml-auto flex items-center gap-3">
+              {me && (
+                <button
+                  onClick={saveSearch}
+                  title="Save these filters to your account"
+                  className="px-4 py-1.5 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors"
+                >
+                  Save search
+                </button>
+              )}
               <button
                 onClick={resetFilters}
                 className="px-4 py-1.5 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors"
@@ -676,6 +727,17 @@ export default function Home() {
               </button>
             </div>
           </div>
+          {me && savedSearches.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-white/10">
+              <span className="text-white/40 text-xs">Saved:</span>
+              {savedSearches.map(s => (
+                <span key={s.name} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-[#e6c65a]/25 text-[#e6c65a] text-xs font-semibold">
+                  <button onClick={() => applySearchQs(s.qs)} className="hover:text-white transition-colors">{s.name}</button>
+                  <button onClick={() => deleteSearch(s.name)} className="text-white/40 hover:text-red-400" title="Delete">×</button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="relative z-0 bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl overflow-x-auto shadow-2xl">

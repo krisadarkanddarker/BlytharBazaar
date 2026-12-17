@@ -10,6 +10,8 @@ const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), {
 import { getCachedItem, fetchItem, subscribeCache, loadCatalog } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { computeStats, feedStat, feedPerkEffect, isPercentAttr, type Attrs } from '../lib/stats';
+import { getMe } from '../lib/account';
+import { getAccountData, putAccountData } from '../lib/accountData';
 import { loadWatch, saveWatch } from '../lib/watchlist';
 
 const RARITY_CODES: Record<string, number> = {
@@ -316,6 +318,14 @@ export default function KitBuilder() {
   const [tip, setTip] = useState<{ x: number; y: number; piece: Piece } | null>(null);
   useEffect(() => onScrollStart(() => setTip(null)), []);
   const [copied, setCopied] = useState(false);
+  const [me, setMe] = useState<any>(undefined);
+  const [savedKits, setSavedKits] = useState<{ name: string; kit: string; cls: string }[]>([]);
+  useEffect(() => {
+    getMe().then(u => {
+      setMe(u);
+      if (u) getAccountData<{ name: string; kit: string; cls: string }[]>('kits').then(d => { if (Array.isArray(d)) setSavedKits(d); });
+    });
+  }, []);
   const [viewerFailed, setViewerFailed] = useState(false);
   const [removedNote, setRemovedNote] = useState('');
   const [infoTip, setInfoTip] = useState<InfoTip | null>(null);
@@ -658,6 +668,23 @@ export default function KitBuilder() {
   })();
   const bagCost = bag.reduce((s, e) => s + (e.lowestAsk ?? e.fairValue ?? 0) * e.qty, 0);
 
+  const saveKit = async () => {
+    const encoded = new URLSearchParams(window.location.search).get('kit');
+    if (!encoded) return;
+    const name = window.prompt('Name this kit (e.g. "My main AoE build")');
+    if (!name?.trim()) return;
+    const clsName = classes.find(c => c.id === cls)?.name || cls;
+    const next = [...savedKits.filter(k => k.name !== name.trim()), { name: name.trim().slice(0, 40), kit: encoded, cls: clsName }].slice(-20);
+    setSavedKits(next);
+    await putAccountData('kits', next);
+  };
+  const loadKit = (k: { kit: string }) => { window.location.href = `/kit-builder?kit=${encodeURIComponent(k.kit)}`; };
+  const deleteKit = async (name: string) => {
+    const next = savedKits.filter(k => k.name !== name);
+    setSavedKits(next);
+    await putAccountData('kits', next);
+  };
+
   const totalCost = bagCost + Object.values(kit).reduce((s, p) => s + (p.lowestAsk ?? p.fairValue ?? 0), 0);
   const kitSize = Object.keys(kit).length;
   // Sum of each equipped item's gear_score from the API (the game's own total may weight things differently)
@@ -680,6 +707,25 @@ export default function KitBuilder() {
           >
             {copied ? 'Copied!' : 'Copy Kit URL'}
           </button>
+          {me && (
+            <button
+              onClick={saveKit}
+              className="mt-3 ml-2 px-4 py-1.5 rounded border border-[#d4b45f]/40 bg-[#d4b45f]/10 text-[#d4b45f] text-sm font-bold hover:bg-[#d4b45f]/20 transition-colors"
+            >
+              Save kit
+            </button>
+          )}
+          {me && savedKits.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <span className="text-white/40 text-xs">Saved kits:</span>
+              {savedKits.map(k => (
+                <span key={k.name} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-[#e6c65a]/25 text-[#e6c65a] text-xs font-semibold">
+                  <button onClick={() => loadKit(k)} className="hover:text-white transition-colors" title={k.cls}>{k.name}</button>
+                  <button onClick={() => deleteKit(k.name)} className="text-white/40 hover:text-red-400" title="Delete">×</button>
+                </span>
+              ))}
+            </div>
+          )}
         </header>
 
         {/* Book: left page = class, perks, skills, spells; right page = gear */}

@@ -7,6 +7,7 @@ import Loader from '../components/Loader';
 import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { KEY_ITEMS, TERMS, TERM_REGEX, TERM_CLASS } from '../lib/chatTerms';
+import { getVerifiedNames } from '../lib/verifiedNames';
 
 function Sparkline({ data }: { data: { price: number; at: number }[] }) {
   if (data.length < 2) return null;
@@ -73,6 +74,8 @@ export default function TradeChat() {
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [, forceRender] = useState(0);
   const [tip, setTip] = useState<{ x: number; y: number; item?: ChatItem; term?: { abbr: string; meaning: string } } | null>(null);
+  const [verifiedNames, setVerifiedNames] = useState<Set<string>>(new Set());
+  useEffect(() => { getVerifiedNames().then(setVerifiedNames); }, []);
   useEffect(() => onScrollStart(() => setTip(null)), []);
   const seenIds = useRef<Set<number>>(new Set());
   const [newIds, setNewIds] = useState<Set<number>>(new Set());
@@ -292,6 +295,9 @@ export default function TradeChat() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-3 mb-1">
                   <span className="text-[#ecefe9] font-semibold text-sm">{msg.sender}</span>
+                  {verifiedNames.has((msg.sender || '').toLowerCase()) && (
+                    <span className="text-green-400 text-xs font-bold" title="Verified character">✓ Verified</span>
+                  )}
                   <span className="text-[#9fb0a3] text-xs">{formatTime(msg.timestamp)}</span>
                 </div>
                 <p className="text-white/90 whitespace-pre-wrap">{renderMessage(msg)}</p>
