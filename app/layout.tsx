@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import "./globals.css";
 import Footer from "./components/Footer";
 
-const ddbKey = process.env.NEXT_PUBLIC_DDB_TOOLTIP_KEY || '';
 const cfToken = process.env.NEXT_PUBLIC_CF_ANALYTICS_TOKEN;
 
 export const metadata: Metadata = {
@@ -23,11 +22,9 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Solmoe+KimDaeGeon:wght@400;700&display=swap"
           rel="stylesheet"
         />
-        <script
-          src="https://cdn.darkerdb.com/library/1.6.1/tooltip.min.js"
-          data-ddb-key={ddbKey}
-          data-ddb-options="!icon !underline"
-          async
+        <link
+          href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
         />
         {cfToken && (
           <script
@@ -38,6 +35,7 @@ export default function RootLayout({
         )}
       </head>
       <body className="antialiased">
+        <div aria-hidden className="bb-bg" />
         {children}
         <Footer />
       </body>

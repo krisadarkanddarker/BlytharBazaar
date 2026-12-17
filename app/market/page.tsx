@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
-import { getCachedItem, fetchItem, subscribeCache } from '../lib/itemCache';
+import { getCachedItem, fetchItem, subscribeCache, loadCatalog } from '../lib/itemCache';
+import { isScrolling, onScrollStart } from '../lib/scrollState';
 
 interface MarketListing {
   id: number;
@@ -34,13 +35,6 @@ interface FilterState {
   primaryAttr: string;
   secondaryAttrs: string[];
 }
-
-const backgroundStyle = {
-  backgroundImage: 'linear-gradient(rgba(10,20,15,0.55), rgba(10,20,15,0.55)), url("/background.jpg")',
-  backgroundSize: 'cover',
-  backgroundPosition: 'center',
-  backgroundAttachment: 'fixed',
-};
 
 const RARITIES = ['poor', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'unique', 'artifact'];
 
@@ -85,7 +79,7 @@ function FilterDropdown({
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className={`px-3 py-1.5 bg-white/10 backdrop-blur-md border rounded text-sm flex items-center gap-1 transition-colors ${value ? 'border-yellow-400/60 text-yellow-300' : 'border-white/20 text-white/80 hover:bg-white/20'}`}
+        className={`px-3 py-1.5 bg-white/10 border rounded text-sm flex items-center gap-1 transition-colors ${value ? 'border-yellow-400/60 text-yellow-300' : 'border-white/20 text-white/80 hover:bg-white/20'}`}
       >
         <span>{selectedLabel || label}</span>
         <svg className="w-3 h-3 opacity-60" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -108,7 +102,7 @@ function FilterDropdown({
           <div className="max-h-60 overflow-y-auto">
             <button
               onClick={() => { onChange(''); setOpen(false); setSearch(''); }}
-              className="w-full px-3 py-1.5 text-left text-sm text-white/50 hover:bg-white/10 italic"
+              className="w-full px-3 py-1.5 text-left text-sm text-white/50 hover:bg-white/10"
             >
               Any
             </button>
@@ -122,7 +116,7 @@ function FilterDropdown({
               </button>
             ))}
             {filtered.length === 0 && (
-              <p className="px-3 py-2 text-sm text-white/40 italic">No matches</p>
+              <p className="px-3 py-2 text-sm text-white/40">No matches</p>
             )}
           </div>
         </div>
@@ -169,7 +163,7 @@ function FilterMultiDropdown({
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className={`px-3 py-1.5 bg-white/10 backdrop-blur-md border rounded text-sm flex items-center gap-1 transition-colors max-w-[260px] ${values.length ? 'border-yellow-400/60 text-yellow-300' : 'border-white/20 text-white/80 hover:bg-white/20'}`}
+        className={`px-3 py-1.5 bg-white/10 border rounded text-sm flex items-center gap-1 transition-colors max-w-[260px] ${values.length ? 'border-yellow-400/60 text-yellow-300' : 'border-white/20 text-white/80 hover:bg-white/20'}`}
       >
         <span className="truncate">{values.length ? selectedLabels.join(', ') : label}</span>
         <svg className="w-3 h-3 opacity-60 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -193,7 +187,7 @@ function FilterMultiDropdown({
             {values.length > 0 && (
               <button
                 onClick={() => { onChange([]); }}
-                className="w-full px-3 py-1.5 text-left text-sm text-white/50 hover:bg-white/10 italic"
+                className="w-full px-3 py-1.5 text-left text-sm text-white/50 hover:bg-white/10"
               >
                 Clear all
               </button>
@@ -214,7 +208,7 @@ function FilterMultiDropdown({
               );
             })}
             {filtered.length === 0 && (
-              <p className="px-3 py-2 text-sm text-white/40 italic">No matches</p>
+              <p className="px-3 py-2 text-sm text-white/40">No matches</p>
             )}
           </div>
         </div>
@@ -251,6 +245,7 @@ export default function Home() {
   const salesCache = useRef<Record<string, { price: number; at: string }[] | 'loading'>>({});
   const [salesData, setSalesData] = useState<Record<string, { price: number; at: string }[]>>({});
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => onScrollStart(() => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoverTip(null); }), []);
 
   const fetchSalesHistory = (itemId: string) => {
     if (salesCache.current[itemId]) return;
@@ -318,28 +313,9 @@ export default function Home() {
 
   const fetchFilterOptions = async () => {
     try {
-      // Fetch ALL item archetypes (paginated via cursor) for the Item Name dropdown
-      const allItems: { value: string; label: string }[] = [];
-      const seen = new Set<string>();
-      let cursor: string | null = null;
-      for (let page = 0; page < 40; page++) {
-        const url: string = `/api/ddb/v2/items?archetypes=1&limit=50&locale=en${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-        const itemsRes: Response = await fetch(url);
-        if (!itemsRes.ok) break;
-        const data: any = await itemsRes.json();
-        for (const it of data.body || []) {
-          const val = it.archetype || it.id || '';
-          if (!seen.has(val)) {
-            seen.add(val);
-            allItems.push({ value: val, label: it.name || it.archetype || it.id });
-          }
-        }
-        const next: string | null = data.pagination?.next || null;
-        if (next === cursor) break; // safety: stop if cursor isn't advancing
-        cursor = next;
-        if (!cursor) break;
-      }
-      setItemOptions(allItems);
+      // All item archetypes for the Item Name dropdown (shared, cached catalog)
+      const cat = await loadCatalog();
+      setItemOptions(cat.map(i => ({ value: i.value, label: i.label })));
 
       // Fetch ALL attributes (paginated) for the Static/Random attribute dropdowns
       const allAttrs: { value: string; label: string }[] = [];
@@ -598,7 +574,7 @@ export default function Home() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a140f]" style={backgroundStyle}>
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <Loader size={48} />
           <p className="text-[#d4b45f] mt-3">Loading market data...</p>
@@ -609,12 +585,12 @@ export default function Home() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a140f]" style={backgroundStyle}>
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <p className="text-red-400 mb-4">Error: {error}</p>
           <button
             onClick={() => fetchMarketData()}
-            className="px-6 py-2 bg-white/10 backdrop-blur-md border border-white/20 rounded-lg text-white font-bold hover:bg-white/20 transition-colors shadow-lg"
+            className="px-6 py-2 bg-white/10 border border-white/20 rounded-lg text-white font-bold hover:bg-white/20 transition-colors shadow-lg"
           >
             Retry
           </button>
@@ -624,13 +600,13 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a140f] p-8 relative" style={backgroundStyle}>
+    <div className="min-h-screen p-8 relative">
 
       <div className="max-w-[1600px] mx-auto relative z-10">
         <Header />
         <header className="mb-8 text-center">
-          <h1 className="text-5xl font-bold mb-2 krisa-gradient" style={{textShadow: 'none', filter: 'drop-shadow(2px 2px 8px rgba(0,0,0,0.9))'}}>Live Market</h1>
-          <p className="text-[#d4b45f] italic" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Dark and Darker Marketplace - Latest Sales</p>
+          <h1 className="text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Live Market</h1>
+          <p className="text-[#d4b45f]" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Dark and Darker Marketplace - Latest Sales</p>
           {lastUpdated && (
             <p className="text-white/40 text-xs mt-1" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
               Last updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
@@ -639,7 +615,7 @@ export default function Home() {
         </header>
 
         {/* Filter Bar */}
-        <div className="relative z-40 bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border px-4 py-3 mb-6 shadow-2xl">
+        <div className="relative z-40 bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl px-4 py-3 mb-6 shadow-2xl">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-white/50 text-sm whitespace-nowrap">{listings.length} listings</span>
             <FilterDropdown
@@ -688,13 +664,13 @@ export default function Home() {
             <div className="ml-auto flex items-center gap-3">
               <button
                 onClick={resetFilters}
-                className="px-4 py-1.5 bg-white/10 backdrop-blur-md border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors"
+                className="px-4 py-1.5 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors"
               >
                 Reset Filters
               </button>
               <button
                 onClick={() => fetchMarketData()}
-                className="px-4 py-1.5 bg-white/10 backdrop-blur-md border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors"
+                className="px-4 py-1.5 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors"
               >
                 Refresh
               </button>
@@ -702,16 +678,16 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="relative z-0 bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border overflow-hidden shadow-2xl">
+        <div className="relative z-0 bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl overflow-x-auto shadow-2xl">
           <table className="w-full">
             <thead>
-              <tr className="bg-white/10 border-b border-white/20">
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">Icon</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">Item Name</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">Rarity</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">Slot</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">Type</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">
+              <tr className="bg-[#07110c]/80 border-b border-[#e6c65a]/25">
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">Icon</th>
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">Item Name</th>
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">Rarity</th>
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">Slot</th>
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">Type</th>
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">
                   <span className="inline-flex items-center gap-1">
                     Static Attribute
                     <button
@@ -731,7 +707,7 @@ export default function Home() {
                     </button>
                   </span>
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">
                   <span className="inline-flex items-center gap-1">
                     Random Attribute
                     <button
@@ -751,8 +727,8 @@ export default function Home() {
                     </button>
                   </span>
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">Expires in</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-white uppercase tracking-wider">
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">Expires in</th>
+                <th className="px-4 py-3 text-left text-xs font-bold text-[#e6c65a] uppercase tracking-wider">
                   <span className="inline-flex items-center gap-1">
                     Price
                     {filters.itemName && (
@@ -793,6 +769,7 @@ export default function Home() {
                       href={priceCheckUrl(listing)}
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.push(priceCheckUrl(listing)); }}
                       onMouseEnter={(e) => {
+                        if (isScrolling()) return;
                         const rect = (e.target as HTMLElement).getBoundingClientRect();
                         const itemId = listing.item_id;
                         fetchSalesHistory(itemId);
@@ -811,7 +788,7 @@ export default function Home() {
                     </a>
                   </td>
                   <td className="px-4 py-4 whitespace-nowrap">
-                    <span className={`px-2 py-1 text-xs font-bold uppercase rounded border-2 backdrop-blur-sm ${getRarityBg(listing.rarity)} ${getRarityColor(listing.rarity)}`}>
+                    <span className={`px-2 py-1 text-xs font-bold uppercase rounded border-2 ${getRarityBg(listing.rarity)} ${getRarityColor(listing.rarity)}`}>
                       {listing.rarity}
                     </span>
                   </td>
@@ -867,7 +844,7 @@ export default function Home() {
 
         {listings.length === 0 && (
           <div className="text-center py-12">
-            <p className="text-[#d4b45f] italic">No market listings found</p>
+            <p className="text-[#d4b45f]">No market listings found</p>
           </div>
         )}
 
@@ -876,7 +853,7 @@ export default function Home() {
             <button
               onClick={() => { const p = Math.max(1, page - 1); setPage(p); fetchMarketData(filters, priceSort, p); }}
               disabled={page <= 1}
-              className="px-4 py-1.5 bg-white/10 backdrop-blur-md border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className="px-4 py-1.5 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             >
               ← Prev
             </button>
@@ -886,7 +863,7 @@ export default function Home() {
             <button
               onClick={() => { const p = Math.min(totalPages, page + 1); setPage(p); fetchMarketData(filters, priceSort, p); }}
               disabled={page >= totalPages}
-              className="px-4 py-1.5 bg-white/10 backdrop-blur-md border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className="px-4 py-1.5 bg-white/10 border border-white/20 rounded text-sm text-white font-bold hover:bg-white/20 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             >
               Next →
             </button>
@@ -925,9 +902,9 @@ export default function Home() {
           >
             <p className="text-white font-bold text-sm mb-1">{hoverTip.name}</p>
             {loading ? (
-              <p className="text-[#d4b45f]/70 text-xs italic">Loading sales...</p>
+              <p className="text-[#d4b45f]/70 text-xs">Loading sales...</p>
             ) : prices.length === 0 ? (
-              <p className="text-white/40 text-xs italic">No recent sales data</p>
+              <p className="text-white/40 text-xs">No recent sales data</p>
             ) : (
               <>
                 <div className="flex justify-between items-baseline mb-1">
@@ -940,7 +917,7 @@ export default function Home() {
                     <circle cx={W} cy={H - 6 - ((prices[prices.length-1] - Math.min(...prices)) / (Math.max(...prices) - Math.min(...prices) || 1)) * (H - 12)} r="2.5" fill="#facc15" />
                   </svg>
                 ) : (
-                  <p className="text-white/40 text-xs italic">Only one sale recorded</p>
+                  <p className="text-white/40 text-xs">Only one sale recorded</p>
                 )}
                 <p className="text-white/40 text-xs mt-1">
                   {Math.min(...prices).toLocaleString()}g – {Math.max(...prices).toLocaleString()}g

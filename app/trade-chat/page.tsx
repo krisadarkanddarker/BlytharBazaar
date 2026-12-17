@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
 import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales } from '../lib/itemCache';
+import { isScrolling, onScrollStart } from '../lib/scrollState';
+import { KEY_ITEMS, TERMS, TERM_REGEX, TERM_CLASS } from '../lib/chatTerms';
 
 function Sparkline({ data }: { data: { price: number; at: number }[] }) {
   if (data.length < 2) return null;
@@ -20,13 +22,6 @@ function Sparkline({ data }: { data: { price: number; at: number }[] }) {
     </svg>
   );
 }
-
-const backgroundStyle = {
-  backgroundImage: 'linear-gradient(rgba(10,20,15,0.55), rgba(10,20,15,0.55)), url("/background.jpg")',
-  backgroundSize: 'cover',
-  backgroundPosition: 'center',
-  backgroundAttachment: 'fixed',
-};
 
 interface ChatItem {
   item_id: string;
@@ -47,6 +42,7 @@ interface ChatMessage {
 }
 
 const stripP = (s: string) => String(s).replace(/^(primary_|secondary_|effect_)/, '');
+
 
 const RARITY_FROM_SUFFIX: Record<string, string> = {
   '1001': 'poor', '2001': 'common', '3001': 'uncommon', '4001': 'rare',
@@ -76,7 +72,8 @@ export default function TradeChat() {
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [, forceRender] = useState(0);
-  const [tip, setTip] = useState<{ x: number; y: number; item: ChatItem } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; item?: ChatItem; term?: { abbr: string; meaning: string } } | null>(null);
+  useEffect(() => onScrollStart(() => setTip(null)), []);
   const seenIds = useRef<Set<number>>(new Set());
   const [newIds, setNewIds] = useState<Set<number>>(new Set());
   // Re-render when the shared cache populates
@@ -144,13 +141,51 @@ export default function TradeChat() {
 
   useEffect(() => {
     fetchChat(true);
-    const interval = setInterval(() => fetchChat(false), 5000);
+    const interval = setInterval(() => { if (!document.hidden) fetchChat(false); }, 15000);
     return () => clearInterval(interval);
   }, []);
 
   const formatTime = (ts: string) => {
     const date = new Date(ts);
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  };
+
+  // Plain text between bracketed items: highlight trade shorthand (SK, GK, FK,
+  // WTB, WTS, WTT, BiS, LFG, with an optional leading count like "2SK"). Hovering
+  // shows what it means; keys also show the item card and link to Item Check.
+  const renderPlain = (text: string, keyBase: string): React.ReactNode[] => {
+    const out: React.ReactNode[] = [];
+    let last = 0;
+    let n = 0;
+    for (const m of text.matchAll(TERM_REGEX)) {
+      const idx = m.index ?? 0;
+      if (idx > last) out.push(text.slice(last, idx));
+      const abbr = m[2].toLowerCase();
+      const term = { abbr: abbr.toUpperCase(), meaning: TERMS[abbr] };
+      const itemId = KEY_ITEMS[abbr];
+      const keyItem: ChatItem | undefined = itemId
+        ? { item_id: itemId, archetype: itemId, instance_id: '', primary_attributes: [], secondary_attributes: [], sockets: [] }
+        : undefined;
+      out.push(
+        <span
+          key={`${keyBase}-t-${n++}`}
+          className={`${TERM_CLASS} ${keyItem ? 'cursor-pointer' : ''}`}
+          onClick={keyItem ? (e) => { e.stopPropagation(); router.push(priceCheckUrl(keyItem)); } : undefined}
+          onMouseEnter={(e) => {
+            if (isScrolling()) return;
+            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            if (keyItem) { fetchItem(keyItem.item_id); fetchSales(keyItem.item_id); }
+            setTip({ x: rect.left, y: rect.top, item: keyItem, term });
+          }}
+          onMouseLeave={() => setTip(null)}
+        >
+          {m[0]}
+        </span>
+      );
+      last = idx + m[0].length;
+    }
+    if (last < text.length) out.push(text.slice(last));
+    return out;
   };
 
   // Render the message, turning each bracketed item mention into a hoverable
@@ -165,7 +200,7 @@ export default function TradeChat() {
 
     while ((match = regex.exec(msg.message)) !== null) {
       if (match.index > lastIndex) {
-        parts.push(msg.message.slice(lastIndex, match.index));
+        parts.push(...renderPlain(msg.message.slice(lastIndex, match.index), `${msg.id}-a${itemIndex}`));
       }
       const item = itemIndex < items.length ? items[itemIndex] : null;
       itemIndex++;
@@ -176,6 +211,7 @@ export default function TradeChat() {
             href={priceCheckUrl(item)}
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.push(priceCheckUrl(item)); }}
             onMouseEnter={(e) => {
+              if (isScrolling()) return;
               const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
               fetchSales(item.item_id);
               setTip({ x: rect.left, y: rect.top, item });
@@ -192,14 +228,14 @@ export default function TradeChat() {
       lastIndex = match.index + match[0].length;
     }
     if (lastIndex < msg.message.length) {
-      parts.push(msg.message.slice(lastIndex));
+      parts.push(...renderPlain(msg.message.slice(lastIndex), `${msg.id}-z`));
     }
     return parts;
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a140f]" style={backgroundStyle}>
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <Loader size={48} />
           <p className="text-[#d4b45f] mt-3">Loading trade chat...</p>
@@ -210,12 +246,12 @@ export default function TradeChat() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a140f]" style={backgroundStyle}>
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <p className="text-red-400 mb-4">Error: {error}</p>
           <button
             onClick={() => fetchChat(true)}
-            className="px-6 py-2 bg-white/10 backdrop-blur-md border border-white/20 rounded-lg text-white font-bold hover:bg-white/20 transition-colors shadow-lg"
+            className="px-6 py-2 bg-white/10 border border-white/20 rounded-lg text-white font-bold hover:bg-white/20 transition-colors shadow-lg"
           >
             Retry
           </button>
@@ -225,38 +261,57 @@ export default function TradeChat() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a140f] p-8 relative" style={backgroundStyle}>
+    <div className="min-h-screen p-8 relative">
 
       <div className="max-w-[1600px] mx-auto relative z-10">
         <Header />
-        <header className="mb-8 text-center">
-          <h1 className="text-5xl font-bold mb-2 krisa-gradient" style={{textShadow: 'none', filter: 'drop-shadow(2px 2px 8px rgba(0,0,0,0.9))'}}>Live Trade Chat</h1>
-          <p className="text-[#d4b45f] italic" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
-            Dark and Darker - Live Trade Feed
-            {lastRefresh && <span className="ml-2 text-white/40 not-italic text-sm">(updated {lastRefresh.toLocaleTimeString()})</span>}
-          </p>
+        <header className="mb-8 flex flex-wrap items-end justify-between gap-4 max-w-[1200px] mx-auto">
+          <div>
+            <h1 className="text-4xl md:text-5xl font-bold text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Live Trade Chat</h1>
+            <p className="mt-2 text-[#aebcb1]" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
+              What players are buying and selling right now. Tap an item to price-check it.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#0f1d15]/90 border border-green-400/35 text-green-400 text-sm font-semibold">
+            <span className="w-2 h-2 rounded-full bg-green-400" />
+            Live{lastRefresh && <span className="text-white/40 font-normal">· updated {lastRefresh.toLocaleTimeString()}</span>}
+          </div>
         </header>
 
-        <div ref={feedRef} className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border shadow-2xl divide-y divide-white/10">
+        <div ref={feedRef} className="max-w-[1200px] mx-auto bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl shadow-2xl divide-y divide-white/10">
           {messages.length === 0 && (
             <div className="text-center py-12">
-              <p className="text-[#d4b45f] italic">No trade messages</p>
+              <p className="text-[#d4b45f]">No trade messages</p>
             </div>
           )}
           {messages.map((msg) => (
-            <div key={msg.id} className={`px-5 py-4 hover:bg-white/5 transition-colors ${newIds.has(msg.id) ? 'msg-new' : ''}`}>
-              <div className="flex items-baseline gap-3 mb-1">
-                <span className="text-[#d4c4a8] font-bold">{msg.sender}</span>
-                <span className="text-white/40 text-xs">{formatTime(msg.timestamp)}</span>
+            <div key={msg.id} className={`flex gap-3.5 px-5 py-4 hover:bg-white/5 transition-colors ${newIds.has(msg.id) ? 'msg-new' : ''}`}>
+              <div className="flex-none w-10 h-10 rounded-full bg-[#1b3326] text-[#e6c65a] flex items-center justify-center font-bold">
+                {(msg.sender || '?').charAt(0).toUpperCase()}
               </div>
-              <p className="text-white/90 whitespace-pre-wrap">{renderMessage(msg)}</p>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-3 mb-1">
+                  <span className="text-[#ecefe9] font-semibold text-sm">{msg.sender}</span>
+                  <span className="text-[#9fb0a3] text-xs">{formatTime(msg.timestamp)}</span>
+                </div>
+                <p className="text-white/90 whitespace-pre-wrap">{renderMessage(msg)}</p>
+              </div>
             </div>
           ))}
         </div>
       </div>
 
       {/* Custom item tooltip — replaces DarkerDB tooltips */}
-      {tip && (() => {
+      {tip && !tip.item && tip.term && (
+        <div
+          className="fixed z-[9999] bg-[#14181f] border border-white/20 rounded px-3 py-2 shadow-2xl w-60 pointer-events-none text-center animate-[tooltipFade_0.15s_ease-out]"
+          style={{ left: tip.x, top: tip.y - 8, transform: 'translateY(-100%)' }}
+        >
+          <p className="font-bold text-[#e6c65a]">{tip.term.abbr}</p>
+          <p className="text-xs text-white/80">{tip.term.meaning}</p>
+        </div>
+      )}
+      {tip && tip.item && (() => {
         const it = tip.item;
         const info = itemInfo(it.item_id);
         const primarySlugs = new Set((info?.primary_attributes || []).map((a: any) => stripP(a.attribute)));
@@ -268,6 +323,7 @@ export default function TradeChat() {
             className="fixed z-[9999] bg-[#14181f] border border-white/20 rounded px-3 py-2 shadow-2xl w-60 pointer-events-none text-center animate-[tooltipFade_0.15s_ease-out]"
             style={{ left: tip.x, top: tip.y - 8, transform: 'translateY(-100%)' }}
           >
+            {tip.term && <p className="text-[10px] uppercase tracking-wide text-[#e6c65a]/80 mb-0.5">{tip.term.abbr} = {tip.term.meaning.split('. ')[0]}</p>}
             <p className={`font-bold capitalize ${getItemRarityColor(it).split(' ')[0] || 'text-white'}`}>
               {getItemName(it)}
             </p>

@@ -10,8 +10,23 @@
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: 'Solmoe KimDaeGeon', 'Georgia', 'Times New Roman', serif;
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
+
+/* Page background: one fixed, GPU-composited layer (background-attachment:fixed forces a full repaint on every scroll frame) */
+.bb-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: linear-gradient(rgba(10,20,15,0.55), rgba(10,20,15,0.55)), url("/background.jpg");
+  background-size: cover;
+  background-position: center;
+  transform: translateZ(0);
+}
+
+table, .tabular { font-variant-numeric: tabular-nums; }
 
 @keyframes tooltipFade {
   from { opacity: 0; transform: translateY(-100%) translateY(4px); }

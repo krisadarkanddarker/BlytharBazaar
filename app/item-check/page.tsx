@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
-import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales } from '../lib/itemCache';
+import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales, loadCatalog } from '../lib/itemCache';
+import { isScrolling, onScrollStart } from '../lib/scrollState';
 
 function Sparkline({ data }: { data: { price: number; at: number }[] }) {
   if (data.length < 2) return null;
@@ -20,13 +21,6 @@ function Sparkline({ data }: { data: { price: number; at: number }[] }) {
     </svg>
   );
 }
-
-const backgroundStyle = {
-  backgroundImage: 'linear-gradient(rgba(10,20,15,0.55), rgba(10,20,15,0.55)), url("/background.jpg")',
-  backgroundSize: 'cover',
-  backgroundPosition: 'center',
-  backgroundAttachment: 'fixed',
-};
 
 const RARITY_CODES: Record<string, number> = {
   poor: 1001, common: 2001, uncommon: 3001, rare: 4001,
@@ -76,7 +70,7 @@ function SearchDropdown({ label, options, value, onChange, width = 'w-64' }: {
   const filtered = search ? options.filter(o => o.label.toLowerCase().includes(search.toLowerCase())) : options;
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen(!open)} className={`px-3 py-2 bg-white/10 backdrop-blur-md border rounded text-sm flex items-center justify-between gap-2 ${width} ${value ? 'border-yellow-400/60 text-yellow-300' : 'border-white/20 text-white/80 hover:bg-white/20'}`}>
+      <button onClick={() => setOpen(!open)} className={`px-3 py-2 bg-white/10 border rounded text-sm flex items-center justify-between gap-2 ${width} ${value ? 'border-yellow-400/60 text-yellow-300' : 'border-white/20 text-white/80 hover:bg-white/20'}`}>
         <span className="truncate">{options.find(o => o.value === value)?.label || label}</span>
         <svg className="w-3 h-3 opacity-60 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
       </button>
@@ -89,7 +83,7 @@ function SearchDropdown({ label, options, value, onChange, width = 'w-64' }: {
             {filtered.map(o => (
               <button key={o.value} onClick={() => { onChange(o.value); setOpen(false); setSearch(''); }} className={`w-full px-3 py-1.5 text-left text-sm hover:bg-white/10 capitalize ${value === o.value ? 'text-yellow-300 bg-white/5' : 'text-white/90'}`}>{o.label}</button>
             ))}
-            {filtered.length === 0 && <p className="px-3 py-2 text-sm text-white/40 italic">No matches</p>}
+            {filtered.length === 0 && <p className="px-3 py-2 text-sm text-white/40">No matches</p>}
           </div>
         </div>
       )}
@@ -241,7 +235,9 @@ export default function ItemCheck() {
   const [sources, setSources] = useState<any>(null);
   const [chatMsgs, setChatMsgs] = useState<any[]>([]);
   const [listingTip, setListingTip] = useState<{ x: number; y: number; l: any } | null>(null);
+  useEffect(() => onScrollStart(() => setListingTip(null)), []);
   const [chatTip, setChatTip] = useState<{ x: number; y: number; item: any } | null>(null);
+  useEffect(() => onScrollStart(() => setChatTip(null)), []);
   const [, forceRender] = useState(0);
   useEffect(() => subscribeCache(() => forceRender(n => n + 1)), []);
   const [loading, setLoading] = useState(false);
@@ -249,28 +245,9 @@ export default function ItemCheck() {
   const [error, setError] = useState<string | null>(null);
   const restored = useRef(false);
 
-  // Load item archetypes
+  // Load item archetypes (shared, cached catalog)
   useEffect(() => {
-    (async () => {
-      const all: { value: string; label: string; rarities: string[] }[] = [];
-      const seen = new Set<string>();
-      let cursor: string | null = null;
-      for (let p = 0; p < 40; p++) {
-        try {
-          const res: Response = await fetch(`/api/ddb/v2/items?archetypes=1&limit=50&locale=en${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-          if (!res.ok) break;
-          const data: any = await res.json();
-          for (const it of data.body || []) {
-            const val = it.archetype || it.id || '';
-            if (!seen.has(val)) { seen.add(val); all.push({ value: val, label: it.name || val, rarities: it.rarities || [] }); }
-          }
-          const next: string | null = data.pagination?.next || null;
-          if (!next || next === cursor) break;
-          cursor = next;
-        } catch { break; }
-      }
-      setItemOptions(all);
-    })();
+    loadCatalog().then(all => setItemOptions(all.map(i => ({ value: i.value, label: i.label, rarities: i.rarities }))));
   }, []);
 
   // URL restore — item, rarity, and any rolled attribute params (e.g. ?strength=3)
@@ -383,7 +360,7 @@ export default function ItemCheck() {
         }
 
         // Trade chat mentions (past 24h) — match by archetype in attached items
-        const c = await fetch('/api/ddb/v2/trades/chat?limit=50&locale=en');
+        const c = await fetch('/api/ddb/v2/trades/chat?limit=25&locale=en');
         const cd = c.ok ? await c.json() : { body: [] };
         if (!cancelled) {
           const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -398,12 +375,13 @@ export default function ItemCheck() {
     return () => { cancelled = true; };
   }, [selected, rarity, timeRange]);
 
-  // Poll trade chat for new mentions every 5s
+  // Poll trade chat for new mentions every 20s (skipped while the tab is hidden)
   useEffect(() => {
     if (!selected) return;
     const poll = async () => {
+      if (document.hidden) return;
       try {
-        const c = await fetch('/api/ddb/v2/trades/chat?limit=50&locale=en');
+        const c = await fetch('/api/ddb/v2/trades/chat?limit=25&locale=en');
         const cd = c.ok ? await c.json() : { body: [] };
         const cutoff = Date.now() - 24 * 60 * 60 * 1000;
         setChatMsgs((cd.body || []).filter((msg: any) =>
@@ -412,7 +390,7 @@ export default function ItemCheck() {
         ));
       } catch { /* ignore */ }
     };
-    const interval = setInterval(poll, 5000);
+    const interval = setInterval(poll, 20000);
     return () => clearInterval(interval);
   }, [selected]);
 
@@ -445,17 +423,17 @@ export default function ItemCheck() {
   const confLabel = (c: string) => ({ low: 'Rough estimate — treat with caution.', medium: 'Useful directional estimate. Comparable sales exist, but leave room when listing.', high: 'Strong estimate backed by dense comparable data.' }[c] || '');
 
   return (
-    <div className="min-h-screen bg-[#0a140f] p-8 relative" style={backgroundStyle}>
+    <div className="min-h-screen p-8 relative">
 
       <div className="max-w-[1200px] mx-auto relative z-10">
         <Header />
         <header className="mb-8 text-center">
-          <h1 className="text-5xl font-bold mb-2 krisa-gradient" style={{textShadow: 'none', filter: 'drop-shadow(2px 2px 8px rgba(0,0,0,0.9))'}}>Item Check</h1>
-          <p className="text-[#d4b45f] italic" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Price check + full item database</p>
+          <h1 className="text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Item Check</h1>
+          <p className="text-[#d4b45f]" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Price check + full item database</p>
         </header>
 
         {/* Selection bar */}
-        <div className="relative z-40 bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border px-4 py-4 mb-6 shadow-2xl">
+        <div className="relative z-40 bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl px-4 py-4 mb-6 shadow-2xl">
           <div className="flex flex-wrap items-center gap-3">
             <SearchDropdown label="Select Item..." options={itemOptions} value={selected} onChange={(v) => { setSelected(v); setRarity(''); }} width="w-72" />
             <SearchDropdown
@@ -522,8 +500,8 @@ export default function ItemCheck() {
         </div>
 
         {error && <p className="text-red-400 text-center mb-4">{error}</p>}
-        {loading && <div className="text-center"><Loader size={40} /><p className="text-[#d4b45f] italic mt-2">Loading item data...</p></div>}
-        {!selected && <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-12 shadow-2xl text-center"><p className="text-white/50 italic">Select an item and rarity</p></div>}
+        {loading && <div className="text-center"><Loader size={40} /><p className="text-[#d4b45f] mt-2">Loading item data...</p></div>}
+        {!selected && <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-12 shadow-2xl text-center"><p className="text-white/50">Select an item and rarity</p></div>}
 
         {/* ============ PRICE CHECK RESULTS ============ */}
         {priceCheck && !loading && (() => {
@@ -552,7 +530,7 @@ export default function ItemCheck() {
           return (
             <div className="space-y-4 mb-8">
               {/* Hero valuation */}
-              <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-6 shadow-2xl">
+              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-6 shadow-2xl">
                 <div className="flex items-center gap-4 mb-4">
                   {priceCheck.item?.icon_url && <img src={priceCheck.item.icon_url} alt={priceCheck.item?.name} className="w-20 h-20 object-contain drop-shadow-lg" />}
                   <div>
@@ -583,7 +561,7 @@ export default function ItemCheck() {
                   <p className="text-yellow-300 text-5xl font-bold mb-3">{fmt(priceCheck.valuation?.fair_value)}</p>
                   <p className="text-white/50 text-sm mb-1">Typical range</p>
                   <p className="text-white text-xl font-bold mb-3">{fmt(priceCheck.valuation?.low)} – {fmt(priceCheck.valuation?.high)}</p>
-                  {confLabel(priceCheck.valuation?.confidence) && <p className="text-white/60 text-sm italic">◆ {confLabel(priceCheck.valuation?.confidence)}</p>}
+                  {confLabel(priceCheck.valuation?.confidence) && <p className="text-white/60 text-sm">◆ {confLabel(priceCheck.valuation?.confidence)}</p>}
                 </div>
                 <div className="mt-5 pt-4 border-t border-white/10">
                   <p className="text-white/50 text-xs uppercase mb-2">Listing strategy — useful targets for this exact roll</p>
@@ -597,7 +575,7 @@ export default function ItemCheck() {
 
               {/* Roll quality */}
               {rollDetails.length > 0 && (
-                <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-6 shadow-2xl">
+                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-6 shadow-2xl">
                   <p className="text-white/50 text-xs uppercase mb-1">Roll quality — item-specific market quality</p>
                   <p className="text-white text-3xl font-bold mb-4">{rollQuality}<span className="text-white/40 text-lg"> / 100</span></p>
                   <div className="space-y-2">
@@ -616,7 +594,7 @@ export default function ItemCheck() {
 
               {/* Upgrade paths */}
               {priceCheck.upgrades?.plans?.length > 0 && (
-                <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-6 shadow-2xl">
+                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-6 shadow-2xl">
                   <h3 className="text-white font-bold mb-1">Upgrade paths</h3>
                   <p className="text-white/40 text-xs mb-4">Best value at maximum gem rolls</p>
                   {priceCheck.upgrades.plans.map((plan: any, i: number) => (
@@ -642,7 +620,7 @@ export default function ItemCheck() {
 
               {/* Market evidence */}
               {evidence.length > 0 && (
-                <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
+                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
                   <h3 className="text-white font-bold mb-3">Market Evidence</h3>
                   <div className="space-y-3">
                     {evidence.map((s: any) => (
@@ -684,7 +662,7 @@ export default function ItemCheck() {
 
             {/* Attribute tables for the selected rarity */}
             <div className="grid md:grid-cols-2 gap-4">
-              <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
+              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
                 <h3 className="text-white font-bold mb-2">Primary Attributes <span className={`text-xs capitalize ${rarityColor}`}>({rarity})</span></h3>
                 <table className="w-full text-sm">
                   <tbody>
@@ -697,7 +675,7 @@ export default function ItemCheck() {
                   </tbody>
                 </table>
               </div>
-              <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
+              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
                 <h3 className="text-white font-bold mb-2">Secondary Pool <span className={`text-xs capitalize ${rarityColor}`}>({rarity} · {numSecondary} slots)</span></h3>
                 <div className="max-h-56 overflow-y-auto">
                   <table className="w-full text-sm">
@@ -729,7 +707,7 @@ export default function ItemCheck() {
 
             {/* Price history for this rarity */}
             {history.length > 0 && (
-              <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
+              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
                 <div className="flex items-center justify-between mb-1 flex-wrap gap-2">
                   <h3 className="text-white font-bold">Sale Price History <span className={`text-xs capitalize ${rarityColor}`}>({rarity})</span></h3>
                   <div className="flex gap-1">
@@ -841,7 +819,7 @@ export default function ItemCheck() {
             {/* Sources + live listings */}
             <div className="grid md:grid-cols-2 gap-4">
               {sources && (sources.drops?.length > 0 || sources.containers?.length > 0 || sources.merchants?.length > 0) && (
-                <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl space-y-3">
+                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl space-y-3">
                   {sources.drops?.length > 0 && (
                     <div>
                       <h4 className="text-white font-bold text-sm mb-1">Dropped By</h4>
@@ -875,7 +853,7 @@ export default function ItemCheck() {
                 </div>
               )}
               {listings.length > 0 && (
-                <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
+                <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
                   <h4 className="text-white font-bold text-sm mb-2">Recent Listings <span className={`text-xs capitalize ${rarityColor}`}>({rarity})</span></h4>
                   <div className="space-y-1.5 max-h-64 overflow-y-auto">
                     {listings.map((l: any) => {
@@ -885,6 +863,7 @@ export default function ItemCheck() {
                           key={l.id}
                           className="flex justify-between items-center bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm hover:bg-white/10 cursor-default"
                           onMouseEnter={(e) => {
+                            if (isScrolling()) return;
                             const rect = e.currentTarget.getBoundingClientRect();
                             setListingTip({ x: rect.left, y: rect.top, l });
                           }}
@@ -907,10 +886,10 @@ export default function ItemCheck() {
 
             {/* Trade chat mentions */}
             {detail && (
-              <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
+              <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-2xl p-4 shadow-2xl">
                 <h3 className="text-white font-bold mb-2">Trade Chat <span className="text-white/40 font-normal text-xs">recent mentions of {detail.name}</span></h3>
                 {chatMsgs.length === 0 ? (
-                  <p className="text-white/40 text-sm italic">No recent mentions</p>
+                  <p className="text-white/40 text-sm">No recent mentions</p>
                 ) : (
                   <div className="divide-y divide-white/10">
                     {chatMsgs.map((msg: any) => (
@@ -937,7 +916,7 @@ export default function ItemCheck() {
                                   key={`${msg.id}-${idx}`}
                                   className={`font-bold capitalize cursor-default ${RARITY_COLORS[itemRarity] || 'text-sky-300'} ${isThis ? 'underline decoration-yellow-400/60' : ''}`}
                                   onMouseEnter={(e) => {
-                                    if (!it) return;
+                                    if (!it || isScrolling()) return;
                                     fetchSales(it.item_id);
                                     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
                                     setChatTip({ x: rect.left, y: rect.top, item: it });
@@ -993,7 +972,7 @@ export default function ItemCheck() {
                 {typeof val === 'number' && val > 0 ? '+' : ''}{String(val)} {attr.replace(/^(primary_|secondary_|effect_)/, '').replace(/_/g, ' ')}
               </p>
             ))}
-            {attrs.length === 0 && <p className="text-xs text-white/40 italic">No attribute data</p>}
+            {attrs.length === 0 && <p className="text-xs text-white/40">No attribute data</p>}
           </div>
         );
       })()}

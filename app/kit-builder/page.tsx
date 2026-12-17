@@ -5,15 +5,11 @@ import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
-import { getCachedItem, fetchItem, subscribeCache } from '../lib/itemCache';
+import dynamic from 'next/dynamic';
+const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), { ssr: false });
+import { getCachedItem, fetchItem, subscribeCache, loadCatalog } from '../lib/itemCache';
+import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { computeStats, feedStat, feedPerkEffect, isPercentAttr, type Attrs } from '../lib/stats';
-
-const backgroundStyle = {
-  backgroundImage: 'linear-gradient(rgba(10,20,15,0.6), rgba(10,20,15,0.6)), url("/background.jpg")',
-  backgroundSize: 'cover',
-  backgroundPosition: 'center',
-  backgroundAttachment: 'fixed',
-};
 
 const RARITY_CODES: Record<string, number> = {
   poor: 1001, common: 2001, uncommon: 3001, rare: 4001,
@@ -25,6 +21,33 @@ const RARITY_COLORS: Record<string, string> = {
   rare: 'text-blue-300', epic: 'text-purple-300', legendary: 'text-orange-300',
   unique: 'text-yellow-300', artifact: 'text-red-400',
 };
+
+const RARITY_HEX: Record<string, string> = {
+  poor: '#6b7280', common: '#d1d5db', uncommon: '#86efac', rare: '#7dd3fc',
+  epic: '#c4b5fd', legendary: '#fdba74', unique: '#fde047', artifact: '#f87171',
+};
+
+// Simple line silhouettes shown in empty gear slots (24x24, stroke only)
+function SlotGlyph({ kind, className = '' }: { kind: string; className?: string }) {
+  const paths: Record<string, string> = {
+    primary: 'M5 19 L15 9 M13 7 L17 11 M15 9 L19 5 L19 8 M4 20 L7 17',
+    secondary: 'M12 3 L19 6 V12 C19 16 16 19 12 21 C8 19 5 16 5 12 V6 Z',
+    head: 'M5 14 C5 8 8 5 12 5 C16 5 19 8 19 14 V18 H15 V14 H9 V18 H5 Z',
+    chest: 'M8 4 L4 8 V12 H7 V20 H17 V12 H20 V8 L16 4 C15 6 9 6 8 4 Z',
+    hands: 'M8 20 V11 M11 20 V7 M14 20 V8 M17 20 V11 M8 11 L6 9 M8 20 H17',
+    legs: 'M7 4 H17 L16 20 H13 L12 10 L11 20 H8 Z',
+    foot: 'M8 4 V14 L4 17 V20 H16 V16 H12 V4 Z',
+    ring: 'M12 9 A6 6 0 1 0 12 21 A6 6 0 1 0 12 9 M10 6 L12 3 L14 6 L12 9 Z',
+    necklace: 'M5 4 C5 13 8 15 12 15 C16 15 19 13 19 4 M12 15 L9 19 L12 22 L15 19 Z',
+    back: 'M7 4 H17 L20 20 H4 Z M9 4 C9 8 15 8 15 4',
+    utility: 'M10 3 H14 M11 3 V8 L6 18 C5 20 6 21 8 21 H16 C18 21 19 20 18 18 L13 8 V3',
+  };
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d={paths[kind] || paths.utility} />
+    </svg>
+  );
+}
 
 const SECTIONS: { title: string; slots: { key: string; label: string; slots: string[] }[] }[] = [
   {
@@ -58,7 +81,79 @@ const SECTIONS: { title: string; slots: { key: string; label: string; slots: str
     title: 'Cloak',
     slots: [{ key: 'back', label: 'Back', slots: ['back'] }],
   },
+  {
+    title: 'Utility',
+    slots: [
+      { key: 'u3a', label: 'Utility 3 · A', slots: ['utility'] },
+      { key: 'u3b', label: 'Utility 3 · B', slots: ['utility'] },
+      { key: 'u3c', label: 'Utility 3 · C', slots: ['utility'] },
+      { key: 'u4a', label: 'Utility 4 · A', slots: ['utility'] },
+      { key: 'u4b', label: 'Utility 4 · B', slots: ['utility'] },
+      { key: 'u4c', label: 'Utility 4 · C', slots: ['utility'] },
+    ],
+  },
 ];
+// Spell school colours (DarkerDB source_type)
+const SPELL_COLORS: Record<string, string> = {
+  fire: '#f97316', ice: '#67e8f9', lightning: '#facc15', air: '#cbd5e1', earth: '#a3875a',
+  arcane: '#a78bfa', divine: '#fde68a', light: '#fff4b0', dark: '#7e3ff2', evil: '#e11d48', spirit: '#5eead4',
+};
+const spellColor = (t?: string) => SPELL_COLORS[(t || '').toLowerCase()] || '#94a3b8';
+
+interface InfoTip { x: number; y: number; title: string; sub?: string; desc?: string; color: string }
+
+// Square slot in the same style as the gear tiles
+function SlotTile({ icon, color, empty, label, onClick, onEnter, onLeave, size = 56 }: {
+  icon?: string; color: string; empty?: boolean; label: string; size?: number;
+  onClick?: () => void; onEnter?: (e: React.MouseEvent<HTMLElement>) => void; onLeave?: () => void;
+}) {
+  return (
+    <button type="button" onClick={onClick} onMouseEnter={onEnter} onMouseLeave={onLeave} aria-label={label}
+      style={{ width: size, height: size, ...(empty ? {} : { borderColor: color, boxShadow: `0 0 10px ${color}44, inset 0 0 12px ${color}22` }) }}
+      className={`rounded-md border flex items-center justify-center transition-all shrink-0 ${empty ? 'bg-[#07110c]/80 border-[#e6c65a]/15 border-dashed cursor-default' : 'bg-gradient-to-b from-[#1b2b21] to-[#0c1710] hover:brightness-125'}`}>
+      {!empty && icon && <img src={icon} alt="" className="w-[84%] h-[84%] object-contain" />}
+    </button>
+  );
+}
+
+// One block per memory slot; each memorised spell fills as many blocks as its tier, in its school's colour
+function MemoryBar({ capacity, spells }: { capacity: number; spells: { name: string; tier: number; type?: string }[] }) {
+  const cells: { color: string; label: string; first: boolean }[] = [];
+  for (const sp of spells) for (let i = 0; i < sp.tier; i++) cells.push({ color: spellColor(sp.type), label: `${sp.name} · T${sp.tier}${sp.type ? ` · ${sp.type}` : ''}`, first: i === 0 });
+  const total = Math.max(capacity, cells.length);
+  const legend = new Map<string, number>();
+  for (const sp of spells) legend.set(sp.type || 'other', (legend.get(sp.type || 'other') || 0) + sp.tier);
+  return (
+    <div className="w-full">
+      <div className="flex items-stretch gap-[3px]" role="img" aria-label={`Memory ${cells.length}${capacity ? ` of ${capacity}` : ''}`}>
+        {Array.from({ length: total }).map((_, i) => {
+          const c = cells[i];
+          const over = capacity > 0 && i >= capacity;
+          return (
+            <div key={i} title={c ? c.label : 'Free memory slot'}
+              style={c ? { background: `linear-gradient(180deg, ${c.color}, ${c.color}99)`, borderColor: over ? '#ef4444' : `${c.color}`, boxShadow: `0 0 8px ${c.color}55`, marginLeft: c.first && i > 0 ? 5 : 0 } : undefined}
+              className={`h-6 flex-1 min-w-[8px] max-w-[26px] rounded-[3px] border ${c ? '' : 'bg-[#07110c]/80 border-[#e6c65a]/20'} ${over ? 'ring-1 ring-red-500' : ''}`} />
+          );
+        })}
+      </div>
+      {legend.size > 0 && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2">
+          {[...legend.entries()].map(([t, n]) => (
+            <span key={t} className="flex items-center gap-1.5 text-[11px] text-white/60 capitalize">
+              <span className="w-2.5 h-2.5 rounded-[2px]" style={{ background: spellColor(t) }} />{t} {n}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Backpack grid: 10 columns x 5 rows (counted on two DarkerDB community builds; may vary with the backpack item)
+const BAG_COLS = 10;
+const BAG_ROWS = 5;
+const BAG_CELL = 34; // px
+const MAX_SKILLS = 2; // skill slots, from the wiki; not yet checked in game
 
 const ALL_SLOTS = SECTIONS.flatMap(s => s.slots);
 // Off-hand keys that can be occupied by a two-handed main-hand weapon
@@ -69,8 +164,11 @@ const WATCH_KEY = 'krisa_watchlist';
 
 
 
-function encodeKitPayload(cls: string, skin: string, pickedPerks: string[], kit: Record<string, Piece>) {
+function encodeKitPayload(cls: string, skin: string, pickedPerks: string[], kit: Record<string, Piece>, skills: string[] = [], spells: string[] = [], bag: BagEntry[] = []) {
   const payload: any = { c: cls, s: skin, p: pickedPerks };
+  if (bag.length) payload.b = bag.map(e => ({ a: e.archetype, r: e.rarity, q: e.qty }));
+  if (skills.length) payload.sk = skills;
+  if (spells.length) payload.sp = spells;
   payload.k = Object.fromEntries(
     Object.entries(kit).map(([slot, piece]) => [
       slot,
@@ -84,11 +182,44 @@ function encodeKitPayload(cls: string, skin: string, pickedPerks: string[], kit:
   return encodeURIComponent(JSON.stringify(payload));
 }
 
-function decodeKitPayload(encoded: string): { c: string; s?: string; p: string[]; k: Record<string, any> } | null {
+function decodeKitPayload(encoded: string): { c: string; s?: string; p: string[]; k: Record<string, any>; sk?: string[]; sp?: string[]; b?: { a: string; r: string; q: number }[] } | null {
   try {
     return JSON.parse(decodeURIComponent(encoded));
   } catch { return null; }
 }
+
+interface BagEntry {
+  archetype: string;
+  rarity: string;
+  itemId: string;
+  qty: number;
+  fairValue: number | null;
+  lowestAsk: number | null;
+}
+
+// Live price for one item (optionally with rolled stats): fair value + cheapest active listing
+async function priceFor(itemId: string, rolls: { attribute_id: string; value: number }[] = []) {
+  try {
+    const slug = (id: string) => id.replace(/^id\.attribute\./, '');
+    const pcParams = new URLSearchParams({ item_id: itemId, locale: 'en' });
+    const mParams = new URLSearchParams({ item_id: itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
+    for (const ra of rolls) {
+      pcParams.set(`attributes[${slug(ra.attribute_id)}]`, String(ra.value));
+      mParams.set(`secondary[${slug(ra.attribute_id)}]`, `${ra.value}:9999`);
+    }
+    const [pc, m] = await Promise.all([
+      fetch(`/api/ddb/v2/price-checks?${pcParams}`).then(r => (r.ok ? r.json() : null)),
+      fetch(`/api/ddb/v2/market?${mParams}`).then(r => (r.ok ? r.json() : null)),
+    ]);
+    return { fairValue: (pc?.body?.valuation?.fair_value ?? null) as number | null, lowestAsk: (m?.body?.[0]?.price ?? null) as number | null };
+  } catch {
+    return { fairValue: null, lowestAsk: null };
+  }
+}
+
+// Item archetype -> can this class use it? (empty/absent requirement = any class)
+const classCanUse = (req: string[] | undefined, cls: string) =>
+  !cls || !req?.length || req.includes(cls) || req.includes(cls.replace(/^id\.class\./, ''));
 
 interface Piece {
   archetype: string;
@@ -108,8 +239,10 @@ function SearchDropdown({ label, options, value, onChange, width = 'w-64' }: {
   const [search, setSearch] = useState('');
   const [position, setPosition] = useState<{ top: number; left: number; width: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    // The list is portaled to <body>, so a press inside it must not count as an outside click
+    const handler = (e: MouseEvent) => { const t = e.target as Node; if (ref.current && !ref.current.contains(t) && !(popRef.current && popRef.current.contains(t))) setOpen(false); };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
@@ -129,6 +262,7 @@ function SearchDropdown({ label, options, value, onChange, width = 'w-64' }: {
       </button>
       {open && position && typeof document !== 'undefined' && createPortal(
         <div
+          ref={popRef}
           onClick={(e) => e.stopPropagation()}
           className="fixed z-[99999] bg-[#14181f] border border-white/20 rounded shadow-2xl"
           style={{ top: position.top, left: position.left, minWidth: position.width, maxWidth: '280px' }}
@@ -156,6 +290,23 @@ export default function KitBuilder() {
   const [skin, setSkin] = useState('');
   const [perks, setPerks] = useState<any[]>([]);
   const [pickedPerks, setPickedPerks] = useState<string[]>([]);
+  const [pickedSkills, setPickedSkills] = useState<string[]>([]);
+  const [pickedSpells, setPickedSpells] = useState<string[]>([]);
+  const [spells, setSpells] = useState<any[]>([]);
+  const [bag, setBag] = useState<BagEntry[]>([]);
+  const pickedSkin = skins.find(s => s.id === skin);
+  const skinModelUrl: string | null = pickedSkin?.has_model && pickedSkin?.model_url ? pickedSkin.model_url : null;
+  useEffect(() => {
+    if (!skinModelUrl || typeof document === 'undefined') return;
+    if (document.getElementById('model-viewer-script')) return;
+    const sc = document.createElement('script');
+    sc.id = 'model-viewer-script';
+    sc.type = 'module';
+    sc.src = 'https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js';
+    document.head.appendChild(sc);
+  }, [skinModelUrl]);
+  const [bagDraft, setBagDraft] = useState({ archetype: '', rarity: '', qty: 1 });
+  const [bagAdding, setBagAdding] = useState(false);
   const [itemOptions, setItemOptions] = useState<{ value: string; label: string; rarities: string[]; slot: string; hand?: string; reqClass?: string[] }[]>([]);
   const [kit, setKit] = useState<Record<string, Piece>>({});
   const [editing, setEditing] = useState<string | null>(null);
@@ -163,7 +314,18 @@ export default function KitBuilder() {
   const [loadingItems, setLoadingItems] = useState(true);
   const [saving, setSaving] = useState(false);
   const [tip, setTip] = useState<{ x: number; y: number; piece: Piece } | null>(null);
+  useEffect(() => onScrollStart(() => setTip(null)), []);
   const [copied, setCopied] = useState(false);
+  const [viewerFailed, setViewerFailed] = useState(false);
+  const [removedNote, setRemovedNote] = useState('');
+  const [infoTip, setInfoTip] = useState<InfoTip | null>(null);
+  useEffect(() => onScrollStart(() => setInfoTip(null)), []);
+  const showInfo = (e: React.MouseEvent<HTMLElement>, d: Omit<InfoTip, 'x' | 'y'>) => {
+    if (isScrolling()) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setInfoTip({ x: Math.max(8, Math.min(window.innerWidth - 268, r.left + r.width / 2 - 128)), y: r.top, ...d });
+  };
+  const hideInfo = () => setInfoTip(null);
 
   // Load kit from ?kit=... on first mount
   useEffect(() => {
@@ -175,6 +337,8 @@ export default function KitBuilder() {
     if (data.c) setCls(data.c);
     if (data.s) setSkin(data.s);
     if (Array.isArray(data.p)) setPickedPerks(data.p);
+    if (Array.isArray(data.sk)) setPickedSkills(data.sk);
+    if (Array.isArray(data.sp)) setPickedSpells(data.sp);
     if (data.k) {
       const restored: Record<string, Piece> = {};
       for (const [slot, p] of Object.entries(data.k)) {
@@ -192,19 +356,31 @@ export default function KitBuilder() {
           lowestAsk: null,
         };
         fetchItem(itemId);
+        // Share links carry no prices, so price each restored piece again
+        priceFor(itemId, restored[slot].rolls).then(pr => setKit(k => (k[slot] ? { ...k, [slot]: { ...k[slot], ...pr } } : k)));
       }
       setKit(restored);
+    }
+    if (Array.isArray(data.b)) {
+      const entries: BagEntry[] = data.b
+        .filter((e: any) => e && e.a && e.r)
+        .map((e: any) => ({ archetype: e.a, rarity: e.r, itemId: `${e.a}_${RARITY_CODES[e.r] || 1001}`, qty: Math.max(1, Number(e.q) || 1), fairValue: null, lowestAsk: null }));
+      setBag(entries);
+      for (const e of entries) {
+        fetchItem(e.itemId);
+        priceFor(e.itemId).then(pr => setBag(b => b.map(x => (x.itemId === e.itemId ? { ...x, ...pr } : x))));
+      }
     }
   }, []);
 
   // Keep URL in sync so users can copy the address bar directly
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const encoded = encodeKitPayload(cls, skin, pickedPerks, kit);
+    const encoded = encodeKitPayload(cls, skin, pickedPerks, kit, pickedSkills, pickedSpells, bag);
     const url = new URL(window.location.href);
     url.searchParams.set('kit', encoded);
     window.history.replaceState({}, '', url.toString());
-  }, [kit, pickedPerks, cls, skin]);
+  }, [kit, pickedPerks, cls, skin, pickedSkills, pickedSpells, bag]);
   const [, forceRender] = useState(0);
   useEffect(() => subscribeCache(() => forceRender(n => n + 1)), []);
 
@@ -234,50 +410,67 @@ export default function KitBuilder() {
     })();
   }, []);
 
-  // All item archetypes with slot info
+  // All spells (filtered per class below)
   useEffect(() => {
     (async () => {
-      const all: any[] = [];
-      const seen = new Set<string>();
-      let cursor: string | null = null;
-      for (let p = 0; p < 40; p++) {
-        try {
-          const res: Response = await fetch(`/api/ddb/v2/items?archetypes=1&limit=50&locale=en${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-          if (!res.ok) break;
-          const data: any = await res.json();
-          for (const it of data.body || []) {
-            const val = it.archetype || it.id || '';
-            if (!seen.has(val)) {
-              seen.add(val);
-              all.push({ value: val, label: it.name || val, rarities: it.rarities || [], slot: it.slot_type || '', hand: it.hand_type || '', reqClass: it.required_class });
-            }
-          }
-          const next: string | null = data.pagination?.next || null;
-          if (!next || next === cursor) break;
-          cursor = next;
-        } catch { break; }
-      }
-      setItemOptions(all);
-      setLoadingItems(false);
+      try {
+        const all: any[] = [];
+        let cursor = '';
+        for (let i = 0; i < 10; i++) {
+          const r = await fetch(`/api/ddb/v2/spells?locale=en&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+          const d = r.ok ? await r.json() : null;
+          if (!d?.body?.length) break;
+          all.push(...d.body);
+          cursor = d.pagination?.next || '';
+          if (!cursor) break;
+        }
+        setSpells(all);
+      } catch { /* ignore */ }
     })();
   }, []);
 
-  // Load character skins for the selected class
+  // All item archetypes with slot info (shared, cached catalog)
   useEffect(() => {
-    if (!cls) {
-      setSkins([]);
-      setSkin('');
-      return;
-    }
+    loadCatalog().then(all => { setItemOptions(all); setLoadingItems(false); });
+  }, []);
+
+  // Load every character skin/race once (the 3D viewer can show any of them with any class)
+  useEffect(() => {
     (async () => {
       try {
-        const r = await fetch(`/api/ddb/v2/character_skins?locale=en&limit=200&class=${encodeURIComponent(cls)}`);
-        const d = r.ok ? await r.json() : null;
-        setSkins(d?.body || []);
-        setSkin('');
+        const all: any[] = [];
+        let cursor = '';
+        for (let i = 0; i < 6; i++) {
+          const r = await fetch(`/api/ddb/v2/character_skins?locale=en&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+          const d = r.ok ? await r.json() : null;
+          if (!d) break;
+          all.push(...(d.body || []));
+          const next = d.pagination?.next || '';
+          if (!next || next === cursor) break;
+          cursor = next;
+        }
+        all.sort((x, y) => String(x.name).localeCompare(String(y.name)));
+        setSkins(all);
       } catch { setSkins([]); }
     })();
-  }, [cls]);
+  }, []);
+
+  // A class can't wear everything: drop equipped pieces the chosen class can't use (class change or shared link)
+  useEffect(() => {
+    if (!cls || itemOptions.length === 0) return;
+    setKit(k => {
+      const bad = Object.entries(k).filter(([, p]) => {
+        const o = itemOptions.find(x => x.value === p.archetype);
+        return o && !classCanUse(o.reqClass, cls);
+      });
+      if (bad.length === 0) return k;
+      const next = { ...k };
+      for (const [slot] of bad) delete next[slot];
+      const cname = classes.find(c => c.id === cls || c.id === `id.class.${cls}`)?.name || 'this class';
+      setRemovedNote(`${cname} can't use ${bad.map(([, p]) => itemOptions.find(x => x.value === p.archetype)?.label || p.archetype).join(', ')}, so ${bad.length > 1 ? 'they were' : 'it was'} removed from the kit.`);
+      return next;
+    });
+  }, [cls, itemOptions, classes, kit]);
 
   const selectedClass = classes.find(c => c.id === cls || c.id === `id.class.${cls}`) || null;
 
@@ -412,15 +605,71 @@ export default function KitBuilder() {
     return computeStats(a);
   })();
 
-  const totalCost = Object.values(kit).reduce((s, p) => s + (p.lowestAsk ?? p.fairValue ?? 0), 0);
+  const classSkills: any[] = selectedClass?.skills || [];
+  const classSpells = spells
+    .filter(sp => selectedClass && (sp.allowed_classes || []).includes(selectedClass.id))
+    .sort((a, b) => (a.tier ?? 99) - (b.tier ?? 99) || String(a.name).localeCompare(String(b.name)));
+  // Memory use: each memorised spell costs its tier (wiki; not yet checked in game)
+  const memoryUsed = pickedSpells.reduce((n, id) => n + (spells.find(sp => sp.id === id)?.tier ?? 0), 0);
+  const memoryCapacity = Number(statSections.flatMap(sec => sec.rows).find(r => r.label === 'Memory Capacity')?.value ?? 0);
+
+  const addToBag = async () => {
+    const { archetype, rarity, qty } = bagDraft;
+    if (!archetype || !rarity) return;
+    const itemId = `${archetype}_${RARITY_CODES[rarity]}`;
+    setBagAdding(true);
+    fetchItem(itemId);
+    const pr = await priceFor(itemId);
+    const q = Math.max(1, Math.floor(qty) || 1);
+    setBag(b => b.some(e => e.itemId === itemId)
+      ? b.map(e => (e.itemId === itemId ? { ...e, qty: e.qty + q, ...pr } : e))
+      : [...b, { archetype, rarity, itemId, qty: q, ...pr }]);
+    setBagDraft(d => ({ ...d, qty: 1 }));
+    setBagAdding(false);
+  };
+
+  // Pack backpack items into the 10x5 grid, first free spot, using each item's width x height.
+  // One placement per stack (max_stack_size); anything that finds no room is reported as overflow.
+  const bagLayout = (() => {
+    const used: boolean[] = Array(BAG_COLS * BAG_ROWS).fill(false);
+    const placed: { entry: BagEntry; r: number; c: number; w: number; h: number }[] = [];
+    let overflow = 0;
+    for (const entry of bag) {
+      const info = getCachedItem(entry.itemId);
+      if (!info) fetchItem(entry.itemId);
+      const w = Math.max(1, info?.inventory_width ?? 1);
+      const h = Math.max(1, info?.inventory_height ?? 1);
+      const stack = Math.max(1, info?.max_stack_size ?? 1);
+      for (let u = 0; u < Math.ceil(entry.qty / stack); u++) {
+        let done = false;
+        for (let r = 0; r + h <= BAG_ROWS && !done; r++) {
+          for (let c = 0; c + w <= BAG_COLS && !done; c++) {
+            let free = true;
+            for (let y = 0; y < h && free; y++) for (let x = 0; x < w && free; x++) if (used[(r + y) * BAG_COLS + c + x]) free = false;
+            if (!free) continue;
+            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) used[(r + y) * BAG_COLS + c + x] = true;
+            placed.push({ entry, r, c, w, h });
+            done = true;
+          }
+        }
+        if (!done) overflow++;
+      }
+    }
+    return { placed, overflow, usedCells: used.filter(Boolean).length };
+  })();
+  const bagCost = bag.reduce((s, e) => s + (e.lowestAsk ?? e.fairValue ?? 0) * e.qty, 0);
+
+  const totalCost = bagCost + Object.values(kit).reduce((s, p) => s + (p.lowestAsk ?? p.fairValue ?? 0), 0);
   const kitSize = Object.keys(kit).length;
+  // Sum of each equipped item's gear_score from the API (the game's own total may weight things differently)
+  const gearScore = Object.values(kit).reduce((n, p) => n + (getCachedItem(p.itemId)?.gear_score ?? 0), 0);
 
   return (
-    <div className="min-h-screen bg-[#0a140f] p-8 relative" style={backgroundStyle}>
+    <div className="min-h-screen p-3 sm:p-8 relative" style={{ fontFamily: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif" }}>
       <div className="max-w-[1400px] mx-auto relative z-10">
         <Header />
         <header className="mb-8 text-center">
-          <h1 className="text-5xl font-bold mb-2 krisa-gradient" style={{textShadow: 'none', filter: 'drop-shadow(2px 2px 8px rgba(0,0,0,0.9))'}}>Kit Builder</h1>
+          <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Kit Builder</h1>
           <p className="text-[#d4b45f] italic" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Assemble a loadout — price it on the live market</p>
           <button
             onClick={() => {
@@ -434,17 +683,20 @@ export default function KitBuilder() {
           </button>
         </header>
 
+        {/* Book: left page = class, perks, skills, spells; right page = gear */}
+        <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/15 rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)] grid lg:grid-cols-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] overflow-hidden">
+        <div className="p-3 sm:p-5 space-y-5 border-b lg:border-b-0 lg:border-r border-[#e6c65a]/20">
         {/* Class + Skin selectors */}
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 mb-6 shadow-2xl">
-          <div className="flex flex-wrap items-center gap-3 mb-4">
-            <h3 className="text-white font-bold">Class</h3>
-            <div className="flex flex-wrap gap-2">
+        <div>
+          <div className="mb-4">
+            <h3 className="text-[#f3ecd0] font-bold mb-2 text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Class</h3>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {classes.map(c => (
-                <button key={c.id} onClick={() => { setCls(cls === c.id ? '' : c.id); setPickedPerks([]); }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-xs font-bold transition-colors ${cls === c.id ? 'bg-yellow-500/20 border-yellow-400/60 text-yellow-300' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
+                <button key={c.id} onClick={() => { setCls(cls === c.id ? '' : c.id); setSkin(''); setPickedPerks([]); setPickedSkills([]); setPickedSpells([]); }}
+                  className={`flex flex-col items-center gap-1 px-2 py-2.5 rounded-lg border text-xs font-bold transition-all ${cls === c.id ? 'bg-[#e6c65a]/15 border-[#e6c65a] text-[#f3d77a] shadow-[0_0_14px_rgba(230,198,90,0.25)]' : 'bg-[#07110c]/70 border-white/10 text-white/70 hover:border-[#e6c65a]/40 hover:text-white'}`}
                   title={c.flavor}
                 >
-                  {c.icon_url && <img src={c.icon_url} className="w-5 h-5" alt="" />}
+                  {c.icon_url && <img src={c.icon_url} className="w-8 h-8 object-contain" alt="" />}
                   {c.name}
                 </button>
               ))}
@@ -453,11 +705,11 @@ export default function KitBuilder() {
           {/* Character skin selector — only shows when a class is selected */}
           {selectedClass && (
             <div className="flex flex-wrap items-center gap-3 mb-4">
-              <h3 className="text-white font-bold">Skin</h3>
+              <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Race / Skin</h3>
               <SearchDropdown
-                label="No skin..."
+                label="Human (class default)"
                 width="w-64"
-                options={[{ value: '', label: 'No skin' }, ...skins.map(s => ({ value: s.id, label: s.name }))]}
+                options={[{ value: '', label: 'Human (class default)' }, ...skins.map(s => ({ value: s.id, label: s.name }))]}
                 value={skin}
                 onChange={v => setSkin(v)}
               />
@@ -468,14 +720,30 @@ export default function KitBuilder() {
               )}
             </div>
           )}
+          {removedNote && (
+            <div className="mb-4 flex items-start gap-3 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-amber-200 text-xs">
+              <span className="flex-1">{removedNote}</span>
+              <button onClick={() => setRemovedNote('')} className="text-amber-200/60 hover:text-amber-100 leading-none text-base" aria-label="Dismiss">×</button>
+            </div>
+          )}
           {/* Perks — up to 4, filtered to the selected class */}
           {selectedClass && (
             <div className="mt-4 pt-4 border-t border-white/10">
               <div className="flex items-center gap-3 mb-2">
-                <h3 className="text-white font-bold">Perks</h3>
+                <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Perks</h3>
                 <span className="text-white/40 text-xs">{pickedPerks.length}/4 · perk bonuses count as always-on, even ones that only trigger under conditions in-game</span>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex gap-3 my-3">
+                {[0, 1, 2, 3].map(i => {
+                  const pk = perks.find(p => p.id === pickedPerks[i]);
+                  return (
+                    <SlotTile key={i} color="#4ade80" empty={!pk} icon={pk?.icon_url} label={pk ? `${pk.name} (click to remove)` : 'Empty perk slot'}
+                      onClick={() => pk && setPickedPerks(prev => prev.filter(id => id !== pk.id))}
+                      onEnter={e => pk && showInfo(e, { title: pk.name, sub: 'Perk', desc: pk.description, color: '#4ade80' })} onLeave={hideInfo} />
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {perks
                   .filter(p => (p.classes || []).some((c: any) => c.id === selectedClass.id) || (p.allowed_classes || []).includes(selectedClass.id) || (p.allowed_classes || []).includes(selectedClass.id.replace(/^id\.class\./, '')))
                   .map(p => {
@@ -483,10 +751,10 @@ export default function KitBuilder() {
                     return (
                       <button key={p.id}
                         onClick={() => setPickedPerks(prev => picked ? prev.filter(id => id !== p.id) : prev.length < 4 ? [...prev, p.id] : prev)}
-                        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded border text-xs font-bold transition-colors ${picked ? 'bg-green-500/20 border-green-400/60 text-green-300' : pickedPerks.length >= 4 ? 'bg-white/5 border-white/10 text-white/30 cursor-not-allowed' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
-                        title={p.description}
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-bold text-left transition-colors ${picked ? 'bg-green-500/20 border-green-400/60 text-green-300' : pickedPerks.length >= 4 ? 'bg-white/5 border-white/10 text-white/30 cursor-not-allowed' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
+                        onMouseEnter={e => showInfo(e, { title: p.name, sub: 'Perk', desc: p.description, color: '#4ade80' })} onMouseLeave={hideInfo}
                       >
-                        {p.icon_url && <img src={p.icon_url} className="w-5 h-5" alt="" />}
+                        {p.icon_url && <img src={p.icon_url} className="w-7 h-7 object-contain shrink-0" alt="" />}
                         {p.name}
                       </button>
                     );
@@ -496,9 +764,87 @@ export default function KitBuilder() {
           )}
         </div>
 
-        <div className="grid lg:grid-cols-3 gap-6">
-          {/* Gear grid */}
-          <div className="lg:col-span-2 bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
+        {/* Skills + spells */}
+        {selectedClass && (classSkills.length > 0 || classSpells.length > 0) && (
+          <div className="pt-5 border-t border-[#e6c65a]/20">
+            {classSkills.length > 0 && (
+              <div>
+                <div className="flex items-center gap-3 mb-2">
+                  <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Skills</h3>
+                  <span className="text-white/40 text-xs">{pickedSkills.length}/{MAX_SKILLS}</span>
+                </div>
+                <div className="flex gap-3 mb-3">
+                  {Array.from({ length: MAX_SKILLS }).map((_, i) => {
+                    const sk = classSkills.find((x: any) => x.id === pickedSkills[i]);
+                    return (
+                      <SlotTile key={i} color="#38bdf8" empty={!sk} icon={sk?.icon_url} label={sk ? `${sk.name} (click to remove)` : 'Empty skill slot'}
+                        onClick={() => sk && setPickedSkills(prev => prev.filter(id => id !== sk.id))}
+                        onEnter={e => sk && showInfo(e, { title: sk.name, sub: 'Skill', desc: sk.description, color: '#38bdf8' })} onLeave={hideInfo} />
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {classSkills.map((sk: any) => {
+                    const picked = pickedSkills.includes(sk.id);
+                    const full = pickedSkills.length >= MAX_SKILLS;
+                    return (
+                      <button key={sk.id}
+                        onClick={() => setPickedSkills(prev => picked ? prev.filter(id => id !== sk.id) : prev.length < MAX_SKILLS ? [...prev, sk.id] : prev)}
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-bold text-left transition-colors ${picked ? 'bg-sky-500/20 border-sky-400/60 text-sky-300' : !picked && full ? 'bg-white/5 border-white/10 text-white/30 cursor-not-allowed' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
+                        onMouseEnter={e => showInfo(e, { title: sk.name, sub: 'Skill', desc: sk.description, color: '#38bdf8' })} onMouseLeave={hideInfo}
+                      >
+                        {sk.icon_url && <img src={sk.icon_url} className="w-7 h-7 object-contain shrink-0" alt="" />}
+                        {sk.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {classSpells.length > 0 && (
+              <div className={classSkills.length > 0 ? 'mt-4 pt-4 border-t border-white/10' : ''}>
+                <div className="flex items-center gap-3 mb-2">
+                  <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Spells</h3>
+                  <span className="text-white/40 text-xs">
+                    memory {memoryUsed}{memoryCapacity ? ` / ${memoryCapacity}` : ''} · each spell costs its tier
+                  </span>
+                  {memoryCapacity > 0 && memoryUsed > memoryCapacity && <span className="text-red-400 text-xs font-bold">over capacity</span>}
+                </div>
+                <MemoryBar capacity={memoryCapacity} spells={pickedSpells.map(id => spells.find(sp => sp.id === id)).filter(Boolean).map((sp: any) => ({ name: sp.name, tier: sp.tier ?? 0, type: sp.source_type }))} />
+                <div className="flex flex-wrap gap-3 my-3">
+                  {pickedSpells.length === 0 && <SlotTile color="#a78bfa" empty label="No spell memorised" />}
+                  {pickedSpells.map(id => spells.find(sp => sp.id === id)).filter(Boolean).map((sp: any) => (
+                    <SlotTile key={sp.id} color={spellColor(sp.source_type)} icon={sp.icon_url} label={`${sp.name} (click to remove)`}
+                      onClick={() => setPickedSpells(prev => prev.filter(x => x !== sp.id))}
+                      onEnter={e => showInfo(e, { title: sp.name, sub: `${sp.source_type ? sp.source_type[0].toUpperCase() + sp.source_type.slice(1) + ' · ' : ''}Tier ${sp.tier ?? '?'}`, desc: sp.description, color: spellColor(sp.source_type) })} onLeave={hideInfo} />
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {classSpells.map((sp: any) => {
+                    const picked = pickedSpells.includes(sp.id);
+                    return (
+                      <button key={sp.id}
+                        onClick={() => setPickedSpells(prev => picked ? prev.filter(id => id !== sp.id) : [...prev, sp.id])}
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-bold text-left transition-colors ${picked ? '' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
+                        onMouseEnter={e => showInfo(e, { title: sp.name, sub: `${sp.source_type ? sp.source_type[0].toUpperCase() + sp.source_type.slice(1) + ' · ' : ''}Tier ${sp.tier ?? '?'}`, desc: sp.description, color: spellColor(sp.source_type) })} onMouseLeave={hideInfo}
+                        style={picked ? { borderColor: `${spellColor(sp.source_type)}99`, background: `${spellColor(sp.source_type)}22`, color: spellColor(sp.source_type) } : undefined}
+                      >
+                        {sp.icon_url && <img src={sp.icon_url} className="w-7 h-7 object-contain shrink-0" alt="" />}
+                        {sp.name}
+                        {sp.tier != null && <span className="ml-auto text-white/40 font-normal">T{sp.tier}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        </div>{/* /left page */}
+          {/* Gear + stats */}
+          <div className="flex flex-col xl:flex-row min-w-0">
+          <div className="p-3 sm:p-5 flex-1 min-w-0">
             {/* Slot editor — shown above gear when editing */}
             {editing && draft && (
               <div className="mb-4 pb-4 border-b border-white/10">
@@ -510,7 +856,7 @@ export default function KitBuilder() {
                       .filter(o => {
                         const slotDef = ALL_SLOTS.find(s => s.key === editing)!;
                         if (!o.slot || !slotDef.slots.includes(o.slot)) return false;
-                        if (cls && o.reqClass?.length && !o.reqClass.includes(cls) && !o.reqClass.includes(cls.replace(/^id\.class\./, ''))) return false;
+                        if (!classCanUse(o.reqClass, cls)) return false;
                         return true;
                       })
                       .map(o => ({ value: o.value, label: o.label }))}
@@ -559,63 +905,218 @@ export default function KitBuilder() {
               </div>
             )}
 
-            <h3 className="text-white font-bold mb-3">Gear <span className="text-white/40 font-normal text-xs">click a slot to equip</span></h3>
-            {loadingItems ? <Loader /> : (
+            <h3 className="text-[#f3ecd0] font-bold mb-3 text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Gear <span className="text-white/40 font-normal text-xs">click a slot to equip</span></h3>
+            {loadingItems ? <Loader /> : itemOptions.length === 0 ? (
+              <p className="text-white/40 italic text-sm">Couldn&apos;t load the item list right now. Reload the page to try again.</p>
+            ) : (
               <div>
-                {SECTIONS.map(sec => (
-                  <div key={sec.title} className="mb-4">
-                    <p className="text-white/60 text-xs font-bold uppercase mb-2">{sec.title}</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {sec.slots.map(s => {
-                        const piece = kit[s.key];
-                        const info = piece ? getCachedItem(piece.itemId) : null;
-                        const occupied = OFF_HAND_OF[s.key] && offHandOccupied(s.key);
-                        return (
-                          <button
-                            key={s.key}
-                            onClick={() => !occupied && openSlot(s.key)}
-                            disabled={!!occupied}
-                            onMouseEnter={e => { if (piece) { const r = e.currentTarget.getBoundingClientRect(); setTip({ x: r.left + r.width / 2 - 120, y: r.top, piece }); } }}
-                            onMouseLeave={() => setTip(null)}
-                            className={`relative border rounded p-3 flex flex-col items-center justify-center gap-2 transition-colors ${occupied ? 'bg-white/[0.02] border-white/5 opacity-50 cursor-not-allowed' : piece ? 'bg-white/10 border-white/25 hover:bg-white/15' : 'bg-white/[0.03] border-white/10 border-dashed hover:bg-white/5'}`}
-                          >
-                            <span className="text-white/40 text-[10px] uppercase font-bold absolute top-1 left-2">{s.label}</span>
-                            {occupied ? (
-                              <span className="text-white/25 text-xs italic mt-3">2H</span>
-                            ) : piece ? (
-                              <>
-                                {info?.icon_url ? (
-                                  <img src={info.icon_url} className={`w-12 h-12 object-contain icon-halo icon-halo-${piece.rarity}`} alt="" />
-                                ) : (
-                                  <span className="w-12 h-12 rounded bg-white/5" />
-                                )}
-                                <p className={`text-xs font-bold capitalize text-center leading-tight ${RARITY_COLORS[piece.rarity] || 'text-white'}`}>{info?.name || piece.archetype.replace(/^id\.item\./, '').replace(/_/g, ' ')}</p>
-                                <div className="flex items-center gap-2 mt-0.5">
-                                  <Link href={shopUrl(piece)} onClick={e => e.stopPropagation()} className="text-sky-300 text-[9px] font-bold hover:text-sky-200" title="Open in Item Check">BUY</Link>
-                                  <button onClick={e => { e.stopPropagation(); watchPiece(piece); }} className="text-[#d4b45f] text-[9px] font-bold hover:text-yellow-200" title="Add to Watchlist">WATCH</button>
-                                </div>
-                              </>
-                            ) : (
-                              <span className="text-white/20 text-[10px] uppercase font-bold mt-3">+</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
+                {(() => {
+                  const slotDef = (key: string) => ALL_SLOTS.find(x => x.key === key)!;
+                  const tile = (key: string) => {
+                    const s = slotDef(key);
+                    const piece = kit[key];
+                    const info = piece ? getCachedItem(piece.itemId) : null;
+                    const occupied = OFF_HAND_OF[key] && offHandOccupied(key);
+                    const hex = piece ? RARITY_HEX[piece.rarity] || '#d4b45f' : undefined;
+                    return (
+                      <div key={key} className="group relative w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] shrink-0">
+                        <button
+                          onClick={() => !occupied && openSlot(key)}
+                          disabled={!!occupied}
+                          onMouseEnter={e => { if (piece && !isScrolling()) { const r = e.currentTarget.getBoundingClientRect(); setTip({ x: r.left + r.width / 2 - 120, y: r.top, piece }); } }}
+                          onMouseLeave={() => setTip(null)}
+                          aria-label={s.label}
+                          title={s.label}
+                          className={`w-full h-full rounded-md border flex items-center justify-center transition-all ${occupied ? 'bg-black/20 border-white/5 opacity-50 cursor-not-allowed' : piece ? 'bg-gradient-to-b from-[#1b2b21] to-[#0c1710] hover:brightness-125' : 'bg-[#07110c]/80 border-[#e6c65a]/15 hover:border-[#e6c65a]/50 hover:bg-[#0c1710]'}`}
+                          style={piece ? { borderColor: hex, boxShadow: `0 0 10px ${hex}44, inset 0 0 12px ${hex}22` } : undefined}
+                        >
+                          {occupied ? (
+                            <span className="text-white/30 text-xs italic">2H</span>
+                          ) : piece ? (
+                            info?.icon_url ? <img src={info.icon_url} className="w-[88%] h-[88%] object-contain" alt="" /> : <span className="w-8 h-8 rounded bg-white/5" />
+                          ) : (
+                            <SlotGlyph kind={s.slots[0]} className="w-8 h-8 text-white/20 group-hover:text-[#e6c65a]/60 transition-colors" />
+                          )}
+                        </button>
+                        {piece && !occupied && (
+                          <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 pb-0.5 bg-black/70 rounded-b-md opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Link href={shopUrl(piece)} className="text-sky-300 text-[9px] font-bold hover:text-sky-200" title="Open in Item Check">BUY</Link>
+                            <button onClick={() => watchPiece(piece)} className="text-[#d4b45f] text-[9px] font-bold hover:text-yellow-200" title="Add to Watchlist">WATCH</button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  };
+                  const label = (t: string) => <p className="text-[#d4b45f]/70 text-[10px] font-bold uppercase tracking-[0.18em] mb-2">{t}</p>;
+                  return (
+                    <>
+                      {/* Paper doll: armor left, class portrait centre, jewelry + cloak right */}
+                      <div className="flex items-start justify-center gap-3 sm:gap-5">
+                        <div className="flex flex-col gap-2">{['head', 'chest', 'hands', 'legs', 'feet'].map(tile)}</div>
+                        <div className={`flex flex-col items-center justify-center self-stretch rounded-lg border border-[#e6c65a]/10 bg-gradient-to-b from-[#0c1710] to-[#07110c] px-2 text-center overflow-hidden ${(skinModelUrl || (!viewerFailed && cls)) ? 'min-w-[150px] sm:min-w-[230px]' : 'min-w-[88px] sm:min-w-[130px]'}`}>
+                          {!viewerFailed && cls ? (
+                            <CharacterViewer
+                              classKey={cls}
+                              skinId={skin}
+                              gear={Object.fromEntries(['head', 'chest', 'hands', 'legs', 'feet', 'back'].filter(k => kit[k]).map(k => [k, kit[k].itemId]))}
+                              height={360}
+                              onFail={() => setViewerFailed(true)}
+                            />
+                          ) : skinModelUrl ? (
+                            React.createElement('model-viewer', {
+                              key: skinModelUrl,
+                              src: skinModelUrl,
+                              poster: pickedSkin?.icon_url || undefined,
+                              alt: `${pickedSkin?.name} 3D model`,
+                              'camera-controls': '',
+                              'auto-rotate': '',
+                              'shadow-intensity': '1',
+                              'interaction-prompt': 'none',
+                              style: { width: '100%', height: '100%', minHeight: 300, background: 'transparent', '--poster-color': 'transparent' } as React.CSSProperties,
+                            })
+                          ) : pickedSkin?.icon_url ? (
+                            <img src={pickedSkin.icon_url} className="w-24 h-24 sm:w-36 sm:h-36 object-contain" alt="" />
+                          ) : selectedClass?.icon_url ? (
+                            <img src={selectedClass.icon_url} className="w-14 h-14 sm:w-20 sm:h-20 object-contain opacity-80" alt="" />
+                          ) : (
+                            <span className="text-white/15 text-5xl" style={{ fontFamily: 'Cinzel, serif' }}>?</span>
+                          )}
+                          <p className="mt-2 text-[#f3ecd0] text-sm font-bold" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>{selectedClass?.name || 'No class'}</p>
+                          {pickedSkin && <p className="text-[#d4b45f]/80 text-[11px]">{pickedSkin.name}{(skinModelUrl || (!viewerFailed && cls)) ? ' · drag to rotate' : ''}</p>}
+                          {gearScore > 0 && <p className="text-[#d4b45f] text-[11px] mt-1 mb-2">Gear score {gearScore}</p>}
+                        </div>
+                        <div className="flex flex-col gap-2">{['back', 'amulet', 'ring1', 'ring2'].map(tile)}</div>
+                      </div>
+
+                      <div className="mt-5">
+                        {label('Weapons')}
+                        <div className="flex flex-wrap gap-x-5 gap-y-2">
+                          <div className="flex gap-2">{['w1main', 'w1off'].map(tile)}</div>
+                          <div className="flex gap-2">{['w2main', 'w2off'].map(tile)}</div>
+                        </div>
+                      </div>
+
+                      <div className="mt-5">
+                        {label('Utility')}
+                        <div className="flex flex-wrap gap-x-5 gap-y-2">
+                          <div className="flex gap-2">{['u3a', 'u3b', 'u3c'].map(tile)}</div>
+                          <div className="flex gap-2">{['u4a', 'u4b', 'u4c'].map(tile)}</div>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             )}
+
+            {/* Backpack */}
+            <div className="mt-6 pt-5 border-t border-[#e6c65a]/20">
+              <div className="flex items-baseline gap-3 mb-3">
+                <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Backpack</h3>
+                <span className="text-white/40 text-xs">{bagLayout.usedCells}/{BAG_COLS * BAG_ROWS} cells</span>
+                {bagLayout.overflow > 0 && <span className="text-red-400 text-xs font-bold">{bagLayout.overflow} stack{bagLayout.overflow > 1 ? 's' : ''} don&apos;t fit</span>}
+              </div>
+              <div className="overflow-x-auto pb-1">
+                <div className="relative border border-white/15 bg-[#07110c]" style={{ width: BAG_COLS * BAG_CELL, height: BAG_ROWS * BAG_CELL }}>
+                  <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${BAG_COLS}, ${BAG_CELL}px)`, gridTemplateRows: `repeat(${BAG_ROWS}, ${BAG_CELL}px)` }}>
+                    {Array.from({ length: BAG_COLS * BAG_ROWS }).map((_, i) => <div key={i} className="border border-white/5" />)}
+                  </div>
+                  {bagLayout.placed.map((pl, i) => {
+                    const info = getCachedItem(pl.entry.itemId);
+                    return (
+                      <div key={i} className="absolute border border-[#e6c65a]/40 bg-[#14231a] flex items-center justify-center overflow-hidden"
+                        style={{ left: pl.c * BAG_CELL, top: pl.r * BAG_CELL, width: pl.w * BAG_CELL, height: pl.h * BAG_CELL }}
+                        title={`${info?.name || pl.entry.archetype.replace(/^id\.item\./, '').replace(/_/g, ' ')} x${pl.entry.qty}`}>
+                        {info?.icon_url && <img src={info.icon_url} className="max-w-full max-h-full object-contain" alt="" />}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 mt-3">
+                <SearchDropdown
+                  label="Add an item..." width="w-56"
+                  options={itemOptions.map(o => ({ value: o.value, label: o.label }))}
+                  value={bagDraft.archetype}
+                  onChange={v => setBagDraft(d => ({ ...d, archetype: v, rarity: '' }))}
+                />
+                <SearchDropdown
+                  label="Rarity..." width="w-36"
+                  options={(itemOptions.find(o => o.value === bagDraft.archetype)?.rarities || []).map(r => ({ value: r, label: r }))}
+                  value={bagDraft.rarity}
+                  onChange={v => setBagDraft(d => ({ ...d, rarity: v }))}
+                />
+                <input type="number" min={1} value={bagDraft.qty} onChange={e => setBagDraft(d => ({ ...d, qty: parseInt(e.target.value) || 1 }))}
+                  aria-label="Quantity" className="w-16 px-2 py-2 bg-white/10 border border-white/20 rounded text-sm text-white focus:outline-none focus:border-white/40" />
+                <button onClick={addToBag} disabled={!bagDraft.archetype || !bagDraft.rarity || bagAdding}
+                  className="px-4 py-2 bg-yellow-500/20 border border-yellow-400/60 rounded text-sm text-yellow-300 font-bold hover:bg-yellow-500/30 disabled:opacity-30">
+                  {bagAdding ? 'Pricing...' : 'Add'}
+                </button>
+              </div>
+              {bag.length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  {bag.map(e => {
+                    const info = getCachedItem(e.itemId);
+                    return (
+                      <div key={e.itemId} className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-2 py-1">
+                        {info?.icon_url && <img src={info.icon_url} className="w-6 h-6 object-contain" alt="" />}
+                        <span className={`text-xs font-bold capitalize flex-1 truncate ${RARITY_COLORS[e.rarity] || 'text-white'}`}>{info?.name || e.archetype.replace(/^id\.item\./, '').replace(/_/g, ' ')}</span>
+                        <input type="number" min={1} value={e.qty} aria-label="Quantity"
+                          onChange={ev => { const q = Math.max(1, parseInt(ev.target.value) || 1); setBag(b => b.map(x => (x.itemId === e.itemId ? { ...x, qty: q } : x))); }}
+                          className="w-14 px-1 py-0.5 bg-white/10 border border-white/20 rounded text-xs text-white focus:outline-none" />
+                        <button onClick={() => setBag(b => b.filter(x => x.itemId !== e.itemId))} className="text-white/30 hover:text-red-400 text-lg leading-none" title="Remove">×</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+          <aside className="xl:w-72 2xl:w-80 shrink-0 p-3 sm:p-5 border-t xl:border-t-0 xl:border-l border-[#e6c65a]/20">
+            <div className="xl:sticky xl:top-4">
+            <h3 className="text-[#f3ecd0] font-bold mb-3 text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Stats {selectedClass && <span className="text-white/40 font-normal text-xs">incl. {selectedClass.name} base</span>}</h3>
+                {!selectedClass && kitSize === 0 ? (
+                  <p className="text-white/40 italic text-sm">Pick a class and equip pieces</p>
+                ) : (
+                  <div className="space-y-5 xl:max-h-[calc(100vh-8rem)] max-h-[42rem] overflow-y-auto pr-1">
+                    {statSections.map(sec => (
+                      <div key={sec.title}>
+                        <p className="text-[#d4b45f] text-[11px] font-bold uppercase tracking-[0.18em] mb-1 pb-1 border-b border-[#e6c65a]/25">{sec.title}</p>
+                        {sec.rows.map(r => (
+                          <div key={r.label}>
+                            <div className="flex justify-between text-sm border-b border-white/5 py-1 hover:bg-white/[0.03]">
+                              <span className="text-white/60">{r.label}</span>
+                              <span className={`font-semibold tabular-nums ${r.value.startsWith('-') ? 'text-red-400' : 'text-white/90'}`}>{r.value}</span>
+                            </div>
+                            {r.sub?.map(s => (
+                              <div key={s.label} className="flex justify-between text-xs pl-3 py-0.5">
+                                <span className="text-white/40">{s.label}</span>
+                                <span className="text-white/60">{s.value}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+            </div>
+          </aside>
           </div>
 
+        </div>{/* /book */}
+          <div className="grid gap-6 items-start mt-6">
           {/* Summary panel */}
-          <div className="space-y-6">
+          <div className="contents">
             {/* Kit cost */}
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
-              <h3 className="text-white font-bold mb-3">Kit Cost</h3>
-              {kitSize === 0 ? <p className="text-white/40 italic text-sm">Equip pieces to price the kit</p> : (
+            <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/15 rounded-2xl p-5 shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="flex items-baseline justify-between mb-3">
+                <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Kit Cost</h3>
+                {kitSize > 0 && <span className="text-white/50 text-xs" title="Sum of the equipped items' gear scores">Gear score <span className="text-[#e6c65a] font-bold">{gearScore}</span></span>}
+              </div>
+              {kitSize === 0 && bag.length === 0 ? <p className="text-white/40 italic text-sm">Equip pieces to price the kit</p> : (
                 <>
-                  <p className="text-yellow-300 text-3xl font-bold mb-3">{totalCost ? `~${Math.round(totalCost).toLocaleString()}g` : '—'}</p>
+                  <p className="text-[#f3d77a] text-4xl font-bold mb-3 pb-3 border-b border-[#e6c65a]/20" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>{totalCost ? `~${Math.round(totalCost).toLocaleString()}g` : '—'}</p>
                   <div className="space-y-2">
                     {ALL_SLOTS.filter(s => kit[s.key]).map(s => {
                       const p = kit[s.key];
@@ -632,43 +1133,37 @@ export default function KitBuilder() {
                         </div>
                       );
                     })}
+                    {bag.map(e => {
+                      const info = getCachedItem(e.itemId);
+                      const each = e.lowestAsk ?? e.fairValue;
+                      return (
+                        <div key={`bag-${e.itemId}`} className="flex items-center gap-2 bg-white/5 border border-white/10 rounded px-2 py-1.5">
+                          {info?.icon_url && <img src={info.icon_url} className="w-6 h-6 object-contain" alt="" />}
+                          <div className="min-w-0 flex-1">
+                            <p className={`text-xs font-bold capitalize truncate ${RARITY_COLORS[e.rarity] || 'text-white'}`}>{info?.name || e.archetype} <span className="text-white/40 font-normal">· backpack ×{e.qty}</span></p>
+                          </div>
+                          <p className="text-yellow-300 text-xs font-bold shrink-0">{each != null ? `${(each * e.qty).toLocaleString()}g` : '—'}</p>
+                          <Link href={`/item-check?item=${encodeURIComponent(e.archetype)}&rarity=${e.rarity}`} className="text-sky-300 text-[10px] font-bold hover:text-sky-200 shrink-0" title="Open in Item Check">BUY</Link>
+                        </div>
+                      );
+                    })}
                   </div>
                 </>
               )}
             </div>
 
-            {/* Full stat sheet — in-game style details panel */}
-            <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg scale-border p-4 shadow-2xl">
-              <h3 className="text-white font-bold mb-3">Stats {selectedClass && <span className="text-white/40 font-normal text-xs">incl. {selectedClass.name} base</span>}</h3>
-              {!selectedClass && kitSize === 0 ? (
-                <p className="text-white/40 italic text-sm">Pick a class and equip pieces</p>
-              ) : (
-                <div className="space-y-4 max-h-[42rem] overflow-y-auto pr-1">
-                  {statSections.map(sec => (
-                    <div key={sec.title}>
-                      <p className="text-[#d4b45f] text-[10px] font-bold uppercase tracking-wider mb-1">{sec.title}</p>
-                      {sec.rows.map(r => (
-                        <div key={r.label}>
-                          <div className="flex justify-between text-sm border-b border-white/5 py-0.5">
-                            <span className="text-white/60">{r.label}</span>
-                            <span className={`font-bold ${r.value.startsWith('-') ? 'text-red-400' : 'text-white/90'}`}>{r.value}</span>
-                          </div>
-                          {r.sub?.map(s => (
-                            <div key={s.label} className="flex justify-between text-xs pl-3 py-0.5">
-                              <span className="text-white/40">{s.label}</span>
-                              <span className="text-white/60">{s.value}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
         </div>
       </div>
+
+      {infoTip && (
+        <div className="fixed z-[9999] bg-[#14181f] border rounded px-3 py-2 shadow-2xl w-64 pointer-events-none animate-[tooltipFade_0.15s_ease-out]"
+          style={{ left: infoTip.x, top: infoTip.y - 8, transform: 'translateY(-100%)', borderColor: `${infoTip.color}88` }}>
+          <p className="font-bold text-sm" style={{ color: infoTip.color }}>{infoTip.title}</p>
+          {infoTip.sub && <p className="text-white/40 text-[10px] uppercase tracking-wider mb-1">{infoTip.sub}</p>}
+          {infoTip.desc && <p className="text-white/80 text-xs leading-snug line-clamp-[10]">{infoTip.desc}</p>}
+        </div>
+      )}
 
       {/* Equipped gear tooltip — item detail primaries + your chosen rolls */}
       {tip && (() => {

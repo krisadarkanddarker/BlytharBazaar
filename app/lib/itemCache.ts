@@ -66,3 +66,53 @@ export async function fetchSales(itemId: string) {
     }
   } catch { /* ignore */ }
 }
+
+// ---- Item catalog (all archetypes) — loaded once, shared by Market / Item Check / Kit Builder ----
+export interface CatalogItem {
+  value: string; label: string; rarities: string[];
+  slot: string; hand: string; reqClass?: string[];
+}
+const CATALOG_KEY = 'bb-catalog-v1';
+const CATALOG_TTL = 12 * 60 * 60 * 1000; // 12h — the catalog only changes with game patches
+let catalogPromise: Promise<CatalogItem[]> | null = null;
+
+export function loadCatalog(): Promise<CatalogItem[]> {
+  if (catalogPromise) return catalogPromise;
+  catalogPromise = (async () => {
+    try {
+      const raw = localStorage.getItem(CATALOG_KEY);
+      if (raw) {
+        const c = JSON.parse(raw);
+        if (c && Array.isArray(c.items) && c.items.length && Date.now() - c.at < CATALOG_TTL) return c.items as CatalogItem[];
+      }
+    } catch { /* storage unavailable or corrupt — fall through to network */ }
+    const all: CatalogItem[] = [];
+    const seen = new Set<string>();
+    let cursor: string | null = null;
+    let complete = false;
+    for (let p = 0; p < 40; p++) {
+      try {
+        const res: Response = await fetch(`/api/ddb/v2/items?archetypes=1&limit=50&locale=en${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+        if (!res.ok) break;
+        const data: any = await res.json();
+        for (const it of data.body || []) {
+          const val = it.archetype || it.id || '';
+          if (!seen.has(val)) {
+            seen.add(val);
+            all.push({ value: val, label: it.name || val, rarities: it.rarities || [], slot: it.slot_type || '', hand: it.hand_type || '', reqClass: it.required_class });
+          }
+        }
+        const next: string | null = data.pagination?.next || null;
+        if (!next || next === cursor) { complete = true; break; }
+        cursor = next;
+      } catch { break; }
+    }
+    if (complete) {
+      try { localStorage.setItem(CATALOG_KEY, JSON.stringify({ at: Date.now(), items: all })); } catch { /* quota/private mode */ }
+    } else {
+      catalogPromise = null; // partial load: let the next caller retry
+    }
+    return all;
+  })();
+  return catalogPromise;
+}

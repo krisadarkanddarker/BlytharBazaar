@@ -4,14 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Header from './components/Header';
 import Loader from './components/Loader';
+import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
-
-const backgroundStyle = {
-  backgroundImage: 'linear-gradient(rgba(10,20,15,0.6), rgba(10,20,15,0.6)), url("/background.jpg")',
-  backgroundSize: 'cover',
-  backgroundPosition: 'center',
-  backgroundAttachment: 'fixed',
-};
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -34,6 +28,9 @@ export default function Home() {
   const seenIds = useRef<Set<number>>(new Set());
   const [newIds, setNewIds] = useState<Set<number>>(new Set());
   const [ticker, setTicker] = useState<any[]>([]);
+  // Set once a request has finished (success or not) so spinners never hang
+  const [done, setDone] = useState({ ticker: false, chat: false, patch: false });
+  const markDone = (k: 'ticker' | 'chat' | 'patch') => setDone(d => ({ ...d, [k]: true }));
   const [marketTotal, setMarketTotal] = useState<number | null>(null);
   const [displayTotal, setDisplayTotal] = useState(0);
 
@@ -82,9 +79,10 @@ export default function Home() {
         setMessages(rows);
         for (const m of rows) for (const it of m.items || []) fetchItem(it.item_id);
       } catch { /* ignore */ }
+      markDone('chat');
     };
     load();
-    const t = setInterval(load, 5000);
+    const t = setInterval(() => { if (!document.hidden) load(); }, 20000);
     return () => clearInterval(t);
   }, []);
 
@@ -99,6 +97,7 @@ export default function Home() {
         if (cur?.body) setPatch(cur.body);
         if (list?.body) setPatchList(list.body);
       } catch { /* ignore */ }
+      markDone('patch');
     })();
   }, []);
 
@@ -106,13 +105,14 @@ export default function Home() {
   useEffect(() => {
     (async () => {
       try {
-        const r = await fetch('/api/ddb/v2/market?limit=25&sort=price:desc&locale=en');
+        const r = await fetch('/api/ddb/v2/market?limit=25&sort=created_at:desc&listing_state=active&has_expired=false&locale=en');
         const d = r.ok ? await r.json() : { body: [] };
         const rows = (d.body || []).filter((l: any) => l.price > 0 && l.listing_state === 'active' && !l.has_expired);
         setTicker(rows);
         if (d.pagination?.total != null) setMarketTotal(d.pagination.total);
         for (const l of rows) if ((l.name || '').startsWith('id.') || !l.name) fetchItem(l.item_id);
       } catch (e) { console.error('ticker fetch failed:', e); }
+      markDone('ticker');
     })();
   }, []);
 
@@ -142,10 +142,33 @@ export default function Home() {
     window.dispatchEvent(new Event('watchlist-changed'));
   };
 
+  // Highlight trade shorthand (SK, WTS...) with a hover bubble giving its meaning
+  const highlight = (text: string, keyBase: string): React.ReactNode[] => {
+    const out: React.ReactNode[] = [];
+    let last = 0, n = 0;
+    for (const m of text.matchAll(TERM_REGEX)) {
+      const idx = m.index ?? 0;
+      if (idx > last) out.push(text.slice(last, idx));
+      const abbr = m[2].toLowerCase();
+      out.push(
+        <span key={`${keyBase}-t${n++}`} className={`relative group ${TERM_CLASS}`}>
+          {m[0]}
+          <span className="absolute left-0 bottom-full mb-1.5 hidden group-hover:block w-48 bg-[#14181f] border border-white/20 rounded px-2.5 py-1.5 text-xs text-white/85 font-normal normal-case z-50 pointer-events-none">
+            <span className="block font-bold text-[#e6c65a]">{abbr.toUpperCase()}</span>
+            {TERMS[abbr]}
+          </span>
+        </span>
+      );
+      last = idx + m[0].length;
+    }
+    if (last < text.length) out.push(text.slice(last));
+    return out;
+  };
+
   const fmtTime = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div className="min-h-screen bg-[#0a140f] p-8 relative" style={backgroundStyle}>
+    <div className="min-h-screen p-8 relative">
       {/* Floating gold particles */}
       {Array.from({ length: 22 }, (_, i) => (
         <span
@@ -161,24 +184,34 @@ export default function Home() {
       ))}
       <div className="max-w-[1200px] mx-auto relative z-10">
         <Header />
-        <header className="mb-10 text-center">
-          <h1 className="text-6xl font-bold mb-3 krisa-gradient" style={{textShadow: 'none', filter: 'drop-shadow(2px 2px 10px rgba(0,0,0,0.9))'}}>Blythar Bazaar</h1>
-          <p className="text-[#d4b45f] italic text-lg" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Dark and Darker market intelligence</p>
-          {marketTotal != null && (
-            <p className="text-white/60 text-sm mt-2" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
-              <span className="text-yellow-300 font-bold">{displayTotal.toLocaleString()}</span> listings live on the market
-            </p>
-          )}
+        <header className="mb-10 flex flex-wrap items-center justify-between gap-8">
+          <div className="flex-1 min-w-[280px]">
+            <p className="text-xs font-semibold tracking-[0.25em] text-green-400" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>DARK AND DARKER · MARKET INTELLIGENCE</p>
+            <h1 className="mt-3 text-5xl md:text-6xl font-bold text-[#f3ecd0] leading-tight" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 10px rgba(0,0,0,0.9)' }}>Welcome Veils</h1>
+            <p className="mt-4 text-[#aebcb1] max-w-md" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Live listings, trade chat and price checks for every item, straight from the market.</p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link href="/market" className="px-5 py-3 rounded-lg bg-[#e6c65a] text-[#1a1505] font-bold text-sm">Browse the market</Link>
+              <Link href="/item-check" className="px-5 py-3 rounded-lg border border-[#e6c65a]/45 text-[#e6c65a] font-semibold text-sm">Check an item</Link>
+            </div>
+            {marketTotal != null && (
+              <p className="text-white/60 text-sm mt-5" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
+                <span className="text-yellow-300 font-bold">{displayTotal.toLocaleString()}</span> active listings on the market
+              </p>
+            )}
+          </div>
+          <div className="flex-1 min-w-[240px] flex justify-center">
+            <img src="/Blythar.png" alt="Blythar's symbol, the Veil of Serpents" className="w-64 h-64 object-contain" />
+          </div>
         </header>
 
         {/* Big-sales ticker — marquee of the most expensive recent listings */}
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg shadow-2xl mb-6 overflow-hidden scale-border">
+        <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl shadow-2xl mb-6 overflow-hidden scale-border">
           <div className="flex items-center justify-between px-4 pt-3 pb-1">
-            <h3 className="text-white font-bold">Top Listings <span className="text-white/40 font-normal text-xs">most expensive on the market right now</span></h3>
+            <h3 className="text-white font-bold">Just Listed <span className="text-white/40 font-normal text-xs">newest listings on the market</span></h3>
           </div>
           <div className="relative h-20 flex items-center" style={{ WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)', maskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)' }}>
             {ticker.length === 0 ? (
-              <div className="px-4"><Loader /></div>
+              <div className="px-4">{done.ticker ? <p className="text-white/40 italic text-sm">Couldn&apos;t load listings right now. Try again in a moment.</p> : <Loader />}</div>
             ) : (
               <div className="ticker-track flex gap-6 whitespace-nowrap will-change-transform">
                 {[...ticker, ...ticker].map((l, i) => {
@@ -206,7 +239,7 @@ export default function Home() {
 
         <div className="grid md:grid-cols-2 gap-6">
           {/* Trade chat preview — fades at the bottom */}
-          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg p-4 shadow-2xl scale-border">
+          <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl p-4 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-white font-bold">Live Trade Chat</h3>
               <Link href="/trade-chat" className="text-yellow-300/80 text-xs hover:text-yellow-300">View all →</Link>
@@ -225,7 +258,7 @@ export default function Home() {
                         const regex = /\[([^\]]+)\]/g;
                         let last = 0, idx = 0, match: RegExpExecArray | null;
                         while ((match = regex.exec(msg.message)) !== null) {
-                          if (match.index > last) parts.push(msg.message.slice(last, match.index));
+                          if (match.index > last) parts.push(...highlight(msg.message.slice(last, match.index), `${msg.id}-${idx}`));
                           const it = (msg.items || [])[idx++];
                           const info = it ? getCachedItem(it.item_id) : null;
                           const rar = info?.rarity?.toLowerCase() || '';
@@ -236,19 +269,19 @@ export default function Home() {
                           );
                           last = match.index + match[0].length;
                         }
-                        if (last < msg.message.length) parts.push(msg.message.slice(last));
+                        if (last < msg.message.length) parts.push(...highlight(msg.message.slice(last), `${msg.id}-end`));
                         return parts;
                       })()}
                     </p>
                   </div>
                 ))}
-                {messages.length === 0 && <Loader />}
+                {messages.length === 0 && (done.chat ? <p className="text-white/40 italic text-sm">No chat messages to show right now.</p> : <Loader />)}
               </div>
             </div>
           </div>
 
           {/* Watchlist */}
-          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg p-4 shadow-2xl scale-border">
+          <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl p-4 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-white font-bold flex items-center gap-1.5">
                 Watchlist
@@ -309,10 +342,10 @@ export default function Home() {
         </div>
 
         {/* Latest patch & news */}
-        <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-lg shadow-2xl scale-border mt-6 p-4">
+        <div className="bg-[#0f1d15]/95 border border-[#e6c65a]/20 rounded-xl shadow-2xl scale-border mt-6 p-4">
           <h3 className="text-white font-bold mb-3">Latest Patch & News</h3>
           {!patch && patchList.length === 0 ? (
-            <Loader />
+            done.patch ? <p className="text-white/40 italic text-sm">Couldn&apos;t load patch news right now.</p> : <Loader />
           ) : (
             <div className="grid md:grid-cols-2 gap-6">
               {patch && (

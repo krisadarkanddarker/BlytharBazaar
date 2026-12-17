@@ -22,6 +22,7 @@ export default function Header() {
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
+      if (document.hidden) return;
       try {
         const watch: any[] = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]');
         let hit = false;
@@ -46,18 +47,20 @@ export default function Header() {
   }, []);
 
   const linkClass = (path: string, mobile = false) =>
-    `transition-colors ${pathname === path ? 'text-[#f5d670] font-bold' : 'text-white/70 hover:text-white'} ${mobile ? 'block py-2' : ''}`;
+    `transition-colors ${pathname === path ? 'text-[#e6c65a] font-semibold' : 'text-white/70 hover:text-[#e6c65a]'} ${mobile ? 'block py-2' : 'px-3 py-2 border-b-2 ' + (pathname === path ? 'border-[#e6c65a]' : 'border-transparent')}`;
 
   return (
     <nav className="mb-8 relative z-20" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
-      <div className="flex items-center justify-between max-w-[1200px] mx-auto px-4">
-        <Link href="/" className="text-[#d4c4a8] font-bold text-2xl">Blythar Bazaar</Link>
+      <div className="flex items-center justify-between max-w-[1200px] mx-auto px-5 py-3 rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20">
+        <Link href="/" className="flex items-center gap-2.5 text-[#e6c65a] font-bold text-xl tracking-wide" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }}>
+          <img src="/Blythar.png" alt="" className="w-9 h-9 object-contain" />
+          Blythar Bazaar
+        </Link>
 
         {/* Desktop nav */}
-        <div className="hidden md:flex items-center gap-3 text-lg">
-          {NAV.map((n, i) => (
-            <span key={n.path} className="flex items-center gap-3">
-              {i > 0 && <span className="text-white/40">|</span>}
+        <div className="hidden md:flex items-center gap-1 text-[15px]">
+          {NAV.map((n) => (
+            <span key={n.path} className="flex items-center">
               {n.path === '/' ? (
                 <Link
                   href="/"
@@ -88,7 +91,7 @@ export default function Header() {
 
       {/* Mobile menu */}
       {menuOpen && (
-        <div className="md:hidden absolute top-full left-0 right-0 mt-2 mx-4 p-4 rounded border border-white/10 bg-black/80 backdrop-blur-md shadow-2xl">
+        <div className="md:hidden absolute top-full left-0 right-0 mt-2 mx-4 p-4 rounded border border-white/10 bg-black/90 shadow-2xl">
           {NAV.map(n => (
             <Link
               key={n.path}
