@@ -74,8 +74,8 @@ export default function TradeChat() {
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [, forceRender] = useState(0);
   const [tip, setTip] = useState<{ x: number; y: number; item?: ChatItem; term?: { abbr: string; meaning: string } } | null>(null);
-  const [verifiedNames, setVerifiedNames] = useState<Set<string>>(new Set());
-  useEffect(() => { getVerifiedNames().then(setVerifiedNames); }, []);
+  const [verified, setVerified] = useState<{ names: Set<string>; users: Map<string, string> }>({ names: new Set(), users: new Map() });
+  useEffect(() => { getVerifiedNames().then(setVerified); }, []);
   useEffect(() => onScrollStart(() => setTip(null)), []);
   const seenIds = useRef<Set<number>>(new Set());
   const [newIds, setNewIds] = useState<Set<number>>(new Set());
@@ -287,15 +287,23 @@ export default function TradeChat() {
               <p className="text-[#d4b45f]">No trade messages</p>
             </div>
           )}
-          {messages.map((msg) => (
+          {messages.map((msg) => {
+            const vkey = (msg.sender || '').toLowerCase();
+            const isVerified = verified.names.has(vkey);
+            const profileId = verified.users.get(vkey);
+            return (
             <div key={msg.id} className={`flex gap-3.5 px-5 py-4 hover:bg-white/5 transition-colors ${newIds.has(msg.id) ? 'msg-new' : ''}`}>
               <div className="flex-none w-10 h-10 rounded-full bg-[#1b3326] text-[#e6c65a] flex items-center justify-center font-bold">
                 {(msg.sender || '?').charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-3 mb-1">
-                  <span className={`font-semibold text-sm ${verifiedNames.has((msg.sender || '').toLowerCase()) ? 'text-green-400' : 'text-[#ecefe9]'}`}>{msg.sender}</span>
-                  {verifiedNames.has((msg.sender || '').toLowerCase()) && (
+                  {profileId ? (
+                    <a href={`/rooms/u/${profileId}`} className={`font-semibold text-sm hover:underline ${isVerified ? 'text-green-400' : 'text-[#ecefe9]'}`}>{msg.sender}</a>
+                  ) : (
+                    <span className={`font-semibold text-sm ${isVerified ? 'text-green-400' : 'text-[#ecefe9]'}`}>{msg.sender}</span>
+                  )}
+                  {isVerified && (
                     <span className="text-green-400 text-xs font-bold" title="Verified character">✓ Verified</span>
                   )}
                   <span className="text-[#9fb0a3] text-xs">{formatTime(msg.timestamp)}</span>
@@ -303,7 +311,8 @@ export default function TradeChat() {
                 <p className="text-white/90 whitespace-pre-wrap">{renderMessage(msg)}</p>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
