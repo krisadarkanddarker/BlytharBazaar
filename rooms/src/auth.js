@@ -119,9 +119,30 @@ async function sendLoginEmail(env, to, link) {
   if (!r.ok) { console.error('email send failed', r.status, await r.text()); throw new UserError("Couldn't send the email. Please try again later.", 502); }
 }
 
+// Who the visitor is, for the rest of blytharbazaar.com. The market site calls
+// GET /rooms/api/me with credentials; only whitelisted fields leave the Worker.
+export async function apiMe(env, ctx) {
+  const u = ctx.user;
+  if (!u) return json({ user: null });
+  const verified = await env.DB.prepare(`SELECT COUNT(*) AS n FROM characters WHERE user_id = ? AND status = 'verified'`).bind(u.id).first();
+  return json({
+    user: {
+      id: u.id,
+      displayName: u.display_name,
+      region: u.region,
+      discordName: u.discord_name,
+      about: u.about,
+      isAdmin: !!u.isAdmin,
+      verifiedCharacters: verified?.n || 0,
+      memberSince: u.created_at,
+    },
+  });
+}
+
 export async function authRoutes(req, env, ctx, url, path) {
   const m = req.method;
   let p;
+  if (path === '/api/me' && m === 'GET') return apiMe(env, ctx);
   if (path === '/account' && m === 'GET') return accountPage(env, ctx, url);
 
   if ((p = path.match(/^\/auth\/(google|discord)$/)) && m === 'GET') {
