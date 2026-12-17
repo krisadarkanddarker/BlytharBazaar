@@ -12,6 +12,15 @@ const nextConfig = {
       },
     ],
   },
+  async headers() {
+    return [
+      {
+        // Font files are also loaded cross-origin by the Rooms worker pages.
+        source: '/fonts/:path*',
+        headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }],
+      },
+    ]
+  },
 }
 
 module.exports = nextConfig
