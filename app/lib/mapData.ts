@@ -200,6 +200,10 @@ export function groupMaps(rows: MapRow[]): { key: string; label: string; modes: 
   const groups = new Map<string, MapRow[]>();
   for (const r of rows) {
     if (r.game_type !== 'dungeon') continue;
+    // DarkerDB also lists an older "ruins" copy of The Forgotten Castle with no floors;
+    // a dungeon row with an empty floor list has nothing to show, so leave it out.
+    const fl = (r as { floors?: unknown }).floors;
+    if (Array.isArray(fl) && fl.length === 0) continue;
     if (!groups.has(r.type)) groups.set(r.type, []);
     groups.get(r.type)!.push(r);
   }

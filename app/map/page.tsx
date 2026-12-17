@@ -404,7 +404,10 @@ export default function MapPage() {
   }, [floorMarkers]);
   const floorTotal = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor).length;
   const floorLoaded = (detail?.modules || []).filter(m => (m.floor ?? 1) === floor && spawnCache.current.has(m.id)).length;
-  const cols = wide ? 3 : 2;
+  // Lay the rooms out as a square: as many columns as the square root of the
+  // floor's total room area (a 2x2 room counts as 4).
+  const floorArea = floorRooms.reduce((n, m) => n + Math.max(1, m.size_x || 1) * Math.max(1, m.size_y || 1), 0);
+  const cols = Math.max(2, Math.ceil(Math.sqrt(floorArea)));
   // Room names grow a little as you zoom in, so they stay readable.
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
   // Symbols get smaller on screen as you zoom in, so close-up rooms aren't covered.
@@ -469,6 +472,15 @@ export default function MapPage() {
 
   // ----- actions -----
   const pickMap = (id: string) => { setMapId(id); setRoomId(''); setVariant('all'); };
+  // Expeditions = dungeon maps, Skirmishes = arena maps.
+  const kind: 'expedition' | 'skirmish' = current?.game_type === 'arena' ? 'skirmish' : 'expedition';
+  const pickKind = (k: 'expedition' | 'skirmish') => {
+    if (k === kind) return;
+    if (k === 'skirmish') { if (arenas[0]) pickMap(arenas[0].id); return; }
+    const g = groups.find(x => x.key === 'crypts') || groups[0];
+    const keep = g && (g.modes.find(m => modeOf(m.id) === 'n') || g.modes[0]);
+    if (keep) pickMap(keep.id);
+  };
   const openRoom = (id: string) => {
     setRoomId(id); setVariant('all'); setSelected(null);
     requestAnimationFrame(() => document.getElementById('room-view')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -599,7 +611,15 @@ export default function MapPage() {
 
   return (
     <Shell>
-      <h1 className="text-3xl sm:text-4xl font-bold text-[#f3ecd0] mb-1" style={{ fontFamily: HEADING, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
+      <h1 className="relative inline-block text-3xl sm:text-4xl font-bold text-[#f3ecd0] mb-1 mt-3" style={{ fontFamily: HEADING, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
+        {/* "Beta" stamp, tilted above the title's left edge */}
+        <span
+          aria-label="Beta"
+          className="absolute -top-4 -left-1 sm:-left-3 px-1.5 py-0.5 border-2 border-[#ef4444] rounded text-[#ef4444] text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.2em] leading-none select-none pointer-events-none"
+          style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)', boxShadow: '0 0 0 1px rgba(239,68,68,0.35) inset' }}
+        >
+          Beta
+        </span>
         Dungeon Map
       </h1>
       <p className="text-[#aebcb1] text-sm mb-5">
@@ -616,6 +636,19 @@ export default function MapPage() {
             {/* map + mode picker (raised so the search list sits over the panels below) */}
             <section className="bb-panel rounded-xl border border-[#e6c65a]/25 p-3 sm:p-4 mb-3 relative z-20">
               <div className="flex flex-col sm:flex-row lg:flex-col gap-3 sm:items-end lg:items-stretch">
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Map type">
+                  {([['expedition', 'Expeditions'], ['skirmish', 'Skirmishes']] as const).map(([k, label]) => (
+                    <button
+                      key={k}
+                      onClick={() => pickKind(k)}
+                      aria-pressed={kind === k}
+                      disabled={k === 'skirmish' && arenas.length === 0}
+                      className={`px-3 py-2 rounded-lg border text-sm font-semibold transition-colors ${kind === k ? 'border-[#e6c65a] bg-[#e6c65a]/15 text-[#e6c65a]' : 'border-white/15 text-[#f3ecd0] hover:bg-white/10'} disabled:opacity-40`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 <label className="flex-1 min-w-0">
                   <span className="block text-xs text-white/60 mb-1">Map</span>
                   <select
@@ -630,14 +663,9 @@ export default function MapPage() {
                     }}
                     className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-[#f3ecd0]"
                   >
-                    <optgroup label="Dungeons">
-                      {groups.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
-                    </optgroup>
-                    {arenas.length > 0 && (
-                      <optgroup label="Arenas">
-                        {arenas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                      </optgroup>
-                    )}
+                    {kind === 'expedition'
+                      ? groups.map(g => <option key={g.key} value={g.key}>{g.label}</option>)
+                      : arenas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                 </label>
                 {currentGroup && currentGroup.modes.length > 1 && (
