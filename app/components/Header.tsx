@@ -101,7 +101,7 @@ export default function Header() {
     <nav className="mb-8 relative z-20" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
       <div className="rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20" ref={acctRef}>
         {/* Top row: brand + friends + account */}
-        <div className="flex items-center justify-between px-4 py-2.5">
+        <div className="flex items-center justify-between px-4 py-1 min-h-[46px]">
           <Link href="/" className={`flex items-center gap-2.5 text-[#e6c65a] font-bold text-xl tracking-wide ${hasAlert ? 'watch-hit rounded px-1' : ''}`} style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }} title={hasAlert ? 'A watchlist target was hit' : undefined}>
             <img src="/Blythar.png" alt="" className="w-9 h-9 object-contain" />
             Blythar Bazaar{hasAlert ? ' !' : ''}
@@ -162,7 +162,7 @@ export default function Header() {
         </div>
 
         {/* Section links row */}
-        <div className="hidden md:flex items-center gap-1 px-3 pb-2.5 overflow-x-auto">
+        <div className="hidden md:flex items-center gap-1 px-3 pb-2 min-h-[34px] overflow-x-auto">
           {NAV.map((n) => (
             <Link key={n.path} href={n.path} className={linkClass(n.path)}>{n.label}</Link>
           ))}

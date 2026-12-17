@@ -27,6 +27,9 @@ export default function CommunityKits() {
   const [classes, setClasses] = useState<string[]>([]);
   const [gamemodes, setGamemodes] = useState<string[]>([]);
   const [tagCounts, setTagCounts] = useState<{ tag: string; count: number }[]>([]);
+  const [creators, setCreators] = useState<string[]>([]);
+  const [author, setAuthor] = useState('');
+  const [creator, setCreator] = useState('');
   const [q, setQ] = useState('');
   const [cls, setCls] = useState('');
   const [gm, setGm] = useState('');
@@ -44,6 +47,8 @@ export default function CommunityKits() {
     if (cls) s.set('cls', cls);
     if (gm) s.set('gm', gm);
     if (tag) s.set('tag', tag);
+    if (creator.trim()) s.set('creator', creator.trim());
+    if (author) s.set('author', author);
     if (sort !== 'new') s.set('sort', sort);
     return s;
   };
@@ -60,12 +65,22 @@ export default function CommunityKits() {
       setLoadErr(false);
       if (d.classes) setClasses(d.classes);
       if (d.gamemodes) setGamemodes(d.gamemodes);
+      if (d.creators) setCreators(d.creators);
     } catch {
       if (!append) { setKits([]); setLoadErr(true); }
     } finally {
       setLoadingMore(false);
     }
   };
+
+  // Honour ?author=<id> / ?creator=<name> links (e.g. from a profile page).
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const a = sp.get('author');
+    const c = sp.get('creator');
+    if (a) setAuthor(a);
+    if (c) setCreator(c);
+  }, []);
 
   // Tag cloud: most-used first (the API returns them sorted by count).
   useEffect(() => {
@@ -75,10 +90,10 @@ export default function CommunityKits() {
   // Reload from page 1 whenever filters change (debounced for typing).
   useEffect(() => {
     if (debounce.current) clearTimeout(debounce.current);
-    debounce.current = setTimeout(() => { setKits(null); load(1); }, q ? 350 : 0);
+    debounce.current = setTimeout(() => { setKits(null); load(1); }, (q || creator) ? 350 : 0);
     return () => { if (debounce.current) clearTimeout(debounce.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, cls, gm, tag, sort]);
+  }, [q, cls, gm, tag, sort, creator, author]);
 
   const useKit = async (id: string) => {
     try {
@@ -125,6 +140,21 @@ export default function CommunityKits() {
             <option value="">All gamemodes</option>
             {gamemodes.map(g => <option key={g} value={g}>{g}</option>)}
           </select>
+          <input
+            value={creator}
+            onChange={e => setCreator(e.target.value)}
+            placeholder="Creator…"
+            list="kit-creators"
+            className={`${inputCls} w-44`}
+          />
+          <datalist id="kit-creators">
+            {creators.map(c => <option key={c} value={c} />)}
+          </datalist>
+          {author && (
+            <button onClick={() => setAuthor('')} className="px-3 py-2 rounded-lg border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/20 transition-colors">
+              One creator ✕
+            </button>
+          )}
           <select value={sort} onChange={e => setSort(e.target.value)} className={inputCls}>
             {SORTS.map(s => <option key={s.v} value={s.v}>{s.label}</option>)}
           </select>
@@ -145,7 +175,7 @@ export default function CommunityKits() {
         ) : loadErr ? (
           <LoadError compact message="The kit vault didn't answer." onRetry={() => { setKits(null); load(1); }} />
         ) : kits.length === 0 ? (
-          <p className="text-center text-white/40 italic">{q || cls || tag ? 'No kits match those filters.' : 'No kits published yet — build one in the Kit Builder and hit Publish kit.'}</p>
+          <p className="text-center text-white/40 italic">{q || cls || tag || creator || author ? 'No kits match those filters.' : 'No kits published yet — build one in the Kit Builder and hit Publish kit.'}</p>
         ) : (
           <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
