@@ -1,0 +1,45 @@
+name = "blythar-rooms"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+# Live route, same as the one already attached in Cloudflare.
+routes = [{ pattern = "blytharbazaar.com/rooms*", zone_name = "blytharbazaar.com" }]
+
+# Bundle PNG files as raw bytes (the sample screenshot on the verify page).
+[[rules]]
+type = "Data"
+globs = ["**/*.png"]
+fallthrough = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blythar-rooms"
+database_id = "4aa63e1b-8f50-4ffd-9ede-b2d57a4201a9"
+migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "SHOTS"
+id = "08bace0b59184fec8667a70ac53e64a2"
+
+# Workers AI reads character screenshots. Usage counts against the account's daily free allowance.
+[ai]
+binding = "AI"
+
+[vars]
+BASE_PATH = "/rooms"
+SITE_URL = "https://blytharbazaar.com"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGzesF-kHEcVwjny" # real key, made 2026-12-17 for blytharbazaar.com (widget "Blythar Bazaar room board"); secret stays on Cloudflare
+ADMIN_EMAILS = "krisadarkanddarker@gmail.com"
+EMAIL_FROM = "Blythar Bazaar <no-reply@blytharbazaar.com>"
+# Most screenshots the bot reads per day; the rest wait for admin review.
+BOT_DAILY_LIMIT = "300"
+# Google sign-in client (public id; the client secret is a Worker secret). Made 2026-12-17 in Robert's "Blythar Bazaar" Google Cloud project.
+GOOGLE_CLIENT_ID = "984765046363-hsgnlt3lkl0ns383te961a3m3tp3l1tj.apps.googleusercontent.com"
+# Discord app "Blythar Bazaar" (public Application/Client ID; the secret is a Worker secret).
+DISCORD_CLIENT_ID = "1582929756121211063"
+# Secrets (set with wrangler secret put, never in this file):
+# ADMIN_CODE, IP_SALT, TURNSTILE_SECRET, GOOGLE_CLIENT_SECRET,
+# DISCORD_CLIENT_SECRET, RESEND_API_KEY
+
+# Needed by Cloudflare branch preview builds (npx wrangler preview).
+[previews]
