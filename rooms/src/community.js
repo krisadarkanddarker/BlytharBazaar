@@ -325,6 +325,32 @@ async function apiKitDelete(env, ctx, id) {
   return json({ ok: true });
 }
 
+// Owners can replace a published kit's contents and metadata in place.
+async function apiKitUpdate(req, env, ctx, id) {
+  needUser(ctx);
+  const b = await readJson(req);
+  const name = cleanText(b.name, { max: 60, field: 'Kit name' });
+  const description = cleanText(b.description, { max: 500, field: 'Description', allowEmpty: true }) || null;
+  const payload = String(b.payload || '');
+  if (!payload || payload.length > 180000) throw new UserError('Kit data is missing or too large.');
+  const tags = cleanTags(b.tags);
+  const vitals = typeof b.vitals === 'string' && b.vitals.length <= 40000 ? b.vitals : null;
+  const r = await env.DB.prepare(`UPDATE published_kits SET name = ?, description = ?, cls = ?, skin = ?, payload = ?, gear_score = ?, cost = ?, tags = ?, patch = ?, gamemode = ?, vitals = ?
+    WHERE id = ? AND user_id = ?`)
+    .bind(name, description,
+      cleanText(b.cls || '', { max: 30, field: 'Class', allowEmpty: true }) || null,
+      cleanText(b.skin || '', { max: 60, field: 'Skin', allowEmpty: true }) || null,
+      payload,
+      Number.isInteger(b.gearScore) ? b.gearScore : null,
+      Number.isFinite(b.cost) ? Math.round(b.cost) : null,
+      tags.length ? JSON.stringify(tags) : null,
+      cleanText(b.patch || '', { max: 40, field: 'Patch', allowEmpty: true }) || null,
+      cleanText(b.gamemode || '', { max: 30, field: 'Gamemode', allowEmpty: true }) || null,
+      vitals, id, ctx.user.id).run();
+  if (!r.meta.changes) return fail('Kit not found.', 404);
+  return json({ ok: true });
+}
+
 // ---- Notifications ---------------------------------------------------------
 
 async function apiNotificationsGet(env, ctx, url) {
@@ -366,5 +392,6 @@ export async function communityRoutes(req, env, ctx, url, path) {
   if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'GET') return apiKitGet(env, ctx, p[1]);
   if (path === '/api/kits' && m === 'POST') return apiKitPublish(req, env, ctx);
   if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'DELETE') return apiKitDelete(env, ctx, p[1]);
+  if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'PUT') return apiKitUpdate(req, env, ctx, p[1]);
   return null;
 }
