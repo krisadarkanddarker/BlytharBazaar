@@ -1,15 +1,15 @@
 name = "blythar-rooms"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
-workers_dev = false
+workers_dev = true
+# Live route, same as the one already attached in Cloudflare.
+routes = [{ pattern = "blytharbazaar.com/rooms*", zone_name = "blytharbazaar.com" }]
 
 # Bundle PNG files as raw bytes (the sample screenshot on the verify page).
 [[rules]]
 type = "Data"
 globs = ["**/*.png"]
 fallthrough = true
-# Route is added only after Robert says yes to going live:
-# routes = [{ pattern = "blytharbazaar.com/rooms*", zone_name = "blytharbazaar.com" }]
 
 [[d1_databases]]
 binding = "DB"
