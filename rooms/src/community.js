@@ -22,7 +22,11 @@ async function apiFriendsGet(env, ctx) {
     WHERE (f.user_id = ?1 OR f.friend_id = ?1)
     ORDER BY f.status DESC, f.created_at DESC LIMIT 200`).bind(ctx.user.id).all();
   const friends = [], incoming = [], outgoing = [];
+  const seen = new Set();
   for (const r of results) {
+    // Accepted friendships are stored as two mirrored rows — show each person once.
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
     const card = userCard(env, r, sNow);
     const rel = r.requester === ctx.user.id ? 'out' : 'in';
     if (r.status === 'accepted') friends.push(card);
