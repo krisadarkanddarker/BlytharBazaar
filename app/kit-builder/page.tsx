@@ -10,6 +10,7 @@ const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), {
 import { getCachedItem, fetchItem, subscribeCache, loadCatalog } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { computeStats, feedStat, feedPerkEffect, isPercentAttr, type Attrs } from '../lib/stats';
+import { loadWatch, saveWatch } from '../lib/watchlist';
 
 const RARITY_CODES: Record<string, number> = {
   poor: 1001, common: 2001, uncommon: 3001, rare: 4001,
@@ -160,7 +161,6 @@ const ALL_SLOTS = SECTIONS.flatMap(s => s.slots);
 const OFF_HAND_OF: Record<string, string> = { w1off: 'w1main', w2off: 'w2main' };
 
 const stripP = (s: string) => String(s).replace(/^(primary_|secondary_|effect_)/, '').replace(/_/g, ' ');
-const WATCH_KEY = 'krisa_watchlist';
 
 
 
@@ -551,13 +551,12 @@ export default function KitBuilder() {
 
   const watchPiece = (p: Piece) => {
     try {
-      const list: any[] = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]');
+      const list = loadWatch();
       const attrs: Record<string, number> = {};
       for (const ra of p.rolls) attrs[ra.attribute_id.replace(/^id\.attribute\./, '')] = ra.value;
       if (!list.some(w => w.itemId === p.itemId && JSON.stringify(w.attrs || {}) === JSON.stringify(attrs))) {
         list.push({ itemId: p.itemId, archetype: p.archetype, rarity: p.rarity, target: null, attrs });
-        localStorage.setItem(WATCH_KEY, JSON.stringify(list));
-        window.dispatchEvent(new Event('watchlist-changed'));
+        saveWatch(list);
       }
     } catch { /* ignore */ }
   };

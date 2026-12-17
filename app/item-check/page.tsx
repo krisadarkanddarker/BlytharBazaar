@@ -5,6 +5,7 @@ import Header from '../components/Header';
 import Loader from '../components/Loader';
 import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales, loadCatalog } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
+import { loadWatch, saveWatch } from '../lib/watchlist';
 
 function Sparkline({ data }: { data: { price: number; at: number }[] }) {
   if (data.length < 2) return null;
@@ -446,8 +447,7 @@ export default function ItemCheck() {
                 <button
                   onClick={() => {
                     try {
-                      const key = 'krisa_watchlist';
-                      const list: any[] = JSON.parse(localStorage.getItem(key) || '[]');
+                      const list = loadWatch();
                       const attrs: Record<string, number> = {};
                       for (const ra of rolled) {
                         if (ra?.attribute_id && !isNaN(ra.value)) attrs[ra.attribute_id.replace(/^id\.attribute\./, '')] = ra.value;
@@ -455,8 +455,7 @@ export default function ItemCheck() {
                       const exists = list.some(w => w.itemId === itemId && JSON.stringify(w.attrs || {}) === JSON.stringify(attrs));
                       if (!exists) {
                         list.push({ itemId, archetype: selected, rarity, target: null, attrs });
-                        localStorage.setItem(key, JSON.stringify(list));
-                        window.dispatchEvent(new Event('watchlist-changed'));
+                        saveWatch(list);
                       }
                     } catch { /* ignore */ }
                   }}

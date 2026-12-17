@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { getMe, peekMe } from '../lib/account';
 
 const WATCH_KEY = 'krisa_watchlist';
 const NAV = [
@@ -18,23 +19,19 @@ const EXTERNAL_NAV = [
   { path: '/rooms', label: 'Rooms' },
 ];
 const ACCOUNT_URL = '/rooms/account';
-const ACCOUNT_API = '/rooms/api/me';
 
 export default function Header() {
   const pathname = usePathname();
   const [hasAlert, setHasAlert] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
-  const [me, setMe] = useState<any>(undefined);
+  const [me, setMe] = useState<any>(() => peekMe());
 
   useEffect(() => {
     let cancelled = false;
     const check = () => {
       if (document.hidden) return;
-      fetch(ACCOUNT_API, { credentials: 'include' })
-        .then(r => (r.ok ? r.json() : { user: null }))
-        .then(d => { if (!cancelled) setMe(d.user || null); })
-        .catch(() => { if (!cancelled) setMe(null); });
+      getMe().then(u => { if (!cancelled && u !== undefined) setMe(u); });
     };
     check();
     const onFocus = () => check();
