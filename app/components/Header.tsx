@@ -113,7 +113,7 @@ export default function Header() {
   }, []);
 
   const linkClass = (path: string) =>
-    `px-2 sm:px-3 py-1.5 rounded-md transition-colors whitespace-nowrap text-sm sm:text-[15px] ${pathname === path ? 'text-[#e6c65a] font-semibold bg-white/5' : 'text-white/70 hover:text-[#e6c65a] hover:bg-white/5'}`;
+    `px-3 sm:px-4 py-2 rounded-md transition-colors whitespace-nowrap text-base sm:text-lg ${pathname === path ? 'text-[#e6c65a] font-semibold bg-white/5' : 'text-white/70 hover:text-[#e6c65a] hover:bg-white/5'}`;
 
   const accountName = me ? (me.displayName || 'Account') : 'Sign in';
   const profileUrl = me?.id ? `/rooms/u/${me.id}` : ACCOUNT_URL;
@@ -122,35 +122,35 @@ export default function Header() {
     <nav className="mb-8 relative z-20" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
       <div className="rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20">
         {/* Top row: brand + friends + account — wraps/squishes on small screens */}
-        <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1 px-3 sm:px-4 py-1 min-h-[46px]">
-          <Link href="/" className={`flex items-center gap-2.5 text-[#e6c65a] font-bold text-xl tracking-wide ${hasAlert ? 'watch-hit rounded px-1' : ''}`} style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }} title={hasAlert ? 'A watchlist target was hit' : undefined}>
-            <img src="/Blythar.png" alt="" className="w-9 h-9 object-contain" />
+        <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1 px-4 sm:px-5 py-2 min-h-[60px]">
+          <Link href="/" className={`flex items-center gap-3 text-[#e6c65a] font-bold text-2xl sm:text-3xl tracking-wide ${hasAlert ? 'watch-hit rounded px-1' : ''}`} style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }} title={hasAlert ? 'A watchlist target was hit' : undefined}>
+            <img src="/Blythar.png" alt="" className="w-12 h-12 object-contain" />
             Blythar Bazaar{hasAlert ? ' !' : ''}
           </Link>
 
           <div className="flex items-center gap-1 flex-wrap justify-end">
             {/* About — always visible, sits left of the notifications bell */}
-            <Link href="/about" className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-[15px] transition-colors">About</Link>
+            <Link href="/about" className="px-3 py-2 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-base sm:text-lg transition-colors">About</Link>
             {/* Account */}
             {me !== undefined && me && (
               <>
-                <a href="/rooms/notifications" title="Notifications" className="relative px-2.5 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 transition-colors" aria-label={`Notifications${unread ? ` (${unread} unread)` : ''}`}>
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
-                  {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#e8c35a] text-[#14110a] text-[11px] font-bold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}
+                <a href="/rooms/notifications" title="Notifications" className="relative px-2.5 py-2 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 transition-colors" aria-label={`Notifications${unread ? ` (${unread} unread)` : ''}`}>
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
+                  {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[20px] h-[20px] px-1 rounded-full bg-[#e8c35a] text-[#14110a] text-xs font-bold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}
                 </a>
-                <a href="/rooms/friends" className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-[15px] font-semibold transition-colors">Friends</a>
+                <a href="/rooms/friends" className="px-3 py-2 rounded-md text-white/70 hover:text-[#e6c65a] hover:bg-white/5 text-base sm:text-lg font-semibold transition-colors">Friends</a>
               </>
             )}
             {me !== undefined && (
               me ? (
                 <div className="relative group" ref={menuRef}>
                   <button
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-md text-[#e6c65a] font-semibold text-[15px] hover:bg-white/5 transition-colors"
+                    className="flex items-center gap-2 px-3 py-2 rounded-md text-[#e6c65a] font-semibold text-base sm:text-lg hover:bg-white/5 transition-colors"
                     aria-haspopup="menu"
                     aria-expanded={menuOpen}
                     onClick={() => setMenuOpen(o => !o)}
                   >
-                    {me.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
+                    {me.avatarUrl && <img src={me.avatarUrl} alt="" className="w-8 h-8 rounded-full object-cover border border-[#e6c65a]/40" />}
                     <span className={`max-w-[34vw] truncate ${nameClass(accountName)}`}>{accountName}</span>
                     <svg className="w-3 h-3 opacity-60 transition-transform group-hover:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                   </button>
@@ -167,7 +167,7 @@ export default function Header() {
                   </div>
                 </div>
               ) : (
-                <a href={ACCOUNT_URL} className="px-3 py-1.5 rounded-md text-white/70 hover:text-[#e6c65a] text-[15px] transition-colors">Sign in</a>
+                <a href={ACCOUNT_URL} className="px-3 py-2 rounded-md text-white/70 hover:text-[#e6c65a] text-base sm:text-lg transition-colors">Sign in</a>
               )
             )}
           </div>
@@ -175,7 +175,7 @@ export default function Header() {
         </div>
 
         {/* Section links row — always visible; wraps onto extra lines on phones so every link shows */}
-        <div className="flex flex-wrap md:flex-nowrap items-center gap-x-1 gap-y-0.5 px-2 sm:px-3 pb-2 min-h-[34px] md:overflow-x-auto">
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-x-1 gap-y-0.5 px-3 sm:px-4 pb-2.5 min-h-[44px] md:overflow-x-auto">
           {NAV.map((n) => (
             <Link key={n.path} href={n.path} className={linkClass(n.path)}>
               {n.label}

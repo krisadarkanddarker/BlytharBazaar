@@ -10,11 +10,11 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 a{color:#e8c35a}a:hover{color:#f6dc8f}
 button,select,input,textarea{font-family:inherit;font-size:16px}
 .wrap{max-width:1200px;margin:0 auto;padding:32px 24px 64px;display:flex;flex-direction:column;gap:28px}
-.top{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px 20px;border:1px solid rgba(232,195,90,.22);border-radius:14px;background:rgba(7,17,12,.9)}
-.top>.row{min-height:46px}
-.brand{font-size:22px;color:#e8c35a;text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:8px}
-.brand img{width:30px;height:30px;object-fit:contain}
-.nav{display:flex;align-items:center;gap:20px;min-height:34px;font-size:15px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.top{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:16px 24px;border:1px solid rgba(232,195,90,.22);border-radius:14px;background:rgba(7,17,12,.9)}
+.top>.row{min-height:60px}
+.brand{font-size:30px;color:#e8c35a;text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:10px}
+.brand img{width:42px;height:42px;object-fit:contain}
+.nav{display:flex;align-items:center;gap:26px;min-height:46px;font-size:19px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .nav::-webkit-scrollbar{display:none}
 .nav a{color:#c9c3b0;text-decoration:none;white-space:nowrap}.nav .betastamp{display:inline-block;margin-left:6px;vertical-align:middle;padding:1px 4px;border:1px solid #ef4444;border-radius:2px;color:#ef4444;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;transform:rotate(-12deg);background:rgba(0,0,0,.35)}.nav a[aria-current]{color:#e8c35a;border-bottom:2px solid #e8c35a;padding-bottom:4px}
 .eyebrow{font-size:13px;letter-spacing:.2em;color:#6fcf8a}
@@ -68,9 +68,9 @@ main{animation:rbRise .3s ease both}
 .err{color:#ef8f74;font-size:14px;margin:0}
 .ok{color:#6fcf8a}
 .verified{margin-left:6px;font-size:13px;color:#6fcf8a}
-.navavatar{width:24px;height:24px;border-radius:50%;object-fit:cover;vertical-align:-6px;margin-right:6px}
+.navavatar{width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:-8px;margin-right:8px}
 .acct{position:relative;display:inline-flex}
-.acctbtn{display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:#e8c35a;font:inherit;font-weight:600;cursor:pointer;padding:6px 10px;border-radius:8px}
+.acctbtn{display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:#e8c35a;font:inherit;font-weight:600;cursor:pointer;padding:8px 14px;border-radius:8px;font-size:17px}
 .acctbtn:hover{background:rgba(255,255,255,.06)}
 .acctmenu{position:absolute;right:0;top:calc(100% + 6px);min-width:210px;background:#0f1d15;border:1px solid rgba(232,195,90,.3);border-radius:10px;padding:6px;display:flex;flex-direction:column;z-index:70;box-shadow:0 12px 32px rgba(0,0,0,.6)}
 .acctmenu a,.acctmenu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:7px;color:#d8d2bf;text-decoration:none;font-size:15px;background:none;border:none;cursor:pointer;font-family:inherit}
@@ -121,7 +121,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)
 </div></span></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none;color:#c9c3b0;font-weight:400">About</a><a class="btn ghost" href="${b}/account">Sign in</a></span>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
-<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting</a>
+<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
 </nav></header>
 ${body}
