@@ -35,6 +35,10 @@ const CHECK_KEY = 'bb-map-checked';
 const PIN_SIZE_KEY = 'bb-map-pin-size';
 const PIN_SIZE_MIN = 0.5;
 const PIN_SIZE_MAX = 1.5;
+// Symbols shrink a little as you zoom in, but never below this many screen pixels
+// (times the pin size slider), so they stay easy to click.
+const PIN_MIN_PX = 12;
+const pinFloor = (pinScale: number) => Math.max(8, PIN_MIN_PX * pinScale);
 
 async function ddb(path: string): Promise<any> {
   const r = await fetch(`/api/ddb/${path}`);
@@ -482,7 +486,7 @@ export default function MapPage() {
   // Room names grow a little as you zoom in, so they stay readable.
   const nameSize = Math.round((wide ? 12 : 11) * Math.sqrt(zoom));
   // Symbols get smaller on screen as you zoom in, so close-up rooms aren't covered.
-  const markSize = Math.min(30, Math.max(5, Math.round((wide ? 13 : 11) * pinScale / Math.sqrt(zoom))));
+  const markSize = Math.min(30, Math.round(Math.max(pinFloor(pinScale), (wide ? 13 : 11) * pinScale / Math.sqrt(zoom))));
   // Each symbol's clickable area is a little bigger than the symbol, so a click
   // near it opens its details rather than the room.
   const pinHit = Math.max(22, markSize + 12);
@@ -1424,8 +1428,8 @@ function RoomView(props: {
               const cat = CATEGORIES.find(c => c.key === m.category)!;
               const sel = selected?.key === m.key;
               const done = isChecked(m);
-              // Same screen size at any zoom, minus a little as you zoom in.
-              const size = (sel ? 24 : 18) * props.pinScale / scale / Math.sqrt(scale);
+              // Shrinks a little on screen as you zoom in, down to a minimum size.
+              const size = (Math.max(pinFloor(props.pinScale), 18 * props.pinScale / Math.sqrt(scale)) + (sel ? 6 * props.pinScale : 0)) / scale;
               return (
                 <button
                   key={m.key}
