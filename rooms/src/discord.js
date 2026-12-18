@@ -62,6 +62,58 @@ async function apiDiscordAnnouncements(env) {
   return json({ announcements: results || [] });
 }
 
+const TRADE_KINDS = ['wts', 'wtb'];
+const TRADE_STATUSES = ['open', 'sold', 'cancelled', 'removed'];
+
+// POST /api/discord/trade?key=… — bot pushes/updates a WTS or WTB listing.
+// Body: { id, kind, discord_id, author, item, rarity, price, description, status, created_at }
+async function apiDiscordTrade(req, env, url) {
+  const key = url.searchParams.get('key') || '';
+  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  const b = await readJson(req);
+  const id = String(b.id || '').slice(0, 64);
+  const status = String(b.status || 'open');
+  if (!id || !TRADE_STATUSES.includes(status)) return fail('Invalid trade listing.', 400);
+  const now = Date.now();
+  if (status === 'removed') {
+    await env.DB.prepare("UPDATE discord_trades SET status = 'removed', updated_at = ? WHERE id = ?").bind(now, id).run();
+    return json({ ok: true });
+  }
+  const kind = String(b.kind || '');
+  const discordId = String(b.discord_id || '');
+  const item = String(b.item || '').trim().slice(0, 120);
+  if (!TRADE_KINDS.includes(kind) || !/^\d{5,25}$/.test(discordId) || !item) {
+    return fail('Invalid trade listing.', 400);
+  }
+  await env.DB.prepare(
+    `INSERT INTO discord_trades (id, kind, discord_id, author, item, rarity, price, description, status, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, discord_id=excluded.discord_id, author=excluded.author,
+       item=excluded.item, rarity=excluded.rarity, price=excluded.price, description=excluded.description,
+       status=excluded.status, updated_at=excluded.updated_at`
+  ).bind(
+    id, kind, discordId,
+    String(b.author || '').slice(0, 40) || null,
+    item,
+    String(b.rarity || '').slice(0, 40) || null,
+    String(b.price || '').slice(0, 80) || null,
+    String(b.description || '').slice(0, 500) || null,
+    status,
+    Number(b.created_at) || now,
+    now,
+  ).run();
+  return json({ ok: true });
+}
+
+// GET /api/discord/trades — public, open Discord WTS/WTB listings for the site.
+async function apiDiscordTrades(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT id, kind, discord_id, author, item, rarity, price, description, status, created_at
+     FROM discord_trades WHERE status = 'open' ORDER BY created_at DESC LIMIT 100`
+  ).all();
+  return json({ trades: results || [] });
+}
+
 // GET /api/discord/feed?key=… — bot-only poll of recent personal alerts.
 // Returns notifications for users who linked Discord, with discord_id so the
 // bot can DM them. Shared-secret auth via DISCORD_FEED_KEY.
@@ -85,6 +137,8 @@ export async function discordRoutes(req, env, ctx, url, path) {
   if (path === '/api/discord/link' && m === 'POST') return apiDiscordLink(req, env);
   if (path === '/api/discord/feed' && m === 'GET') return apiDiscordFeed(env, url);
   if (path === '/api/discord/announce' && m === 'POST') return apiDiscordAnnounce(req, env, url);
+  if (path === '/api/discord/trade' && m === 'POST') return apiDiscordTrade(req, env, url);
+  if (path === '/api/discord/trades' && m === 'GET') return apiDiscordTrades(env);
   if (path === '/api/discord/announcements' && m === 'GET') return apiDiscordAnnouncements(env);
   if ((p = path.match(/^\/api\/discord\/unlink$/)) && m === 'POST') {
     if (!ctx.user) return fail('Sign in first.', 401);

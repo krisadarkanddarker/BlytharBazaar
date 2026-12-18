@@ -283,6 +283,25 @@ export default function Home() {
   const [itemSecondaryPool, setItemSecondaryPool] = useState<Set<string> | null>(null);
   const [classItems, setClassItems] = useState<Record<string, Set<string>>>({});
 
+  // Discord WTS/WTB listings mirrored from the Skeleton Merchant bot
+  interface DiscordTrade {
+    id: string; kind: 'wts' | 'wtb'; discord_id: string; author: string | null;
+    item: string; rarity: string | null; price: string | null; description: string | null;
+    status: string; created_at: number;
+  }
+  const [discordTrades, setDiscordTrades] = useState<DiscordTrade[]>([]);
+  const [discordTab, setDiscordTab] = useState<'wts' | 'wtb'>('wts');
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch('/rooms/api/discord/trades')
+      .then(r => r.ok ? r.json() : null)
+      .then(j => { if (alive && j?.trades) setDiscordTrades(j.trades); })
+      .catch(() => {});
+    load();
+    const t = setInterval(load, 120000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
   // Restore filters from URL params on mount (?item=...&rarity=...&class=...&slot=...&type=...&primary=...&secondary=...&sort=asc&page=2)
   const urlRestored = useRef(false);
   useEffect(() => {
@@ -933,6 +952,52 @@ export default function Home() {
             </button>
           </div>
         )}
+
+        {/* Discord WTS/WTB listings (Skeleton Merchant bot) */}
+        <div className="mt-10 bb-panel rounded-2xl p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-bold text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }}>
+              Player Trades <span className="text-sm font-normal text-white/40">via Discord</span>
+            </h2>
+            <div className="flex gap-2">
+              {(['wts', 'wtb'] as const).map(k => (
+                <button
+                  key={k}
+                  onClick={() => setDiscordTab(k)}
+                  className={`px-4 py-1.5 rounded text-sm font-bold border transition-colors ${discordTab === k ? 'bg-[#e8c35a]/20 border-[#e8c35a]/60 text-[#e8c35a]' : 'bg-white/5 border-white/15 text-white/50 hover:text-white/80'}`}
+                >
+                  {k === 'wts' ? 'WTS' : 'WTB'}
+                </button>
+              ))}
+            </div>
+          </div>
+          {discordTrades.filter(t => t.kind === discordTab).length === 0 ? (
+            <p className="text-white/40 text-sm py-4 text-center">
+              No active {discordTab === 'wts' ? 'selling' : 'buying'} posts right now — check the{' '}
+              <a href="https://discord.gg/w4uUhQK3w8" target="_blank" rel="noreferrer" className="text-[#e8c35a] hover:underline">Discord</a>.
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {discordTrades.filter(t => t.kind === discordTab).slice(0, 30).map(t => (
+                <div key={t.id} className="bg-white/5 border border-white/10 rounded-lg px-4 py-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-white font-bold text-sm leading-tight">{t.item}</p>
+                    <span className={`shrink-0 text-xs font-bold px-2 py-0.5 rounded ${t.rarity ? 'bg-white/10 text-[#d4b45f]' : 'bg-white/5 text-white/30'}`}>
+                      {t.rarity || 'any'}
+                    </span>
+                  </div>
+                  {t.description && <p className="text-white/50 text-xs mt-1 line-clamp-2">{t.description}</p>}
+                  <div className="flex items-center justify-between mt-2">
+                    <span className="text-[#e8c35a] font-bold text-sm">{t.price || '—'}</span>
+                    <span className="text-white/40 text-xs">
+                      {t.author || 'Discord user'} · {Math.max(0, Math.floor((Date.now() - t.created_at) / 60000))}m ago
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Sales history tooltip */}
