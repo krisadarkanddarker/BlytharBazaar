@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Header from '../../components/Header';
+import { renderDiscordMd } from '../../lib/discordMd';
 
 type Announcement = {
   id: string; author: string; content: string;
@@ -57,7 +58,7 @@ export default function AnnouncementPage() {
               <span className="text-white/40 text-xs">{date}</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-[#f3ecd0] mb-1" style={{ fontFamily: serif }}>{ann.author || 'Discord'}</h1>
-            <p className="text-white/70 text-base leading-relaxed whitespace-pre-line mt-4">{ann.content}</p>
+            <div className="text-white/70 text-base mt-4">{renderDiscordMd(ann.content)}</div>
             {ann.image && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={ann.image} alt="" className="mt-4 max-h-[480px] w-auto rounded-lg border border-white/10 object-cover" />

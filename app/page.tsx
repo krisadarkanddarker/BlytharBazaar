@@ -14,6 +14,7 @@ import { getVerifiedNames } from './lib/verifiedNames';
 import { getMe } from './lib/account';
 import CraftTicker from './components/CraftTicker';
 import { BULLETIN, RELEASES, formatNoteDate } from './lib/changelog';
+import { renderDiscordMd } from './lib/discordMd';
 
 const DISCORD_INVITE = 'https://discord.gg/w4uUhQK3w8';
 
@@ -578,9 +579,7 @@ export default function Home() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-white font-bold leading-snug">{post.title}</p>
-                  <Link href={post.href} className="block hover:opacity-90 transition-opacity">
-                    <p className="text-white/70 text-sm mt-1 leading-relaxed whitespace-pre-line line-clamp-4">{post.body}</p>
-                  </Link>
+                  <div className="text-white/70 text-sm mt-1 line-clamp-4">{renderDiscordMd(post.body)}</div>
                   {post.image && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={post.image} alt="" loading="lazy" className="mt-2 max-h-56 rounded-lg border border-white/10 object-cover" />

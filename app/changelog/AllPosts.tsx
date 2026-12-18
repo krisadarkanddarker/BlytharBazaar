@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BULLETIN, RELEASES, formatNoteDate } from '../lib/changelog';
+import { renderDiscordMd } from '../lib/discordMd';
 
 type DcAnn = { id: string; author: string; content: string; image?: string | null; link?: string | null; created_at: number };
 
@@ -35,7 +36,7 @@ export default function AllPosts() {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-white font-bold leading-snug">{p.title}</p>
-              <p className="text-white/55 text-sm mt-0.5 leading-snug line-clamp-2 whitespace-pre-line">{p.body}</p>
+              <div className="text-white/55 text-sm mt-0.5 leading-snug line-clamp-2">{renderDiscordMd(p.body)}</div>
             </div>
             <Link href={p.href} className="shrink-0 self-center text-xs font-bold px-3 py-1.5 rounded-md bg-[#e6c65a]/15 border border-[#e6c65a]/40 text-[#f3dc8a] hover:bg-[#e6c65a]/25 transition-colors whitespace-nowrap">{p.cta} →</Link>
           </div>
