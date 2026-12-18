@@ -512,7 +512,7 @@ export default function Home() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-white font-bold group-hover:text-[#f3dc8a] transition-colors leading-snug">{post.title}</p>
-                  <p className="text-white/55 text-sm mt-0.5 leading-snug line-clamp-2">{post.body}</p>
+                  <p className="text-white/55 text-sm mt-0.5 leading-snug line-clamp-2 whitespace-pre-line">{post.body}</p>
                   {post.image && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={post.image} alt="" loading="lazy" className="mt-1.5 max-h-40 rounded-lg border border-white/10 object-cover" />

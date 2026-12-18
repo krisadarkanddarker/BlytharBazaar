@@ -47,7 +47,7 @@ async function apiDiscordAnnounce(req, env, url) {
   if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
   const b = await readJson(req);
   const discordId = String(b.id || '');
-  const content = String(b.content || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  const content = String(b.content || '').trim().slice(0, 1500);
   if (!/^\d{5,25}$/.test(discordId) || !content) return fail('Invalid announcement.', 400);
   const author = String(b.author || 'Discord').slice(0, 40);
   const createdAt = Number(b.created_at) || Date.now();
