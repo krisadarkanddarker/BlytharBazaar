@@ -10,6 +10,7 @@ import {
   nextBreakpoint, type CombatProfile, type MonsterProfile, type HitZone,
 } from '../lib/combat';
 import { decodeKitPayload } from '../lib/kitPayload';
+import { SIM_PICK_KEY, SIM_STATE_KEY, type SimSide } from '../lib/simPick';
 
 const serif = "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif";
 const GRADES = ['common', 'elite', 'nightmare'] as const;
@@ -33,17 +34,9 @@ function extractKitParam(input: string): string | null {
   return null;
 }
 
-function KitLoader({ side, sel, onPick }: { side: string; sel: KitSel; onPick: (k: KitSel) => void }) {
+function KitLoader({ side, pickSide, sel, onPick }: { side: string; pickSide: SimSide; sel: KitSel; onPick: (k: KitSel) => void }) {
   const [input, setInput] = useState('');
   const [err, setErr] = useState('');
-  const [kits, setKits] = useState<{ id: string; name: string; poster: string; cls: string }[]>([]);
-  const [loading, setLoading] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch('/rooms/api/kits?per=100').then(r => r.ok ? r.json() : null).then(d => {
-      if (d?.kits) setKits(d.kits);
-    }).catch(() => {});
-  }, []);
 
   const apply = (encoded: string | null, label: string, source: 'url' | 'builder' | 'community') => {
     if (!encoded) { setErr('Could not read that kit link.'); return; }
@@ -59,16 +52,6 @@ function KitLoader({ side, sel, onPick }: { side: string; sel: KitSel; onPick: (
       if (!enc) { setErr('No saved builder kit found — build one first.'); return; }
       apply(enc, 'My builder kit', 'builder');
     } catch { setErr('No saved builder kit found — build one first.'); }
-  };
-
-  const pickCommunity = async (id: string, name: string) => {
-    setLoading(id);
-    try {
-      const d = await fetch(`/rooms/api/kits/${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null);
-      if (d?.payload) apply(d.payload, name, 'community');
-      else setErr('Could not load that kit.');
-    } catch { setErr('Could not load that kit.'); }
-    setLoading(null);
   };
 
   return (
@@ -88,20 +71,10 @@ function KitLoader({ side, sel, onPick }: { side: string; sel: KitSel; onPick: (
             <button onClick={paste} className="px-3 py-1.5 rounded-lg bg-[#e6c65a]/15 border border-[#e6c65a]/40 text-[#f3dc8a] text-xs font-bold hover:bg-[#e6c65a]/25 shrink-0">Load</button>
           </div>
           <button onClick={useBuilder} className="w-full mb-2 px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 text-white/75 text-xs font-bold hover:bg-white/10 transition-colors">Use my Kit Builder kit</button>
-          {kits.length > 0 && (
-            <details>
-              <summary className="text-[11px] text-[#6cc7d4] cursor-pointer select-none hover:underline">or pick a community kit ({kits.length})</summary>
-              <div className="mt-1.5 max-h-40 overflow-y-auto space-y-0.5 pr-1">
-                {kits.map(k => (
-                  <button key={k.id} onClick={() => pickCommunity(k.id, k.name)} disabled={loading === k.id}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/10 hover:border-[#e6c65a]/40 text-xs transition-colors">
-                    <span className="text-white/85 font-semibold">{k.name}</span>
-                    <span className="text-white/40"> · {k.cls || 'kit'} · by {k.poster}</span>
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
+          <div className="grid grid-cols-2 gap-1.5">
+            <a href={`/sim/saved-kits?pick=${pickSide}`} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/30 bg-[#e6c65a]/[0.06] text-[#f3dc8a] text-xs font-bold text-center hover:bg-[#e6c65a]/15 transition-colors">My saved kits</a>
+            <a href={`/community-kits?pick=${pickSide}`} className="px-3 py-1.5 rounded-lg border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-xs font-bold text-center hover:bg-[#bea8f2]/20 transition-colors">Community kits</a>
+          </div>
         </>
       )}
       {err && <p className="text-red-300/80 text-xs mt-1">{err}</p>}
@@ -136,21 +109,51 @@ function SimPage() {
   const [dmgRoll, setDmgRoll] = useState<number | null>(null);
   const [zone, setZone] = useState<HitZone>('body');
 
-  // Deep links: ?kit= / ?defkit= / ?mob=
+  // Deep links: ?kit= / ?defkit= / ?mob=. With none, pick up where this tab
+  // left off (a trip to a kit picker page), then apply the kit it picked.
+  const pendingMob = React.useRef<string | null>(null);
   useEffect(() => {
     const k = params.get('kit');
-    if (k) setAtkSel({ source: 'url', encoded: k, label: 'Linked kit' });
     const d = params.get('defkit');
-    if (d) { setDefSel({ source: 'url', encoded: d, label: 'Linked kit' }); setDefMode('kit'); }
-    const m = params.get('mob');
+    let m = params.get('mob');
+    let mode: 'monster' | 'kit' | null = null;
+    if (k) setAtkSel({ source: 'url', encoded: k, label: 'Linked kit' });
+    if (d) { setDefSel({ source: 'url', encoded: d, label: 'Linked kit' }); mode = 'kit'; }
+    if (!k && !d && !m) {
+      try {
+        const st = JSON.parse(sessionStorage.getItem(SIM_STATE_KEY) || 'null');
+        if (st?.atk?.encoded) setAtkSel(st.atk);
+        if (st?.def?.encoded) setDefSel(st.def);
+        if (st?.defMode === 'kit' || st?.defMode === 'monster') mode = st.defMode;
+        if (typeof st?.mob === 'string') m = st.mob;
+      } catch { /* ignore */ }
+    }
+    try {
+      const pick = JSON.parse(sessionStorage.getItem(SIM_PICK_KEY) || 'null');
+      sessionStorage.removeItem(SIM_PICK_KEY);
+      if (pick?.encoded && (pick.side === 'atk' || pick.side === 'def')) {
+        const sel: KitSel = { source: pick.source === 'builder' ? 'builder' : 'community', encoded: pick.encoded, label: String(pick.label || 'Picked kit') };
+        if (pick.side === 'atk') setAtkSel(sel);
+        else { setDefSel(sel); mode = 'kit'; }
+      }
+    } catch { /* ignore */ }
+    if (mode) setDefMode(mode);
     if (m) {
+      pendingMob.current = m;
       loadMonsters().then(list => {
         const found = list.find(x => x.id === m);
-        if (found) { setMob(found); setDefMode('monster'); }
+        if (found) { setMob(found); if (!mode) setDefMode('monster'); }
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Remember this tab's selections so the kit picker pages can come back to them.
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(SIM_STATE_KEY, JSON.stringify({ atk: atkSel, def: defSel, defMode, mob: mob?.id ?? pendingMob.current }));
+    } catch { /* ignore */ }
+  }, [atkSel, defSel, defMode, mob]);
 
   useEffect(() => { loadMonsters().then(setMonsters).catch(() => setMonsters([])); }, []);
 
@@ -237,7 +240,7 @@ function SimPage() {
         {loadErr && <p className="text-red-300 text-sm text-center mb-3">{loadErr}</p>}
 
         <div className="grid md:grid-cols-2 gap-4 mb-5">
-          <KitLoader side="Your build" sel={atkSel} onPick={setAtkSel} />
+          <KitLoader side="Your build" pickSide="atk" sel={atkSel} onPick={setAtkSel} />
           <div className="bb-panel rounded-xl p-4">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-[#e6c65a] font-bold text-sm uppercase tracking-wider">Target</h3>
@@ -272,7 +275,7 @@ function SimPage() {
                 )}
               </>
             ) : (
-              <KitLoader side="" sel={defSel} onPick={setDefSel} />
+              <KitLoader side="" pickSide="def" sel={defSel} onPick={setDefSel} />
             )}
           </div>
         </div>
