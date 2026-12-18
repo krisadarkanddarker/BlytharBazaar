@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Header from '../components/Header';
 import { RELEASES, formatNoteDate } from '../lib/changelog';
+import AllPosts from './AllPosts';
 
 export const metadata: Metadata = {
   title: 'Patch Notes - Blythar Bazaar',
@@ -58,6 +59,8 @@ export default function ChangelogPage() {
             </article>
           ))}
         </div>
+
+        <AllPosts />
       </div>
     </div>
   );
