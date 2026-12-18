@@ -17,10 +17,11 @@ import { BULLETIN, RELEASES, formatNoteDate } from './lib/changelog';
 const DISCORD_INVITE = 'https://discord.gg/w4uUhQK3w8';
 
 // Announcement feed: bulletin posts + patch-note releases, newest first.
-// The Update 2.0 announcement stays pinned on top for now.
+// The latest release's patch notes stay pinned on top.
+const LATEST_RELEASE = RELEASES[0]?.slug;
 const ANNOUNCEMENTS = [
-  ...BULLETIN.map(p => ({ key: p.title, date: p.date, tag: p.tag, title: p.title, body: p.body, href: p.href, cta: p.cta, pinned: p.title === 'Update 2.0 is here' })),
-  ...RELEASES.map(r => ({ key: r.slug, date: r.date, tag: 'Patch Notes' as const, title: `${r.title} Patch Notes`, body: r.summary, href: `/changelog#${r.slug}`, cta: 'Read the notes', pinned: false })),
+  ...BULLETIN.map(p => ({ key: p.title, date: p.date, tag: p.tag, title: p.title, body: p.body, href: p.href, cta: p.cta, pinned: false })),
+  ...RELEASES.map(r => ({ key: r.slug, date: r.date, tag: 'Patch Notes' as const, title: `${r.title} Patch Notes`, body: r.summary, href: `/changelog#${r.slug}`, cta: 'Read the notes', pinned: r.slug === LATEST_RELEASE })),
 ].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date));
 
 const RARITY_COLORS: Record<string, string> = {

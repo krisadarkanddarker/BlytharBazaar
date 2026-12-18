@@ -236,6 +236,14 @@ export const RELEASES: Release[] = [
 
 export const BULLETIN: BulletinPost[] = [
   {
+    date: '2026-12-18',
+    tag: 'Patch Notes',
+    title: 'Update 2.1 is here',
+    body: 'Craft alerts, the Quest Log, Discord bot linking, watchlist sounds and a round of fixes. Read the patch notes.',
+    href: '/changelog#update-2-1',
+    cta: 'Read the patch notes',
+  },
+  {
     date: '2026-12-17',
     tag: 'Patch Notes',
     title: 'Update 2.0 is here',
