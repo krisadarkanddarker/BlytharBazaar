@@ -10,13 +10,13 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 a{color:#e8c35a}a:hover{color:#f6dc8f}
 button,select,input,textarea{font-family:inherit;font-size:16px}
 .wrap{max-width:1200px;margin:0 auto;padding:32px 24px 64px;display:flex;flex-direction:column;gap:28px}
-.top{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:16px 24px;border:1px solid rgba(232,195,90,.22);border-radius:14px;background:rgba(7,17,12,.9)}
+.top{display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:8px 16px 10px;border:1px solid rgba(232,197,90,.22);border-radius:14px;background:rgba(7,17,12,.9)}
 .top>.row{min-height:60px}
-.brand{font-size:30px;color:#e8c35a;text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:10px}
-.brand img{width:42px;height:42px;object-fit:contain}
-.nav{display:flex;align-items:center;gap:26px;min-height:46px;font-size:19px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.brand{font-size:30px;color:#e6c65a;text-decoration:none;font-weight:700;display:inline-flex;align-items:center;gap:12px;letter-spacing:.02em}
+.brand img{width:48px;height:48px;object-fit:contain}
+.nav{display:flex;align-items:center;gap:2px;min-height:44px;font-size:18px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 .nav::-webkit-scrollbar{display:none}
-.nav a{color:#c9c3b0;text-decoration:none;white-space:nowrap}.nav .betastamp{display:inline-block;margin-left:6px;vertical-align:middle;padding:1px 4px;border:1px solid #ef4444;border-radius:2px;color:#ef4444;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;transform:rotate(-12deg);background:rgba(0,0,0,.35)}.nav a[aria-current]{color:#e8c35a;border-bottom:2px solid #e8c35a;padding-bottom:4px}
+.nav a{color:rgba(255,255,255,.72);text-decoration:none;white-space:nowrap;padding:8px 14px;border-radius:8px;transition:color .15s,background .15s}.nav a:hover{color:#e6c65a;background:rgba(255,255,255,.05)}.nav .betastamp{display:inline-block;margin-left:6px;vertical-align:middle;padding:1px 4px;border:1px solid #ef4444;border-radius:2px;color:#ef4444;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;transform:rotate(-12deg);background:rgba(0,0,0,.35)}.nav a[aria-current]{color:#e6c65a;background:rgba(255,255,255,.05)}
 .eyebrow{font-size:13px;letter-spacing:.2em;color:#6fcf8a}
 h1{margin:0;font-size:52px;line-height:1.05;color:#f3ead2;font-weight:600}
 h2{margin:0;font-size:28px;color:#f3ead2;font-weight:600}
@@ -70,8 +70,9 @@ main{animation:rbRise .3s ease both}
 .verified{margin-left:6px;font-size:13px;color:#6fcf8a}
 .navavatar{width:32px;height:32px;border-radius:50%;object-fit:cover;vertical-align:-8px;margin-right:8px}
 .acct{position:relative;display:inline-flex}
-.acctbtn{display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:#e8c35a;font:inherit;font-weight:600;cursor:pointer;padding:8px 14px;border-radius:8px;font-size:17px}
-.acctbtn:hover{background:rgba(255,255,255,.06)}
+.acctbtn{display:inline-flex;align-items:center;gap:8px;background:none;border:none;color:rgba(255,255,255,.72);font:inherit;font-weight:500;cursor:pointer;padding:8px 12px;border-radius:8px;font-size:16px;transition:color .15s,background .15s}
+.acctbtn:hover{background:rgba(255,255,255,.06);color:#e6c65a}
+.acctbtn.acctname{color:#e6c65a;font-weight:600}
 .acctmenu{position:absolute;right:0;top:calc(100% + 6px);min-width:210px;background:#0f1d15;border:1px solid rgba(232,195,90,.3);border-radius:10px;padding:6px;display:flex;flex-direction:column;z-index:70;box-shadow:0 12px 32px rgba(0,0,0,.6)}
 .acctmenu a,.acctmenu button{display:block;width:100%;text-align:left;padding:9px 12px;border-radius:7px;color:#d8d2bf;text-decoration:none;font-size:15px;background:none;border:none;cursor:pointer;font-family:inherit}
 .acctmenu a:hover,.acctmenu button:hover{background:rgba(255,255,255,.07);color:#f3ead2}
@@ -112,13 +113,13 @@ ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.j
 </head><body><div class="wrap">
 <header class="top">
 <div class="row" style="justify-content:space-between;width:100%"><a class="brand" href="${esc(site)}/"><img src="/Blythar.png" alt="">Blythar Bazaar</a>
-${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none;color:#c9c3b0;font-weight:400">About</a><a class="acctbtn" href="${b}/notifications" data-notiflink title="Notifications" style="text-decoration:none">Notifications <span class="pill wait" data-notifcount hidden style="padding:1px 7px;font-size:12px">0</span></a><a class="acctbtn" href="${b}/friends" style="text-decoration:none">Friends</a><span class="acct"><button class="acctbtn" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
+${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none;color:#c9c3b0;font-weight:400">About</a><a class="acctbtn" href="${b}/notifications" data-notiflink title="Notifications" style="text-decoration:none">Notifications <span class="pill wait" data-notifcount hidden style="padding:1px 7px;font-size:12px">0</span></a><a class="acctbtn" href="${b}/friends" style="text-decoration:none">Friends</a><span class="acct"><button class="acctbtn acctname" type="button" data-acct aria-haspopup="true" aria-expanded="false">${user.avatar_updated ? `<img class="navavatar" src="${b}/api/avatar/${esc(user.id)}?v=${user.avatar_updated}" alt="">` : ''}${esc(user.display_name || 'Account')}<span aria-hidden="true" style="font-size:11px;opacity:.7">▾</span></button>
 <div class="acctmenu" data-acctmenu hidden>
 <a href="${b}/u/${esc(user.id)}">View Profile</a>
 <a href="${b}/account">Edit Page</a>
 <a href="${b}/characters">Verified Characters</a>
 <button type="button" data-signout>Sign out</button>
-</div></span></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none;color:#c9c3b0;font-weight:400">About</a><a class="btn ghost" href="${b}/account">Sign in</a></span>`}</div>
+</div></span></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none">About</a><a class="acctbtn" href="${b}/account" style="text-decoration:none">Sign in</a></span>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
 <a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
