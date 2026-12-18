@@ -6,6 +6,8 @@ import { json, fail, readJson, randomId, rateLimited, ipHash } from './util.js';
 const CODE_TTL = 15 * 60 * 1000;
 const FEED_KINDS = ['watch', 'craft'];
 const FEED_WINDOW = 2 * 3600 * 1000;
+// Site accounts allowed to delete mirrored Discord announcements.
+const ADMIN_IDS = new Set((process.env.SITE_ADMIN_IDS || 'HYmOt8cegF881vI3').split(',').map(s => s.trim()).filter(Boolean));
 
 // POST /api/me/discord/code — signed-in user mints a one-time link code.
 async function apiDiscordCode(env, ctx) {
@@ -55,11 +57,22 @@ async function apiDiscordAnnounce(req, env, url) {
 }
 
 // GET /api/discord/announcements — public, latest announcements for the bulletin.
-async function apiDiscordAnnouncements(env) {
+async function apiDiscordAnnouncements(env, ctx) {
   const { results } = await env.DB.prepare(
     'SELECT discord_id AS id, author, content, created_at FROM discord_announcements ORDER BY created_at DESC LIMIT 10'
   ).all();
-  return json({ announcements: results || [] });
+  return json({ announcements: results || [], can_delete: !!(ctx.user && ADMIN_IDS.has(ctx.user.id)) });
+}
+
+// POST /api/discord/announcements/delete — admin removes a mirrored announcement.
+// Body: { id }  (id is the Discord message id)
+async function apiDiscordAnnouncementDelete(req, env, ctx) {
+  if (!ctx.user || !ADMIN_IDS.has(ctx.user.id)) return fail('Not found.', 404);
+  const b = await readJson(req);
+  const id = String(b.id || '');
+  if (!/^\d{5,25}$/.test(id)) return fail('Invalid announcement id.', 400);
+  await env.DB.prepare('DELETE FROM discord_announcements WHERE discord_id = ?').bind(id).run();
+  return json({ ok: true });
 }
 
 const TRADE_KINDS = ['wts', 'wtb'];
@@ -139,7 +152,8 @@ export async function discordRoutes(req, env, ctx, url, path) {
   if (path === '/api/discord/announce' && m === 'POST') return apiDiscordAnnounce(req, env, url);
   if (path === '/api/discord/trade' && m === 'POST') return apiDiscordTrade(req, env, url);
   if (path === '/api/discord/trades' && m === 'GET') return apiDiscordTrades(env);
-  if (path === '/api/discord/announcements' && m === 'GET') return apiDiscordAnnouncements(env);
+  if (path === '/api/discord/announcements' && m === 'GET') return apiDiscordAnnouncements(env, ctx);
+  if (path === '/api/discord/announcements/delete' && m === 'POST') return apiDiscordAnnouncementDelete(req, env, ctx);
   if ((p = path.match(/^\/api\/discord\/unlink$/)) && m === 'POST') {
     if (!ctx.user) return fail('Sign in first.', 401);
     await env.DB.prepare('UPDATE users SET discord_id = NULL, discord_name = NULL WHERE id = ?').bind(ctx.user.id).run();

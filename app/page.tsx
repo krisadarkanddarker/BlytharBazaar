@@ -11,6 +11,7 @@ import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watc
 import { playWatchDing, primeAudio } from './lib/ding';
 import { nameClass } from './lib/names';
 import { getVerifiedNames } from './lib/verifiedNames';
+import { getMe } from './lib/account';
 import CraftTicker from './components/CraftTicker';
 import { BULLETIN, RELEASES, formatNoteDate } from './lib/changelog';
 
@@ -249,11 +250,26 @@ export default function Home() {
 
   // Discord announcements mirrored from the Skeleton Merchant channel
   const [dcAnn, setDcAnn] = useState<{ id: string; author: string; content: string; created_at: number }[]>([]);
+  const [canDeleteAnn, setCanDeleteAnn] = useState(false);
+  const [me, setMe] = useState<any>(null);
+  useEffect(() => { getMe().then(u => { if (u) setMe(u); }).catch(() => {}); }, []);
+  const deleteAnnouncement = async (id: string) => {
+    try {
+      const r = await fetch('/rooms/api/discord/announcements/delete', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }),
+      });
+      if (r.ok) setDcAnn(prev => prev.filter(a => a.id !== id));
+    } catch { /* ignore */ }
+  };
   useEffect(() => {
     let cancelled = false;
     fetch('/rooms/api/discord/announcements')
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (!cancelled && d?.announcements) setDcAnn(d.announcements); })
+      .then(d => {
+        if (cancelled || !d) return;
+        if (d.announcements) setDcAnn(d.announcements);
+        if (d.can_delete) setCanDeleteAnn(true);
+      })
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
@@ -498,6 +514,14 @@ export default function Home() {
                   <p className="text-white font-bold group-hover:text-[#f3dc8a] transition-colors leading-snug">{post.title}</p>
                   <p className="text-white/55 text-sm mt-0.5 leading-snug line-clamp-2">{post.body}</p>
                 </div>
+                {canDeleteAnn && post.key.startsWith('dc-') && (
+                  <button
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); deleteAnnouncement(post.key.slice(3)); }}
+                    title="Delete announcement"
+                    className="shrink-0 self-center text-white/30 hover:text-red-400 transition-colors text-sm px-1"
+                    aria-label="Delete announcement"
+                  >✕</button>
+                )}
                 <span className="shrink-0 self-center text-[#e6c65a]/60 group-hover:text-[#e6c65a] group-hover:translate-x-0.5 transition-all text-sm" aria-hidden="true">→</span>
               </Link>
             ))}
