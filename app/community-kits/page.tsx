@@ -6,6 +6,7 @@ import Header from '../components/Header';
 import LoadError from '../components/LoadError';
 import { getMe, type MeUser } from '../lib/account';
 import { decodeKitPayload, kitGearFromPayload } from '../lib/kitPayload';
+import { parseSimSide, sendKitToSim, type SimSide } from '../lib/simPick';
 
 const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), { ssr: false });
 
@@ -47,6 +48,8 @@ export default function CommunityKits() {
   const [preview, setPreview] = useState<{ id: string; name: string; cls?: string | null; skin?: string | null; poster?: string; vitals?: any[] | null; payload?: any } | null>(null);
   const [me, setMe] = useState<MeUser | null>(null);
   const [loadErr, setLoadErr] = useState(false);
+  // ?pick=atk|def: opened from the Combat Sim to choose a kit for one side.
+  const [pickSide, setPickSide] = useState<SimSide | null>(null);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const params = (p: number) => {
@@ -87,6 +90,7 @@ export default function CommunityKits() {
     const sp = new URLSearchParams(window.location.search);
     const a = sp.get('author');
     const c = sp.get('creator');
+    setPickSide(parseSimSide(sp.get('pick')));
     if (a) setAuthor(a);
     if (c) setCreator(c);
   }, []);
@@ -105,11 +109,12 @@ export default function CommunityKits() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, cls, gm, tag, sort, creator, author, showAll]);
 
-  const useKit = async (id: string) => {
+  const useKit = async (id: string, name?: string) => {
     try {
       const r = await fetch(`/rooms/api/kits/${id}`);
       const d = r.ok ? await r.json() : null;
-      if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}`;
+      if (d?.payload && pickSide) sendKitToSim(pickSide, d.payload, name || d.name || 'Community kit', 'community');
+      else if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}`;
       else alert('Could not load that kit — try again.');
     } catch { alert('Could not load that kit — try again.'); }
   };
@@ -182,8 +187,10 @@ export default function CommunityKits() {
         <Header />
         <header className="mb-6 text-center">
           <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Community Kits</h1>
-          <p className="text-[#bea8f2] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Loadouts players built and published</p>
-          <a href="/kit-builder" className="inline-block px-5 py-2 rounded border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/20 transition-colors">Create a kit</a>
+          <p className="text-[#bea8f2] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>{pickSide ? `Pick a kit for the Combat Sim ${pickSide === 'atk' ? '(your build)' : '(target)'}` : 'Loadouts players built and published'}</p>
+          {pickSide
+            ? <a href="/sim" className="inline-block px-5 py-2 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-sm font-bold hover:bg-[#8f9cf5]/20 transition-colors">Back to the sim</a>
+            : <a href="/kit-builder" className="inline-block px-5 py-2 rounded border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/20 transition-colors">Create a kit</a>}
         </header>
 
         <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
@@ -241,7 +248,7 @@ export default function CommunityKits() {
           <>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {kits.map(k => (
-                <div key={k.id} onClick={() => useKit(k.id)} className="bb-panel bb-card p-4 flex flex-col gap-2 cursor-pointer">
+                <div key={k.id} onClick={() => useKit(k.id, k.name)} className="bb-panel bb-card p-4 flex flex-col gap-2 cursor-pointer">
                   <div className="flex items-center gap-3">
                     {k.posterAvatar
                       ? <img src={k.posterAvatar} className="w-9 h-9 rounded-full object-cover border border-[#bea8f2]/40" alt="" />
@@ -277,8 +284,8 @@ export default function CommunityKits() {
                   {k.description && <p className="text-white/50 text-xs line-clamp-2">{k.description}</p>}
                   <div className="mt-auto flex gap-2">
                     <button onClick={(e) => { e.stopPropagation(); openPreview(k); }} className="flex-1 px-3 py-1.5 rounded border border-white/20 text-white/70 text-xs font-bold hover:bg-white/10 transition-colors">Preview</button>
-                    <button onClick={(e) => { e.stopPropagation(); useKit(k.id); }} className="flex-1 px-3 py-1.5 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/25 transition-colors">Use this kit</button>
-                    <button onClick={(e) => { e.stopPropagation(); simKit(k.id); }} className="px-3 py-1.5 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-xs font-bold hover:bg-[#8f9cf5]/20 transition-colors" title="Run this kit in the Combat Sim">Sim</button>
+                    <button onClick={(e) => { e.stopPropagation(); useKit(k.id, k.name); }} className="flex-1 px-3 py-1.5 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/25 transition-colors">{pickSide ? 'Use in sim' : 'Use this kit'}</button>
+                    {!pickSide && <button onClick={(e) => { e.stopPropagation(); simKit(k.id); }} className="px-3 py-1.5 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-xs font-bold hover:bg-[#8f9cf5]/20 transition-colors" title="Run this kit in the Combat Sim">Sim</button>}
                   </div>
                   {me && k.posterId === me.id && (
                     <div className="flex gap-2">
@@ -346,8 +353,8 @@ export default function CommunityKits() {
                 ) : (
                   <p className="text-white/40 italic text-sm">No stat snapshot for this kit.</p>
                 )}
-                <button onClick={() => preview && useKit(preview.id)} className="mt-4 w-full px-4 py-2 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/25 transition-colors">
-                  Use this kit
+                <button onClick={() => preview && useKit(preview.id, preview.name)} className="mt-4 w-full px-4 py-2 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/25 transition-colors">
+                  {pickSide ? 'Use in sim' : 'Use this kit'}
                 </button>
               </div>
             </div>
