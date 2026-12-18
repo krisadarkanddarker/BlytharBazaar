@@ -286,13 +286,13 @@ export default function Home() {
       title: a.author || 'Discord', body: a.content, image: a.image || null,
       href: '/announcements/' + a.id, cta: 'Open announcement', pinned: false,
     })),
-  ].sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.ts - x.ts).slice(0, 7);
+  ].sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.ts - x.ts);
 
   // Bulletin post reactions (Discord-style, per post key)
   const [bRx, setBRx] = useState<Record<string, RxList>>({});
   const [rxOpen, setRxOpen] = useState<string | null>(null);
   useEffect(() => {
-    const keys = feedAll.map(p => p.key).slice(0, 20);
+    const keys = feedAll.map(p => p.key).slice(0, 50);
     if (!keys.length) return;
     let cancelled = false;
     fetch('/rooms/api/bulletin/reactions?keys=' + encodeURIComponent(JSON.stringify(keys)))

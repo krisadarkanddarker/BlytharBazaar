@@ -63,7 +63,7 @@ async function apiDiscordAnnounce(req, env, url) {
 // GET /api/discord/announcements — public, latest announcements for the bulletin.
 async function apiDiscordAnnouncements(env, ctx) {
   const { results } = await env.DB.prepare(
-    'SELECT discord_id AS id, author, content, image_url AS image, link_url AS link, created_at FROM discord_announcements ORDER BY created_at DESC LIMIT 10'
+    'SELECT discord_id AS id, author, content, image_url AS image, link_url AS link, created_at FROM discord_announcements ORDER BY created_at DESC LIMIT 50'
   ).all();
   return json({ announcements: results || [], can_delete: !!(ctx.user && ADMIN_IDS.has(ctx.user.id)) });
 }

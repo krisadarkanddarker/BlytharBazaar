@@ -216,7 +216,7 @@ async function apiBulletinReactionsGet(env, ctx, url) {
   let keys;
   try { keys = JSON.parse(url.searchParams.get('keys') || '[]'); } catch { keys = []; }
   if (!Array.isArray(keys)) keys = [];
-  keys = [...new Set(keys.map(cleanPostKey).filter(Boolean))].slice(0, 20);
+  keys = [...new Set(keys.map(cleanPostKey).filter(Boolean))].slice(0, 50);
   return json({ reactions: await bulletinReactionsFor(env, ctx.user?.id || '', keys) });
 }
 
