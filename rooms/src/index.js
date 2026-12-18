@@ -52,6 +52,18 @@ export default {
     const out = new Response(res.body, res);
     for (const c of ctx.setCookies) out.headers.append('set-cookie', c);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!out.headers.has(k)) out.headers.set(k, v);
+    // "Ligaie" gets a gradient name wherever it appears as element text.
+    // Only matches right after a tag close and skips <script> blocks, so
+    // attributes and JS strings are untouched.
+    if ((out.headers.get('content-type') || '').includes('text/html')) {
+      const html = await out.text();
+      const marked = html
+        .split(/(<script[\s\S]*?<\/script>)/gi)
+        .map((part, i) => i % 2 ? part : part.replace(/(>)(\s*)(Ligaie)\b/gi, '$1$2<span class="ligae">$3</span>'))
+        .join('');
+      out.headers.delete('content-length'); // body changed size
+      return new Response(marked, { status: out.status, statusText: out.statusText, headers: out.headers });
+    }
     return out;
   }
 };

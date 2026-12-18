@@ -9,6 +9,7 @@ import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales } 
 import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { KEY_ITEMS, TERMS, TERM_REGEX, TERM_CLASS } from '../lib/chatTerms';
 import { getVerifiedNames } from '../lib/verifiedNames';
+import { nameClass } from '../lib/names';
 
 function Sparkline({ data }: { data: { price: number; at: number }[] }) {
   if (data.length < 2) return null;
@@ -295,9 +296,9 @@ export default function TradeChat() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-3 mb-1">
                   {profileId ? (
-                    <a href={`/rooms/u/${profileId}`} className={`font-semibold text-sm hover:underline ${isVerified ? 'text-green-400' : 'text-[#ecefe9]'}`}>{msg.sender}</a>
+                    <a href={`/rooms/u/${profileId}`} className={`font-semibold text-sm hover:underline ${isVerified ? 'text-green-400' : 'text-[#ecefe9]'} ${nameClass(msg.sender)}`}>{msg.sender}</a>
                   ) : (
-                    <span className={`font-semibold text-sm ${isVerified ? 'text-green-400' : 'text-[#ecefe9]'}`}>{msg.sender}</span>
+                    <span className={`font-semibold text-sm ${isVerified ? 'text-green-400' : 'text-[#ecefe9]'} ${nameClass(msg.sender)}`}>{msg.sender}</span>
                   )}
                   {isVerified && (
                     <span className="text-green-400 text-xs font-bold" title="Verified character">✓ Verified</span>

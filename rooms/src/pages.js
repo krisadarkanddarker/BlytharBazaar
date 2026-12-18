@@ -94,6 +94,7 @@ main{animation:rbRise .3s ease both}
 .chatlog{display:flex;flex-direction:column;gap:6px;max-height:280px;min-height:120px;overflow-y:auto;padding:10px;border-radius:10px;background:#0a1610;border:1px solid rgba(232,195,90,.2);font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 .msg .who{color:#e8c35a}.msg .who.host{color:#f6dc8f;font-weight:600}
 h1,h2,h3{overflow-wrap:anywhere}
+.ligae{background:linear-gradient(90deg,#38bdf8,#22d3ee 45%,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
 @media (max-width:600px){h1{font-size:40px}.wrap{padding:20px 14px 48px}}
 `;
 

@@ -251,3 +251,12 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{f
 .rounded.p-3.flex.gap-4 .flex.items-center.gap-2{display:grid;grid-template-columns:16px 1fr;column-gap:8px;row-gap:0}
 .rounded.p-3.flex.gap-4 .flex.items-center.gap-2>span:nth-child(3){grid-column:2;font-size:11px}
 }
+
+/* Special display names — "Ligaie" gets a blue-green gradient */
+.ligae-name {
+  background: linear-gradient(90deg, #38bdf8, #22d3ee 45%, #34d399);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 700;
+}

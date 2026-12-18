@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { getMe, peekMe } from '../lib/account';
+import { nameClass } from '../lib/names';
 
 const WATCH_KEY = 'krisa_watchlist';
 const NAV: { path: string; label: string; beta?: boolean }[] = [
@@ -138,7 +139,7 @@ export default function Header() {
                     aria-haspopup="menu"
                   >
                     {me.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
-                    <span className="max-w-[34vw] truncate">{accountName}</span>
+                    <span className={`max-w-[34vw] truncate ${nameClass(accountName)}`}>{accountName}</span>
                     <svg className="w-3 h-3 opacity-60 transition-transform group-hover:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                   </button>
                   {/* Hover dropdown — floats over the page, doesn't push content down */}

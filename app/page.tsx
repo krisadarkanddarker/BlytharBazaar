@@ -9,6 +9,7 @@ import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
 import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watchlist';
 import { playWatchDing, primeAudio } from './lib/ding';
+import { nameClass } from './lib/names';
 import { getVerifiedNames } from './lib/verifiedNames';
 import CraftTicker from './components/CraftTicker';
 import { BULLETIN, formatNoteDate } from './lib/changelog';
@@ -329,9 +330,9 @@ export default function Home() {
                   <div key={msg.id} className={newIds.has(msg.id) ? 'msg-new rounded px-1' : ''}>
                     <div className="flex items-baseline gap-2">
                       {profileId ? (
-                        <a href={`/rooms/u/${profileId}`} className="text-[#d4c4a8] font-bold text-sm hover:underline">{msg.sender}</a>
+                        <a href={`/rooms/u/${profileId}`} className={`text-[#d4c4a8] font-bold text-sm hover:underline ${nameClass(msg.sender)}`}>{msg.sender}</a>
                       ) : (
-                        <span className="text-[#d4c4a8] font-bold text-sm">{msg.sender}</span>
+                        <span className={`text-[#d4c4a8] font-bold text-sm ${nameClass(msg.sender)}`}>{msg.sender}</span>
                       )}
                       {verified.names.has(vkey) && <span className="text-green-400 text-[10px] font-bold">✓ Verified</span>}
                       <span className="text-white/40 text-xs">{fmtTime(msg.timestamp)}</span>

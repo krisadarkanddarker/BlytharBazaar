@@ -7,6 +7,7 @@ import LoadError from '../components/LoadError';
 import { getCachedItem, fetchItem, subscribeCache, getCachedSales, fetchSales, loadCatalog } from '../lib/itemCache';
 import { isScrolling, onScrollStart } from '../lib/scrollState';
 import { loadWatch, saveWatch } from '../lib/watchlist';
+import { nameClass } from '../lib/names';
 
 function Sparkline({ data }: { data: { price: number; at: number }[] }) {
   if (data.length < 2) return null;
@@ -912,7 +913,7 @@ export default function ItemCheck() {
                     {chatMsgs.map((msg: any) => (
                       <div key={msg.id} className="py-3 first:pt-0">
                         <div className="flex items-baseline gap-3 mb-1">
-                          <span className="text-[#d4c4a8] font-bold">{msg.sender}</span>
+                          <span className={`text-[#d4c4a8] font-bold ${nameClass(msg.sender)}`}>{msg.sender}</span>
                           <span className="text-white/40 text-xs">{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                         </div>
                         <p className="text-white/90 text-sm whitespace-pre-wrap">
