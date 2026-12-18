@@ -503,7 +503,36 @@ export default function Home() {
             </div>
           </div>
           <div className="divide-y divide-white/10">
-            {feedAll.map(post => (
+            {feedAll.map(post => post.key.startsWith('dc-') ? (
+              <div key={post.key} className="flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
+                <div className="shrink-0 w-20 sm:w-24 pt-0.5">
+                  <span className="inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-green-500/20 text-green-300">{post.tag}</span>
+                  <time dateTime={post.date || new Date(post.ts).toISOString().slice(0, 10)} className="block mt-1 text-white/40 text-[11px] leading-tight">{post.date ? formatNoteDate(post.date) : new Date(post.ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</time>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-white font-bold leading-snug">{post.title}</p>
+                  <p className="text-white/70 text-sm mt-1 leading-relaxed whitespace-pre-line">{post.body}</p>
+                  {post.image && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={post.image} alt="" loading="lazy" className="mt-2 max-h-56 rounded-lg border border-white/10 object-cover" />
+                  )}
+                  <a
+                    href={post.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block mt-2 text-xs font-bold px-3 py-1.5 rounded-md bg-[#8f9cf5]/20 border border-[#8f9cf5]/50 text-[#b9c2ff] hover:bg-[#8f9cf5]/30 transition-colors"
+                  >{post.cta || 'Open in Discord'} ↗</a>
+                </div>
+                {canDeleteAnn && (
+                  <button
+                    onClick={() => deleteAnnouncement(post.key.slice(3))}
+                    title="Delete announcement"
+                    className="shrink-0 self-center text-white/30 hover:text-red-400 transition-colors text-sm px-1"
+                    aria-label="Delete announcement"
+                  >✕</button>
+                )}
+              </div>
+            ) : (
               <Link key={post.key} href={post.href} className="group flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
                 <div className="shrink-0 w-20 sm:w-24 pt-0.5">
                   <span className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${post.tag === 'Patch Notes' ? 'bg-[#e6c65a]/20 text-[#f3dc8a]' : 'bg-green-500/20 text-green-300'}`}>{post.tag}</span>
