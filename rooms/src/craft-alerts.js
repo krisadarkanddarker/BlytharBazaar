@@ -48,7 +48,7 @@ function craftCosts(cat, market) {
         if (c == null) { ok = false; break; }
         total += c * m.amount;
       }
-      if (ok) opts.push(total);
+      if (ok) opts.push(total / (r.yield || 1));
     }
     if (!opts.length) { unknown.add(id); return null; }
     const v = Math.min(...opts);
@@ -73,7 +73,7 @@ function bestProfit(itemId, cat, costs, market) {
       mc += c * m.amount;
     }
     if (!ok) continue;
-    const rev = market.get(r.resultId) ?? cat.sell[r.resultId] ?? 0;
+    const rev = (market.get(r.resultId) ?? cat.sell[r.resultId] ?? 0) * (r.yield || 1);
     const p = rev - mc;
     if (best == null || p > best) best = p;
   }

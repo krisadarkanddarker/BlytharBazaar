@@ -12,6 +12,7 @@ export type Recipe = {
   merchantId: string;
   merchantName: string;
   materials: Mat[];
+  yield?: number; // units produced per craft (default 1)
 };
 export type PriceMaps = {
   // gold per single item, best (lowest) merchant buy price across all merchants
@@ -38,6 +39,23 @@ const rowsOf = (j: any): any[] => {
 };
 
 const GOLD = 'id.item.gold_coins';
+
+// Smelt/exchange recipes DarkerDB doesn't list: ingots are made by handing
+// ore to the Armourer or Weaponsmith (silver coins for silver ingots).
+// Without these, every ingot-based craft prices ingots at raw market ask —
+// hugely inflating costs (francisca axes etc.). Ratios per the DaD wiki;
+// iron yields 2 ingots per 3 ore, everything else is 3 ore -> 1 ingot.
+const SMELT_RECIPES: { resultId: string; resultName: string; mats: [string, string, number][]; yield: number }[] = [
+  { resultId: 'id.item.iron_ingots_2001', resultName: 'Iron Ingot', yield: 2, mats: [['id.item.iron_ores_2001', 'Iron Ore', 3]] },
+  { resultId: 'id.item.copper_ingots_3001', resultName: 'Copper Ingot', yield: 1, mats: [['id.item.copper_ores_3001', 'Copper Ore', 3]] },
+  { resultId: 'id.item.cobalt_ingots_4001', resultName: 'Cobalt Ingot', yield: 1, mats: [['id.item.cobalt_ores_4001', 'Cobalt Ore', 3]] },
+  { resultId: 'id.item.rubysilver_ingots_5001', resultName: 'Rubysilver Ingot', yield: 1, mats: [['id.item.rubysilver_ores_5001', 'Rubysilver Ore', 3]] },
+  { resultId: 'id.item.gold_ingots_5001', resultName: 'Gold Ingot', yield: 1, mats: [['id.item.gold_ores_5001', 'Gold Ore', 3]] },
+  { resultId: 'id.item.silver_ingots_5001', resultName: 'Silver Ingot', yield: 1, mats: [['id.item.silver_coin', 'Silver Coin', 60]] },
+  { resultId: 'id.item.frost_stone_ingots_5001', resultName: 'Froststone Ingot', yield: 1, mats: [['id.item.frost_stone_ores_5001', 'Froststone Ore', 3]] },
+  { resultId: 'id.item.tidestone_ingots_5001', resultName: 'Tidestone Ingot', yield: 1, mats: [['id.item.tidestone_ores_5001', 'Tidestone Ore', 3]] },
+  { resultId: 'id.item.obsidian_ingots_5001', resultName: 'Obsidian Ingot', yield: 1, mats: [['id.item.obsidian_ores_5001', 'Obsidian Ore', 3]] },
+];
 
 // Sum gold paid/received per unit. Non-gold costs are ignored for v1 pricing
 // but kept so the UI can warn "plus special cost".
@@ -99,6 +117,17 @@ export function loadCraftCatalog() {
             })),
           });
         }
+      }
+      for (const s of SMELT_RECIPES) {
+        recipes.push({
+          key: `smelt:${s.resultId}`,
+          resultId: s.resultId,
+          resultName: s.resultName,
+          merchantId: 'id.merchant.armourer',
+          merchantName: 'Armourer / Weaponsmith',
+          yield: s.yield,
+          materials: s.mats.map(([itemId, name, amount]) => ({ itemId, name, amount })),
+        });
       }
       const byResult = new Map<string, Recipe[]>();
       for (const r of recipes) {
@@ -367,7 +396,7 @@ export function craftCosts(
           if (c == null) { ok = false; break; }
           total += c * m.amount;
         }
-        if (ok) opts.push({ v: total, s: 'craft' });
+        if (ok) opts.push({ v: total / (r.yield || 1), s: 'craft' });
       }
     }
     if (!opts.length) { unknown.add(id); return null; }
@@ -430,7 +459,9 @@ export function recipeProfit(
   // the estimate's confidence/sample alongside it.
   const mv = marketFair?.get(r.resultId);
   const ms = prices.sell.get(r.resultId);
-  const revenue = mv ?? ms ?? 0;
+  // revenue is per item; multiply by yield so a 3-ore->2-ingot smelt
+  // compares craft cost against both ingots produced.
+  const revenue = (mv ?? ms ?? 0) * (r.yield || 1);
   const valueSrc = mv != null ? 'market' : ms != null ? 'merchant' : 'none';
   const profit = revenue - matCost;
   return {
@@ -459,7 +490,7 @@ export function bestRecipeFor(
       if (c == null) { ok = false; break; }
       sum += c * m.amount;
     }
-    if (ok && sum < bestCost) { bestCost = sum; best = r; }
+    if (ok && sum / (r.yield || 1) < bestCost) { bestCost = sum / (r.yield || 1); best = r; }
   }
   return best;
 }
@@ -594,7 +625,7 @@ export function craftTree(
         if (c == null) { ok = false; break; }
         sum += c * m.amount;
       }
-      if (ok && sum < bestSum) { bestSum = sum; recipe = r; }
+      if (ok && sum / (r.yield || 1) < bestSum) { bestSum = sum / (r.yield || 1); recipe = r; }
     }
     if (recipe) craftCost = bestSum;
   }
@@ -604,8 +635,11 @@ export function craftTree(
   if (expand) {
     const next = new Set(seen);
     next.add(itemId);
+    // Show materials per unit of output: a 3-ore -> 2-ingot smelt reads
+    // "1.5 ore per ingot".
+    const y = recipe!.yield || 1;
     for (const m of recipe!.materials) {
-      children.push(craftTree(m.itemId, m.name, m.icon, m.amount, cat, costs, market, depth + 1, next));
+      children.push(craftTree(m.itemId, m.name, m.icon, m.amount / y, cat, costs, market, depth + 1, next));
     }
   }
   return { itemId, name, icon, qty, unit, src, buyCost, craftCost, recipe, children };

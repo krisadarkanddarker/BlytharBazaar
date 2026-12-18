@@ -269,7 +269,7 @@ function Calculator({ cat }: { cat: Catalog }) {
               {sel.resultIcon && <img src={sel.resultIcon} alt="" className="w-14 h-14 object-contain" />}
               <div className="min-w-0 flex-1">
                 <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: 'Cinzel, serif' }}>{sel.resultName}</h3>
-                <p className="text-xs text-white/50">Crafted at <b className="text-[#e8c35a]">{sel.merchantName}</b> · market value ~{p.revenue ? `${Math.round(p.revenue)}g` : 'unknown'}</p>
+                <p className="text-xs text-white/50">Crafted at <b className="text-[#e8c35a]">{sel.merchantName}</b>{(sel.yield || 1) > 1 ? ` · makes ×${sel.yield}` : ''} · market value ~{p.revenue ? `${Math.round(p.revenue)}g` : 'unknown'}</p>
               </div>
               <div className="flex gap-2">
                 <button onClick={() => setShowLine(true)} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/40 text-[#e6c65a] text-xs font-bold hover:bg-[#e6c65a]/10">Crafting line</button>
@@ -306,7 +306,7 @@ function Calculator({ cat }: { cat: Catalog }) {
                       {m.icon && <img src={m.icon} alt="" className="w-7 h-7 object-contain shrink-0" />}
                       <span className="text-sm text-[#f3ecd0] flex-1 min-w-0 truncate">{m.name} <span className="text-white/40">×{m.amount}</span></span>
                       <span className="text-xs text-white/50 tabular-nums">
-                        {mi?.fair != null ? `avg ${Math.round(mi.fair * m.amount)}g` : mi?.ask != null ? `floor ${Math.round(mi.ask * m.amount)}g` : c != null ? `~${Math.round(c * m.amount)}g` : 'price?'}
+                        {c != null ? `~${Math.round(c * m.amount)}g` : mi?.fair != null ? `avg ${Math.round(mi.fair * m.amount)}g` : mi?.ask != null ? `floor ${Math.round(mi.ask * m.amount)}g` : 'price?'}
                       </span>
                       {src && <span className="text-[10px] px-1.5 py-0.5 rounded border border-white/15 text-white/45">{SRC_LABEL[src] || src}</span>}
                     </div>

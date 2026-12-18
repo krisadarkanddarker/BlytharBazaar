@@ -3,7 +3,7 @@
 // proxy and stores ask/fair values in D1. A full sweep of ~600 items takes
 // roughly an hour and stays well under the shared 60 req/min upstream cap.
 const BATCH = 40;
-const CAT_KEY = 'craftsnap:catalog';
+const CAT_KEY = 'craftsnap:catalog2';
 const IDS_AT_KEY = 'craftsnap:ids_at';
 const CUR_KEY = 'craftsnap:cursor';
 const PRUNE_KEY = 'craftsnap:pruned';
@@ -30,6 +30,21 @@ function goldPerUnit(entries, count) {
   for (const e of entries || []) if (e.item_id === GOLD) gold += (e.amount || 0) / n;
   return gold;
 }
+
+// Smelt/exchange recipes DarkerDB doesn't list (mirrors app/lib/crafting.ts).
+// Ingot -> ore at the Armourer/Weaponsmith; silver ingot costs silver coins.
+// `yield` = units per craft (iron gives 2 ingots for 3 ore).
+const SMELT_RECIPES = [
+  { resultId: 'id.item.iron_ingots_2001', yield: 2, materials: [{ itemId: 'id.item.iron_ores_2001', amount: 3 }] },
+  { resultId: 'id.item.copper_ingots_3001', yield: 1, materials: [{ itemId: 'id.item.copper_ores_3001', amount: 3 }] },
+  { resultId: 'id.item.cobalt_ingots_4001', yield: 1, materials: [{ itemId: 'id.item.cobalt_ores_4001', amount: 3 }] },
+  { resultId: 'id.item.rubysilver_ingots_5001', yield: 1, materials: [{ itemId: 'id.item.rubysilver_ores_5001', amount: 3 }] },
+  { resultId: 'id.item.gold_ingots_5001', yield: 1, materials: [{ itemId: 'id.item.gold_ores_5001', amount: 3 }] },
+  { resultId: 'id.item.silver_ingots_5001', yield: 1, materials: [{ itemId: 'id.item.silver_coin', amount: 60 }] },
+  { resultId: 'id.item.frost_stone_ingots_5001', yield: 1, materials: [{ itemId: 'id.item.frost_stone_ores_5001', amount: 3 }] },
+  { resultId: 'id.item.tidestone_ingots_5001', yield: 1, materials: [{ itemId: 'id.item.tidestone_ores_5001', amount: 3 }] },
+  { resultId: 'id.item.obsidian_ingots_5001', yield: 1, materials: [{ itemId: 'id.item.obsidian_ores_5001', amount: 3 }] },
+];
 
 // Every item id a craft touches: recipe results + materials. Also builds the
 // recipe catalog (result, materials, merchant buy/sell gold prices) that the
@@ -62,6 +77,11 @@ async function loadCatalog(env) {
       });
       recipes.push({ resultId: c.item_id, merchantId: m.id, merchantName: m.name || m.id, materials });
     }
+  }
+  for (const s of SMELT_RECIPES) {
+    recipes.push({ resultId: s.resultId, merchantId: 'id.merchant.armourer', merchantName: 'Armourer / Weaponsmith', materials: s.materials, yield: s.yield });
+    ids.add(s.resultId);
+    for (const m of s.materials) ids.add(m.itemId);
   }
   const list = [...ids].sort();
   const cat = { ids: list, recipes, buy, sell };
