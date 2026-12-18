@@ -53,15 +53,17 @@ async function apiDiscordAnnounce(req, env, url) {
   const createdAt = Number(b.created_at) || Date.now();
   const image = String(b.image || '').trim();
   const imageUrl = /^https:\/\//.test(image) ? image.slice(0, 500) : null;
-  await env.DB.prepare('INSERT OR IGNORE INTO discord_announcements (discord_id, author, content, image_url, created_at) VALUES (?,?,?,?,?)')
-    .bind(discordId, author, content, imageUrl, createdAt).run();
+  const link = String(b.link || '').trim();
+  const linkUrl = /^https:\/\//.test(link) ? link.slice(0, 500) : null;
+  await env.DB.prepare('INSERT OR IGNORE INTO discord_announcements (discord_id, author, content, image_url, link_url, created_at) VALUES (?,?,?,?,?,?)')
+    .bind(discordId, author, content, imageUrl, linkUrl, createdAt).run();
   return json({ ok: true });
 }
 
 // GET /api/discord/announcements — public, latest announcements for the bulletin.
 async function apiDiscordAnnouncements(env, ctx) {
   const { results } = await env.DB.prepare(
-    'SELECT discord_id AS id, author, content, image_url AS image, created_at FROM discord_announcements ORDER BY created_at DESC LIMIT 10'
+    'SELECT discord_id AS id, author, content, image_url AS image, link_url AS link, created_at FROM discord_announcements ORDER BY created_at DESC LIMIT 10'
   ).all();
   return json({ announcements: results || [], can_delete: !!(ctx.user && ADMIN_IDS.has(ctx.user.id)) });
 }

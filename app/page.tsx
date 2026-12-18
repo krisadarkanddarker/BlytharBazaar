@@ -249,7 +249,7 @@ export default function Home() {
   const fmtTime = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   // Discord announcements mirrored from the Skeleton Merchant channel
-  const [dcAnn, setDcAnn] = useState<{ id: string; author: string; content: string; image?: string | null; created_at: number }[]>([]);
+  const [dcAnn, setDcAnn] = useState<{ id: string; author: string; content: string; image?: string | null; link?: string | null; created_at: number }[]>([]);
   const [canDeleteAnn, setCanDeleteAnn] = useState(false);
   const [me, setMe] = useState<any>(null);
   useEffect(() => { getMe().then(u => { if (u) setMe(u); }).catch(() => {}); }, []);
@@ -281,7 +281,7 @@ export default function Home() {
     ...dcAnn.map(a => ({
       key: 'dc-' + a.id, ts: a.created_at, tag: 'Announcement',
       title: a.author || 'Discord', body: a.content, image: a.image || null,
-      href: DISCORD_INVITE, cta: 'Join the Discord', pinned: false,
+      href: a.link || DISCORD_INVITE, cta: a.link ? 'Open in Discord' : 'Join the Discord', pinned: false,
     })),
   ].sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.ts - x.ts).slice(0, 7);
 
