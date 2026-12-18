@@ -134,7 +134,7 @@ export async function apiMe(env, ctx) {
 
 // Per-user JSON data for the rest of the site (watchlist etc). Stored in the
 // SHOTS KV namespace under data:<user>:<key> — small blobs, no migration needed.
-const DATA_KEYS = { watchlist: 100000, searches: 30000, kits: 200000, craftwatch: 20000 };
+const DATA_KEYS = { watchlist: 100000, searches: 30000, kits: 200000, craftwatch: 20000, questlog: 100000 };
 const dataKvKey = (u, key) => `data:${u.id}:${key}`;
 
 async function apiDataGet(env, ctx, key) {
