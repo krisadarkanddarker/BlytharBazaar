@@ -94,9 +94,17 @@ export async function checkCraftAlerts(env) {
     byResult: byResultMap(catJson.recipes),
   };
 
-  // Collect craft watchers from account data blobs.
-  let kvKeys = [];
-  try { kvKeys = (await env.SHOTS.list({ prefix: 'data:' })).keys || []; } catch { return; }
+  // Collect craft watchers from account data blobs. KV list paginates at
+  // 1000 keys — keep going until we've seen them all (capped for safety).
+  const kvKeys = [];
+  try {
+    let cursor;
+    do {
+      const page = await env.SHOTS.list({ prefix: 'data:', cursor, limit: 1000 });
+      kvKeys.push(...(page.keys || []));
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor && kvKeys.length < 20000);
+  } catch { return; }
   const watchers = [];
   for (const k of kvKeys) {
     if (watchers.length >= MAX_USERS) break;
@@ -132,14 +140,19 @@ export async function checkCraftAlerts(env) {
   if (!allIds.length) return;
 
   // Latest snapshot price per item (last 3h window covers ~3 sweep points).
-  const ph = allIds.map(() => '?').join(',');
-  const { results } = await env.DB.prepare(
-    `SELECT item_id, fair, ask, ts FROM craft_snapshots WHERE item_id IN (${ph}) AND ts >= ?`
-  ).bind(...allIds, Date.now() - 3 * 3600 * 1000).all();
+  // Chunk the IN list — D1 caps bound parameters at 100 per query.
+  const since = Date.now() - 3 * 3600 * 1000;
   const latest = new Map();
-  for (const r of results || []) {
-    const cur = latest.get(r.item_id);
-    if (!cur || r.ts > cur.ts) latest.set(r.item_id, r);
+  for (let i = 0; i < allIds.length; i += 90) {
+    const chunk = allIds.slice(i, i + 90);
+    const ph = chunk.map(() => '?').join(',');
+    const { results } = await env.DB.prepare(
+      `SELECT item_id, fair, ask, ts FROM craft_snapshots WHERE item_id IN (${ph}) AND ts >= ?`
+    ).bind(...chunk, since).all();
+    for (const r of results || []) {
+      const cur = latest.get(r.item_id);
+      if (!cur || r.ts > cur.ts) latest.set(r.item_id, r);
+    }
   }
   const market = new Map();
   for (const [id, r] of latest) {

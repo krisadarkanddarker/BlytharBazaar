@@ -153,7 +153,8 @@ export async function syncCraftWatches() {
     const local = loadWatchedCrafts();
     if (remote && remote.length) {
       const merged = [...new Set([...remote, ...local])];
-      if (merged.length !== local.length) {
+      if (JSON.stringify(merged) !== JSON.stringify(remote)) pushCraftWatches(merged);
+      if (JSON.stringify(merged) !== JSON.stringify(local)) {
         try { localStorage.setItem(WATCH_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
         window.dispatchEvent(new Event('craft-watch-changed'));
       }

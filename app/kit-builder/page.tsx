@@ -177,20 +177,27 @@ async function priceFor(itemId: string, rolls: { attribute_id: string; value: nu
   try {
     const slug = (id: string) => id.replace(/^id\.attribute\./, '');
     const pcParams = new URLSearchParams({ item_id: itemId, locale: 'en' });
-    const mParams = new URLSearchParams({ item_id: itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
+    // The market API can't filter by rolled stats — pull the cheapest 50 and
+    // match client-side (same approach as the home watchlist).
+    const mParams = new URLSearchParams({ item_id: itemId, limit: '50', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
     for (const ra of rolls) {
       pcParams.set(`attributes[${slug(ra.attribute_id)}]`, String(ra.value));
-      mParams.set(`secondary[${slug(ra.attribute_id)}]`, `${ra.value}:9999`);
     }
     const [pc, m] = await Promise.all([
       fetch(`/api/ddb/v2/price-checks?${pcParams}`).then(r => (r.ok ? r.json() : null)),
       fetch(`/api/ddb/v2/market?${mParams}`).then(r => (r.ok ? r.json() : null)),
     ]);
+    const wanted = rolls.map(ra => [slug(ra.attribute_id), ra.value] as [string, number]);
+    const matchListing = (m?.body || []).find((l: any) => {
+      const attrs = l.attributes || {};
+      return wanted.every(([s, v]) =>
+        Object.keys(attrs).some(k => (k === s || k.endsWith('_' + s)) && (attrs[k] ?? -Infinity) >= v));
+    });
     const sales = (pc?.body?.similar_sales || []).map((s: any) => s.price).filter((p: any) => typeof p === 'number' && p > 0);
     const patientValue = sales.length ? sales.reduce((a: number, b: number) => a + b, 0) / sales.length : null;
     return {
       fairValue: (pc?.body?.valuation?.fair_value ?? null) as number | null,
-      lowestAsk: (m?.body?.[0]?.price ?? null) as number | null,
+      lowestAsk: (matchListing?.price ?? null) as number | null,
       patientValue: patientValue as number | null,
     };
   } catch {
@@ -525,18 +532,24 @@ export default function KitBuilder() {
       const [pc, m] = await Promise.all([
         fetch(`/api/ddb/v2/price-checks?${params}`).then(r => r.ok ? r.json() : null),
         (async () => {
-          const p = new URLSearchParams({ item_id: itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
-          for (const ra of rolls) p.set(`secondary[${ra.attribute_id.replace(/^id\.attribute\./, '')}]`, `${ra.value}:9999`);
+          // No server-side roll filter — match the cheapest 50 client-side.
+          const p = new URLSearchParams({ item_id: itemId, limit: '50', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
           const r = await fetch(`/api/ddb/v2/market?${p}`);
           return r.ok ? r.json() : null;
         })(),
       ]);
+      const wanted = rolls.map(ra => [ra.attribute_id.replace(/^id\.attribute\./, ''), ra.value] as [string, number]);
+      const matchListing = (m?.body || []).find((l: any) => {
+        const attrs = l.attributes || {};
+        return wanted.every(([s, v]) =>
+          Object.keys(attrs).some(k => (k === s || k.endsWith('_' + s)) && (attrs[k] ?? -Infinity) >= v));
+      });
       const sales = (pc?.body?.similar_sales || []).map((s: any) => s.price).filter((p: any) => typeof p === 'number' && p > 0);
       const piece: Piece = {
         archetype: draft.archetype, rarity: draft.rarity, itemId,
         rolls, availAttrs: draft.availAttrs, numSecondary: draft.numSecondary,
         fairValue: pc?.body?.valuation?.fair_value ?? null,
-        lowestAsk: m?.body?.[0]?.price ?? null,
+        lowestAsk: matchListing?.price ?? null,
         patientValue: sales.length ? sales.reduce((a: number, b: number) => a + b, 0) / sales.length : null,
       };
       setKit(k => {

@@ -13,13 +13,17 @@ export async function GET(req: NextRequest) {
     if (!ids.length) return NextResponse.json({ body: {} });
     const db = (env as any).DB;
     const since = Date.now() - 30 * 86400e3;
-    const ph = ids.map(() => '?').join(',');
-    const { results } = await db.prepare(
-      `SELECT item_id, ts, fair, ask FROM craft_snapshots WHERE item_id IN (${ph}) AND ts >= ? ORDER BY ts ASC`
-    ).bind(...ids, since).all();
     const out: Record<string, [number, number | null, number | null][]> = {};
-    for (const r of (results || []) as any[]) {
-      (out[r.item_id] ||= []).push([r.ts, r.fair ?? null, r.ask ?? null]);
+    // D1 caps bound parameters at 100 per query — chunk the id list.
+    for (let i = 0; i < ids.length; i += 90) {
+      const chunk = ids.slice(i, i + 90);
+      const ph = chunk.map(() => '?').join(',');
+      const { results } = await db.prepare(
+        `SELECT item_id, ts, fair, ask FROM craft_snapshots WHERE item_id IN (${ph}) AND ts >= ? ORDER BY ts ASC`
+      ).bind(...chunk, since).all();
+      for (const r of (results || []) as any[]) {
+        (out[r.item_id] ||= []).push([r.ts, r.fair ?? null, r.ask ?? null]);
+      }
     }
     return NextResponse.json({ body: out }, { headers: { 'cache-control': 'public, max-age=300' } });
   } catch {

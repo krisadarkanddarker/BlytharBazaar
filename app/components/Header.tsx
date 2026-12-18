@@ -75,19 +75,27 @@ export default function Header() {
         let hit = false;
         for (const w of watch) {
           if (w.target == null) continue;
-          const params = new URLSearchParams({ item_id: w.itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
-          for (const [slug, val] of Object.entries(w.attrs || {})) params.set(`secondary[${slug}]`, `${val}:9999`);
+          // The market API only supports exact-match attribute filters, so we
+          // pull the cheapest listings and match rolled stats client-side —
+          // same approach as the home page watchlist.
+          const params = new URLSearchParams({ item_id: w.itemId, limit: '50', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
           const r = await fetch(`/api/ddb/v2/market?${params}`);
           if (!r.ok) continue;
           const d = await r.json();
-          const p = d.body?.[0]?.price;
+          const wanted = Object.entries(w.attrs || {});
+          const match = (d.body || []).find((l: any) => {
+            const attrs = l.attributes || {};
+            return wanted.every(([slug, val]: [string, any]) =>
+              Object.keys(attrs).some(k => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
+          });
+          const p = match?.price;
           if (p != null && p <= w.target) { hit = true; break; }
         }
         if (!cancelled) setHasAlert(hit);
       } catch { /* ignore */ }
     };
     check();
-    const t = setInterval(check, 30000);
+    const t = setInterval(check, 60000);
     const onChange = () => check();
     window.addEventListener('watchlist-changed', onChange);
     return () => { cancelled = true; clearInterval(t); window.removeEventListener('watchlist-changed', onChange); };

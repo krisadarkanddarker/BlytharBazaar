@@ -387,11 +387,10 @@ export default function Home() {
       }
       if (f.rarity) params.set('rarity', f.rarity);
       if (f.slot) params.set('slot_type', f.slot.replace(' ', '_'));
-      // Attribute presence filters: broad range matches any rolled value
+      // Attribute presence filters: primary ranges work server-side; the
+      // market API has no secondary-stat filter (any secondary[...] param
+      // returns zero results), so those are applied client-side below.
       if (f.primaryAttr) params.set(`primary[${f.primaryAttr}]`, '-9999:9999');
-      for (const attr of f.secondaryAttrs) {
-        params.set(`secondary[${attr}]`, '-9999:9999');
-      }
 
       const response = await fetch(`/api/ddb/v2/market?${params}`);
 
@@ -413,6 +412,13 @@ export default function Home() {
       if (f.itemClass && classItems[f.itemClass]) {
         const allowed = classItems[f.itemClass];
         body = body.filter(l => allowed.has(l.archetype || ''));
+      }
+      // Secondary-stat presence filters (client-side — see note above)
+      if (f.secondaryAttrs.length) {
+        body = body.filter(l => {
+          const attrs = (l as any).attributes || {};
+          return f.secondaryAttrs.every(a => attrs[`secondary_${a}`] != null);
+        });
       }
 
       setListings(body);
