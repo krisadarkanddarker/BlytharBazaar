@@ -237,6 +237,14 @@ export const RELEASES: Release[] = [
 export const BULLETIN: BulletinPost[] = [
   {
     date: '2026-12-18',
+    tag: 'News',
+    title: 'Copy trade chat messages',
+    body: 'Every Live Trade Chat message now has a Copy button — grab a seller\'s message or item list in one click.',
+    href: '/trade-chat',
+    cta: 'Open trade chat',
+  },
+  {
+    date: '2026-12-18',
     tag: 'Patch Notes',
     title: 'Update 2.1 is here',
     body: 'Craft alerts, the Quest Log, Discord bot linking, watchlist sounds and a round of fixes. Read the patch notes.',

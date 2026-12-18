@@ -81,6 +81,13 @@ export default function TradeChat() {
   useEffect(() => onScrollStart(() => setTip(null)), []);
   const seenIds = useRef<Set<number>>(new Set());
   const [newIds, setNewIds] = useState<Set<number>>(new Set());
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const copyMessage = (msg: ChatMessage) => {
+    const text = `${msg.sender}: ${msg.message}`;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedId(msg.id);
+    setTimeout(() => setCopiedId(c => (c === msg.id ? null : c)), 1500);
+  };
   // Re-render when the shared cache populates
   useEffect(() => subscribeCache(() => forceRender(n => n + 1)), []);
   const itemInfo = (id: string) => getCachedItem(id);
@@ -304,6 +311,13 @@ export default function TradeChat() {
                     <span className="text-green-400 text-xs font-bold" title="Verified character">✓ Verified</span>
                   )}
                   <span className="text-[#9fb0a3] text-xs">{formatTime(msg.timestamp)}</span>
+                  <button
+                    onClick={() => copyMessage(msg)}
+                    title="Copy message"
+                    className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors ${copiedId === msg.id ? 'text-green-300 border-green-400/40' : 'text-white/30 border-white/10 hover:text-white/70 hover:border-white/30'}`}
+                  >
+                    {copiedId === msg.id ? 'Copied' : 'Copy'}
+                  </button>
                 </div>
                 <p className="text-white/90 whitespace-pre-wrap">{renderMessage(msg)}</p>
               </div>
