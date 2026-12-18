@@ -857,6 +857,15 @@ export default function KitBuilder() {
           >
             {copied ? 'Copied!' : 'Copy Kit URL'}
           </button>
+          <button
+            onClick={() => {
+              const enc = new URLSearchParams(window.location.search).get('kit');
+              if (enc) window.location.href = `/sim?kit=${encodeURIComponent(enc)}`;
+            }}
+            className="mt-3 ml-2 px-4 py-1.5 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-sm font-bold hover:bg-[#8f9cf5]/20 transition-colors"
+          >
+            Simulate
+          </button>
           {me && (
             <button
               onClick={saveKit}

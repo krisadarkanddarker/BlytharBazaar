@@ -218,6 +218,9 @@ function MonsterDetail({ group, onClose }: { group: MonsterGroup; onClose: () =>
                 {CLASS_LABEL[m?.class_type] || m?.class_type}{m?.grade_type ? ` · ${GRADE_LABEL[m.grade_type] || m.grade_type}` : ''}
                 {m?.character_types?.length ? ` · ${m.character_types.join(', ')}` : ''}
               </p>
+              <a href={`/sim?mob=${encodeURIComponent(variantId)}`} className="inline-block mt-1 px-2.5 py-1 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-[11px] font-bold hover:bg-[#8f9cf5]/20 transition-colors">
+                Simulate fight →
+              </a>
             </div>
           </div>
           <button onClick={onClose} className="text-white/50 hover:text-white text-2xl leading-none" aria-label="Close">×</button>

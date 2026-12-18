@@ -75,6 +75,36 @@ export function loadQuests(onProgress?: (done: number, total: number) => void): 
 }
 
 // ---------- merchants ----------
+// DarkerDB never sets is_daily — cadence lives in the quest id
+// (<merchant>_daily_NN, _weekly_NN, _seasonal_NN). The Dealmaker's quests
+// are the daily-rotation pool and carry no marker.
+export type QuestCadence = 'daily' | 'weekly' | 'seasonal' | 'quest';
+
+export function questCadence(q: Quest): QuestCadence {
+  const slug = (q.id || '').replace(/^id\.quest\./, '');
+  if (/_weekly_\d+$/.test(slug)) return 'weekly';
+  if (/_daily_\d+$/.test(slug) || slug.startsWith('dealmaker_')) return 'daily';
+  if (/_seasonal_\d+$/.test(slug)) return 'seasonal';
+  return 'quest';
+}
+export const isDaily = (q: Quest) => questCadence(q) === 'daily';
+export const isWeekly = (q: Quest) => questCadence(q) === 'weekly';
+
+// Event merchants not currently in the game. Nicholas (Nick) is the only
+// seasonal merchant around right now — hide everyone else and their
+// quests until their event returns.
+export const ACTIVE_SEASONAL_MERCHANT = 'id.merchant.nicholas';
+const OFFSEASON_MERCHANTS = new Set([
+  'id.merchant.krampus', 'id.merchant.valentine', 'id.merchant.pumpkin_man',
+  'id.merchant.nightmare_mummy', 'id.merchant.skeleton_footman', 'id.merchant.cockatrice',
+]);
+
+// Quests to hide entirely: seasonal-cadence quests (event content) and
+// everything from merchants whose event isn't running.
+export function isHiddenQuest(q: Quest, merchants: Merchant[]): boolean {
+  if (questCadence(q) === 'seasonal' && questMerchantId(q, merchants) !== ACTIVE_SEASONAL_MERCHANT) return true;
+  return OFFSEASON_MERCHANTS.has(questMerchantId(q, merchants));
+}
 
 export type Merchant = { id: string; name: string; icon_url?: string; display_order?: number };
 

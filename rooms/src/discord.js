@@ -132,6 +132,48 @@ async function apiDiscordTrades(env) {
   return json({ trades: results || [] });
 }
 
+// POST /api/discord/rep?key=… — bot pushes trade reputation scores.
+// Body: { entries: { discord_id: { rep, votes } } }
+async function apiDiscordRep(req, env, url) {
+  const key = url.searchParams.get('key') || '';
+  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  const b = await readJson(req);
+  const entries = b.entries && typeof b.entries === 'object' ? b.entries : {};
+  const now = Date.now();
+  const stmt = env.DB.prepare(`INSERT INTO discord_rep (discord_id, rep, votes, updated_at) VALUES (?,?,?,?)
+    ON CONFLICT(discord_id) DO UPDATE SET rep = excluded.rep, votes = excluded.votes, updated_at = excluded.updated_at`);
+  let n = 0;
+  for (const [id, e] of Object.entries(entries).slice(0, 500)) {
+    if (!/^\d{5,25}$/.test(id)) continue;
+    await stmt.bind(id, Math.round(Number(e?.rep) || 0), Math.round(Number(e?.votes) || 0), now).run();
+    n++;
+  }
+  return json({ ok: true, updated: n });
+}
+
+// POST /api/discord/verify?key=… — bot checks if a Discord user is linked to
+// a site account. Body: { discord_id } → { linked, name }
+async function apiDiscordVerify(req, env, url) {
+  const key = url.searchParams.get('key') || '';
+  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  const b = await readJson(req);
+  const discordId = String(b.discord_id || '');
+  if (!/^\d{5,25}$/.test(discordId)) return fail('Invalid Discord id.', 400);
+  const u = await env.DB.prepare('SELECT display_name FROM users WHERE discord_id = ?').bind(discordId).first();
+  return json({ linked: !!u, name: u?.display_name || null });
+}
+
+// GET /api/discord/linked?key=… — bot sweep: all linked discord_ids + display
+// names, so it can verify members who linked without running /verify.
+async function apiDiscordLinked(env, url) {
+  const key = url.searchParams.get('key') || '';
+  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  const { results } = await env.DB.prepare(
+    'SELECT discord_id AS id, display_name AS name FROM users WHERE discord_id IS NOT NULL LIMIT 2000'
+  ).all();
+  return json({ members: results || [] });
+}
+
 // GET /api/discord/feed?key=… — bot-only poll of recent personal alerts.
 // Returns notifications for users who linked Discord, with discord_id so the
 // bot can DM them. Shared-secret auth via DISCORD_FEED_KEY.
@@ -157,6 +199,9 @@ export async function discordRoutes(req, env, ctx, url, path) {
   if (path === '/api/discord/announce' && m === 'POST') return apiDiscordAnnounce(req, env, url);
   if (path === '/api/discord/trade' && m === 'POST') return apiDiscordTrade(req, env, url);
   if (path === '/api/discord/trades' && m === 'GET') return apiDiscordTrades(env);
+  if (path === '/api/discord/rep' && m === 'POST') return apiDiscordRep(req, env, url);
+  if (path === '/api/discord/verify' && m === 'POST') return apiDiscordVerify(req, env, url);
+  if (path === '/api/discord/linked' && m === 'GET') return apiDiscordLinked(env, url);
   if (path === '/api/discord/announcements' && m === 'GET') return apiDiscordAnnouncements(env, ctx);
   if (path === '/api/discord/announcements/delete' && m === 'POST') return apiDiscordAnnouncementDelete(req, env, ctx);
   if ((p = path.match(/^\/api\/discord\/unlink$/)) && m === 'POST') {

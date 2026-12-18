@@ -249,7 +249,7 @@ load();`;
 
 // Public profile: what other players see. Never shows email, sign-in method, screenshots or room codes.
 export async function profilePage(env, ctx, id) {
-  const u = await env.DB.prepare('SELECT id, display_name, region, about, discord_name, created_at, avatar_updated FROM users WHERE id = ?').bind(id).first();
+  const u = await env.DB.prepare('SELECT id, display_name, region, about, discord_id, discord_name, created_at, avatar_updated FROM users WHERE id = ?').bind(id).first();
   if (!u) return notFoundPage(env, ctx);
   const sNow = season(env);
   const [chars, hosted, joined, rating, hostedRooms, joinedRooms] = await Promise.all([
@@ -262,6 +262,9 @@ export async function profilePage(env, ctx, id) {
       WHERE s.user_id = ? AND s.status IN ('in','confirmed') ORDER BY s.created_at DESC LIMIT 50`).bind(id).all()
   ]);
   const list = chars.results || [];
+  const discordRep = u.discord_id
+    ? await env.DB.prepare('SELECT rep, votes FROM discord_rep WHERE discord_id = ?').bind(u.discord_id).first()
+    : null;
   const own = ctx.user?.id === u.id;
   const blocked = ctx.user && !own
     ? await env.DB.prepare('SELECT 1 FROM user_blocks WHERE user_id = ? AND blocked_id = ?').bind(ctx.user.id, u.id).first()
@@ -289,7 +292,7 @@ export async function profilePage(env, ctx, id) {
 ${avatar}
 <div style="display:flex;flex-direction:column;gap:6px"><h1 style="margin:0">${esc(u.display_name || 'Player')}${list.length ? '<span class="verified" style="font-size:20px">✓ Verified</span>' : ''}</h1>
 <p class="lead" style="margin:0">${u.region ? esc(u.region) + ' · ' : ''}Member since ${esc(since)}</p>
-${u.discord_name ? `<p style="margin:0;color:#c9c3b0;font-size:15px">Discord: <span style="color:#f3ead2">@${esc(u.discord_name)}</span></p>` : ''}</div></div></div>
+${u.discord_name ? `<p style="margin:0;color:#c9c3b0;font-size:15px">Discord: <span style="color:#f3ead2">@${esc(u.discord_name)}</span>${discordRep ? ` <span style="color:#e8c35a;font-weight:700">· Trade rep ${discordRep.rep > 0 ? '+' : ''}${discordRep.rep}</span> <span class="muted small">(${discordRep.votes} vote${discordRep.votes === 1 ? '' : 's'})</span>` : ''}</p>` : ''}</div></div></div>
 ${u.about ? `<section class="panel" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">About</h2><p style="margin:0;line-height:1.5;color:#f3ead2">${esc(u.about)}</p></section>` : ''}
 ${own ? `<div class="panel row" style="justify-content:space-between"><span>This is how other players see you.</span><a href="${ctx.base}/account">Edit on your account page</a></div>`
 : `<div class="panel row" style="justify-content:flex-end;gap:14px;flex-wrap:wrap"><button class="linkbtn" id="repbtn" type="button">Report ${esc(u.display_name || 'player')}</button>${ctx.user ? `<button class="linkbtn" id="blkbtn" type="button" data-blocked="${blocked ? '1' : ''}">${blocked ? 'Unblock ' + esc(u.display_name || 'player') : 'Block ' + esc(u.display_name || 'player')}</button>` : ''}</div>`}

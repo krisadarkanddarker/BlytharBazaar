@@ -10,6 +10,7 @@ import {
   toggleObjective, questProgress,
   allDungeons, dungeonInfo, type Quest, type QuestProgress,
   loadMerchants, questMerchantId, merchantName, OTHER_MERCHANT, type Merchant,
+  isDaily, isWeekly, isHiddenQuest,
   buildQuestGraph, prereqChain, dependents, questState, unlockOrder,
   completeWithPrereqs, uncompleteWithDependents, type QuestState,
 } from '../lib/quests';
@@ -21,11 +22,12 @@ const TYPE_LABEL: Record<string, string> = {
   kill: 'Kill', props: 'Interact', survive: 'Survive',
 };
 
-function Badge({ children, tone = 'gold' }: { children: React.ReactNode; tone?: 'gold' | 'green' | 'red' | 'dim' }) {
+function Badge({ children, tone = 'gold' }: { children: React.ReactNode; tone?: 'gold' | 'green' | 'red' | 'blue' | 'dim' }) {
   const cls = {
     gold: 'bg-[#e6c65a]/15 text-[#e8c35a] border-[#e6c65a]/40',
     green: 'bg-green-500/15 text-green-300 border-green-500/40',
     red: 'bg-red-500/15 text-red-300 border-red-500/40',
+    blue: 'bg-[#8f9cf5]/15 text-[#b9c2ff] border-[#8f9cf5]/40',
     dim: 'bg-white/5 text-white/60 border-white/20',
   }[tone];
   return <span className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded border ${cls}`}>{children}</span>;
@@ -60,7 +62,7 @@ export default function QuestsPage() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [log, setLog] = useState<QuestProgress>({});
-  const [tab, setTab] = useState<'quests' | 'dailies' | 'progress'>('quests');
+  const [tab, setTab] = useState<'quests' | 'dailies' | 'progress'>('progress');
   const [q, setQ] = useState('');
   const [dungeon, setDungeon] = useState('');
   const [otype, setOtype] = useState('');
@@ -110,8 +112,9 @@ export default function QuestsPage() {
     const count = new Map<string, { quests: number; dailies: number; done: number }>();
     for (const quest of quests || []) {
       const id = questMerchant.get(quest.id) || OTHER_MERCHANT;
+      if (isHiddenQuest(quest, merchants)) continue;
       const c = count.get(id) || { quests: 0, dailies: 0, done: 0 };
-      if (quest.is_daily) c.dailies++; else { c.quests++; if (log[quest.id]?.d) c.done++; }
+      if (isDaily(quest) || isWeekly(quest)) c.dailies++; else { c.quests++; if (log[quest.id]?.d) c.done++; }
       count.set(id, c);
     }
     const orderOf = (id: string) => id === OTHER_MERCHANT ? 1e9 : (merchants.find(m => m.id === id)?.display_order ?? 1e8);
@@ -141,8 +144,9 @@ export default function QuestsPage() {
     if (!quests) return [];
     const term = q.trim().toLowerCase();
     return quests.filter(quest => {
-      if (tab === 'dailies' && !quest.is_daily) return false;
-      if (tab === 'quests' && quest.is_daily) return false;
+      if (isHiddenQuest(quest, merchants)) return false;
+      if (tab === 'dailies' && !isDaily(quest) && !isWeekly(quest)) return false;
+      if (tab === 'quests' && (isDaily(quest) || isWeekly(quest))) return false;
       if (!showDone && log[quest.id]?.d) return false;
       if (merchant && mOf(quest) !== merchant) return false;
       if (dungeon && !(quest.objectives || []).some(o => (o.dungeon_tags || []).includes(dungeon))) return false;
@@ -173,7 +177,7 @@ export default function QuestsPage() {
 
   // My Progress: story quests only (dailies reset and sit in their own tab).
   const progressQuests = useMemo(
-    () => (quests || []).filter(qs => !qs.is_daily && (!merchant || mOf(qs) === merchant)),
+    () => (quests || []).filter(qs => !isDaily(qs) && !isWeekly(qs) && !isHiddenQuest(qs, merchants) && (!merchant || mOf(qs) === merchant)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [quests, merchant, questMerchant],
   );
@@ -214,7 +218,7 @@ export default function QuestsPage() {
 
         {/* Tabs */}
         <div className="flex items-center gap-1 mb-4 justify-center">
-          {([['quests', 'Quests'], ['dailies', 'Dailies'], ['progress', 'My Progress']] as const).map(([k, label]) => (
+          {([['progress', 'My Progress'], ['quests', 'Quests'], ['dailies', 'Dailies & Weeklies']] as const).map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)}
               className={`px-4 py-1.5 rounded-md text-sm font-bold transition-colors ${tab === k ? 'bg-[#e6c65a]/15 text-[#e8c35a] border border-[#e6c65a]/40' : 'text-white/60 border border-transparent hover:text-white/90'}`}>
               {label}
@@ -300,8 +304,9 @@ export default function QuestsPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <p className={`font-bold text-[#f3ecd0] group-hover:text-[#e8c35a] transition-colors ${st?.d ? 'line-through opacity-60' : ''}`}>{quest.title}</p>
-                              {quest.is_daily && <Badge tone="green">Daily</Badge>}
-                              {quest.is_repeatable && !quest.is_daily && <Badge tone="dim">Repeatable</Badge>}
+                              {isDaily(quest) && <Badge tone="green">Daily</Badge>}
+                              {isWeekly(quest) && <Badge tone="blue">Weekly</Badge>}
+                              {quest.is_repeatable && !isDaily(quest) && !isWeekly(quest) && <Badge tone="dim">Repeatable</Badge>}
                               {quest.is_new && <Badge tone="red">New</Badge>}
                               {quest.is_changed && !quest.is_new && <Badge tone="gold">Changed</Badge>}
                             </div>
@@ -465,8 +470,9 @@ export default function QuestsPage() {
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <span className="text-white/50 text-xs">{mName(mOf(open))}</span>
                   <Badge tone={stateOf(open) === 'done' ? 'green' : stateOf(open) === 'available' ? 'gold' : 'dim'}>{STATE_LABEL[stateOf(open)]}</Badge>
-                  {open.is_daily && <Badge tone="green">Daily</Badge>}
-                  {open.is_repeatable && !open.is_daily && <Badge tone="dim">Repeatable</Badge>}
+                  {isDaily(open) && <Badge tone="green">Daily</Badge>}
+                  {isWeekly(open) && <Badge tone="blue">Weekly</Badge>}
+                  {open.is_repeatable && !isDaily(open) && !isWeekly(open) && <Badge tone="dim">Repeatable</Badge>}
                   {open.is_new && <Badge tone="red">New in {open.patch_name || 'latest patch'}</Badge>}
                   {open.is_changed && !open.is_new && <Badge tone="gold">Changed in {open.patch_name || 'latest patch'}</Badge>}
                 </div>

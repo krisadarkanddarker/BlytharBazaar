@@ -132,6 +132,15 @@ export default function CommunityKits() {
     } catch { alert('Could not load that kit — try again.'); }
   };
 
+  const simKit = async (id: string) => {
+    try {
+      const r = await fetch(`/rooms/api/kits/${id}`);
+      const d = r.ok ? await r.json() : null;
+      if (d?.payload) window.location.href = `/sim?kit=${encodeURIComponent(d.payload)}`;
+      else alert('Could not load that kit — try again.');
+    } catch { alert('Could not load that kit — try again.'); }
+  };
+
   const deleteKit = async (k: any) => {
     if (!confirm(`Delete "${k.name}"? This removes it from Community Kits for everyone.`)) return;
     try {
@@ -269,6 +278,7 @@ export default function CommunityKits() {
                   <div className="mt-auto flex gap-2">
                     <button onClick={(e) => { e.stopPropagation(); openPreview(k); }} className="flex-1 px-3 py-1.5 rounded border border-white/20 text-white/70 text-xs font-bold hover:bg-white/10 transition-colors">Preview</button>
                     <button onClick={(e) => { e.stopPropagation(); useKit(k.id); }} className="flex-1 px-3 py-1.5 rounded bg-[#bea8f2]/15 border border-[#bea8f2]/40 text-[#bea8f2] text-xs font-bold hover:bg-[#bea8f2]/25 transition-colors">Use this kit</button>
+                    <button onClick={(e) => { e.stopPropagation(); simKit(k.id); }} className="px-3 py-1.5 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-xs font-bold hover:bg-[#8f9cf5]/20 transition-colors" title="Run this kit in the Combat Sim">Sim</button>
                   </div>
                   {me && k.posterId === me.id && (
                     <div className="flex gap-2">
