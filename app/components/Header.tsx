@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getMe, peekMe } from '../lib/account';
 import { nameClass } from '../lib/names';
 
@@ -30,6 +30,16 @@ export default function Header() {
   const [unread, setUnread] = useState(0);
   // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
   const [me, setMe] = useState<any>(() => peekMe());
+  // Tap-to-open for the account menu: phones have no hover, and iOS doesn't focus a tapped button.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: Event) => { if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menuOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,17 +143,19 @@ export default function Header() {
             )}
             {me !== undefined && (
               me ? (
-                <div className="relative group">
+                <div className="relative group" ref={menuRef}>
                   <button
                     className="flex items-center gap-2 px-3 py-1.5 rounded-md text-[#e6c65a] font-semibold text-[15px] hover:bg-white/5 transition-colors"
                     aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuOpen(o => !o)}
                   >
                     {me.avatarUrl && <img src={me.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover border border-[#e6c65a]/40" />}
                     <span className={`max-w-[34vw] truncate ${nameClass(accountName)}`}>{accountName}</span>
                     <svg className="w-3 h-3 opacity-60 transition-transform group-hover:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                   </button>
                   {/* Hover dropdown — floats over the page, doesn't push content down */}
-                  <div className="hidden group-hover:block group-focus-within:block absolute right-0 top-full pt-1 z-50">
+                  <div className={`${menuOpen ? 'block' : 'hidden'} group-hover:block group-focus-within:block absolute right-0 top-full pt-1 z-50`}>
                   <div className="w-52 rounded-lg bg-[#0f1d15] border border-[#e6c65a]/25 shadow-xl py-1.5" role="menu">
                     <a href={profileUrl} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">View Profile</a>
                     <a href={ACCOUNT_URL} className="block px-4 py-2 text-sm text-white/85 hover:bg-white/5 hover:text-[#e6c65a]">Edit Page</a>
@@ -162,8 +174,8 @@ export default function Header() {
 
         </div>
 
-        {/* Section links row — always visible, scrolls horizontally on narrow screens */}
-        <div className="flex items-center gap-1 px-2 sm:px-3 pb-2 min-h-[34px] overflow-x-auto">
+        {/* Section links row — always visible; wraps onto extra lines on phones so every link shows */}
+        <div className="flex flex-wrap md:flex-nowrap items-center gap-x-1 gap-y-0.5 px-2 sm:px-3 pb-2 min-h-[34px] md:overflow-x-auto">
           {NAV.map((n) => (
             <Link key={n.path} href={n.path} className={linkClass(n.path)}>
               {n.label}

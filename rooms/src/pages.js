@@ -96,6 +96,10 @@ main{animation:rbRise .3s ease both}
 h1,h2,h3{overflow-wrap:anywhere}
 .ligae{background:linear-gradient(90deg,#38bdf8,#22d3ee 45%,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
 @media (max-width:600px){h1{font-size:40px}.wrap{padding:20px 14px 48px}}
+@media (max-width:760px){.nav{flex-wrap:wrap;gap:6px 16px;overflow:visible}.nav a[aria-current]{padding-bottom:2px}}
+.panel,aside,section{min-width:0}
+select,input,textarea{max-width:100%;min-width:0}
+@media (max-width:760px){select,input[type=text],input[type=number],input[type=email],input[type=url],input[type=search],textarea{font-size:16px}}
 `;
 
 function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', turnstile = false }) {

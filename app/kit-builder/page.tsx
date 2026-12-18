@@ -1295,15 +1295,16 @@ export default function KitBuilder() {
                 {bagLayout.overflow > 0 && <span className="text-red-400 text-xs font-bold">{bagLayout.overflow} stack{bagLayout.overflow > 1 ? 's' : ''} don&apos;t fit</span>}
               </div>
               <div className="overflow-x-auto pb-1">
-                <div className="relative border border-white/15 bg-[#07110c]" style={{ width: BAG_COLS * BAG_CELL, height: BAG_ROWS * BAG_CELL }}>
-                  <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${BAG_COLS}, ${BAG_CELL}px)`, gridTemplateRows: `repeat(${BAG_ROWS}, ${BAG_CELL}px)` }}>
+                {/* Full size on wider screens; shrinks to fit a phone instead of scrolling sideways */}
+                <div className="relative border border-white/15 bg-[#07110c]" style={{ width: '100%', maxWidth: BAG_COLS * BAG_CELL, aspectRatio: `${BAG_COLS} / ${BAG_ROWS}` }}>
+                  <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${BAG_COLS}, 1fr)`, gridTemplateRows: `repeat(${BAG_ROWS}, 1fr)` }}>
                     {Array.from({ length: BAG_COLS * BAG_ROWS }).map((_, i) => <div key={i} className="border border-white/5" />)}
                   </div>
                   {bagLayout.placed.map((pl, i) => {
                     const info = getCachedItem(pl.entry.itemId);
                     return (
                       <div key={i} className="absolute border border-[#e6c65a]/40 bg-[#14231a] flex items-center justify-center overflow-hidden"
-                        style={{ left: pl.c * BAG_CELL, top: pl.r * BAG_CELL, width: pl.w * BAG_CELL, height: pl.h * BAG_CELL }}
+                        style={{ left: `${(pl.c / BAG_COLS) * 100}%`, top: `${(pl.r / BAG_ROWS) * 100}%`, width: `${(pl.w / BAG_COLS) * 100}%`, height: `${(pl.h / BAG_ROWS) * 100}%` }}
                         title={`${info?.name || pl.entry.archetype.replace(/^id\.item\./, '').replace(/_/g, ' ')} x${pl.entry.qty}`}>
                         {info?.icon_url && <img src={info.icon_url} className="max-w-full max-h-full object-contain" alt="" />}
                       </div>
