@@ -25,6 +25,9 @@ const ANNOUNCEMENTS = [
   ...RELEASES.map(r => ({ key: r.slug, date: r.date, tag: 'Patch Notes' as const, title: `${r.title} Patch Notes`, body: r.summary, href: `/changelog#${r.slug}`, cta: 'Read the notes', pinned: r.slug === LATEST_RELEASE })),
 ].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date));
 
+const RX_EMOJIS = ['👍', '❤️', '🔥', '💀', '⚔️', '😂', '😮', '🎉'];
+type RxList = { emoji: string; count: number; mine: boolean }[];
+
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
   rare: 'text-blue-300', epic: 'text-purple-300', legendary: 'text-orange-300',
@@ -285,6 +288,70 @@ export default function Home() {
     })),
   ].sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.ts - x.ts).slice(0, 7);
 
+  // Bulletin post reactions (Discord-style, per post key)
+  const [bRx, setBRx] = useState<Record<string, RxList>>({});
+  const [rxOpen, setRxOpen] = useState<string | null>(null);
+  useEffect(() => {
+    const keys = feedAll.map(p => p.key).slice(0, 20);
+    if (!keys.length) return;
+    let cancelled = false;
+    fetch('/rooms/api/bulletin/reactions?keys=' + encodeURIComponent(JSON.stringify(keys)))
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d?.reactions) setBRx(d.reactions); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dcAnn]);
+
+  const toggleRx = async (key: string, emoji: string) => {
+    if (!me) return;
+    try {
+      const r = await fetch('/rooms/api/bulletin/reactions', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, emoji }),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      setBRx(prev => {
+        const full = RX_EMOJIS.map(e => (prev[key] || []).find(x => x.emoji === e) || { emoji: e, count: 0, mine: false });
+        const t = full.find(x => x.emoji === emoji)!;
+        if (d.added) { t.count += 1; t.mine = true; } else { t.count = Math.max(0, t.count - 1); t.mine = false; }
+        return { ...prev, [key]: full };
+      });
+    } catch { /* ignore */ }
+  };
+
+  const rxRow = (key: string) => {
+    const list = (bRx[key] || []).filter(r => r.count > 0);
+    const pill = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-xs leading-5 transition-colors ';
+    return (
+      <div className="flex items-center gap-1.5 pt-1.5 flex-wrap">
+        {list.map(r => (
+          <button
+            key={r.emoji}
+            onClick={() => toggleRx(key, r.emoji)}
+            title={me ? 'Toggle reaction' : 'Sign in to react'}
+            className={pill + (r.mine ? 'border-[#e6c65a]/70 bg-[#e6c65a]/15 text-[#f3dc8a]' : 'border-white/15 bg-white/5 text-white/70 hover:border-white/30')}
+          >{r.emoji}{r.count > 1 ? ` ${r.count}` : ''}</button>
+        ))}
+        {me && (rxOpen === key ? (
+          RX_EMOJIS.map(e => (
+            <button
+              key={e}
+              onClick={() => { toggleRx(key, e); setRxOpen(null); }}
+              className={pill + 'border-white/15 bg-white/5 text-base hover:border-[#e6c65a]/50 hover:bg-[#e6c65a]/10'}
+            >{e}</button>
+          ))
+        ) : (
+          <button
+            onClick={() => setRxOpen(key)}
+            title="Add reaction"
+            className={pill + 'border-dashed border-white/20 text-white/40 hover:border-[#e6c65a]/50 hover:text-[#e6c65a]'}
+          >☺</button>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen p-8 relative">
       {/* Floating gold particles */}
@@ -503,8 +570,8 @@ export default function Home() {
             </div>
           </div>
           <div className="divide-y divide-white/10">
-            {feedAll.map(post => post.key.startsWith('dc-') ? (
-              <div key={post.key} className="flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
+            {feedAll.map(post => (<div key={post.key}>{post.key.startsWith('dc-') ? (
+              <div className="flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
                 <div className="shrink-0 w-20 sm:w-24 pt-0.5">
                   <span className="inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-green-500/20 text-green-300">{post.tag}</span>
                   <time dateTime={post.date || new Date(post.ts).toISOString().slice(0, 10)} className="block mt-1 text-white/40 text-[11px] leading-tight">{post.date ? formatNoteDate(post.date) : new Date(post.ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</time>
@@ -533,7 +600,7 @@ export default function Home() {
                 )}
               </div>
             ) : (
-              <Link key={post.key} href={post.href} className="group flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
+              <Link href={post.href} className="group flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
                 <div className="shrink-0 w-20 sm:w-24 pt-0.5">
                   <span className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${post.tag === 'Patch Notes' ? 'bg-[#e6c65a]/20 text-[#f3dc8a]' : 'bg-green-500/20 text-green-300'}`}>{post.tag}</span>
                   {post.pinned && <span className="block mt-1 text-[10px] font-bold uppercase text-[#8f9cf5]">Pinned</span>}
@@ -557,7 +624,9 @@ export default function Home() {
                 )}
                 <span className="shrink-0 self-center text-[#e6c65a]/60 group-hover:text-[#e6c65a] group-hover:translate-x-0.5 transition-all text-sm" aria-hidden="true">→</span>
               </Link>
-            ))}
+            )}
+            {rxRow(post.key)}
+          </div>))}
           </div>
         </section>
 

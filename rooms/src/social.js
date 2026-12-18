@@ -182,6 +182,63 @@ async function apiReactionsToggle(req, env, ctx, userId) {
   return json({ ok: true, added: true });
 }
 
+// ---- Bulletin post reactions ---------------------------------------------
+// Same emoji set as profile reactions, keyed by the bulletin post's key
+// (bulletin title, release slug, or 'dc-' + discord id).
+
+const BULLETIN_KEY_MAX = 200;
+
+function cleanPostKey(v) {
+  const s = String(v || '').trim().slice(0, BULLETIN_KEY_MAX);
+  if (!s || /[\u0000-\u001f]/.test(s)) return null;
+  return s;
+}
+
+async function bulletinReactionsFor(env, userId, keys) {
+  if (!keys.length) return {};
+  const ph = keys.map(() => '?').join(',');
+  const { results } = await env.DB.prepare(`SELECT post_key, emoji, COUNT(*) AS n, SUM(reactor_user_id = ?) AS mine
+    FROM bulletin_reactions WHERE post_key IN (${ph}) GROUP BY post_key, emoji`).bind(userId || '', ...keys).all();
+  const byPost = new Map();
+  for (const r of results || []) {
+    if (!byPost.has(r.post_key)) byPost.set(r.post_key, new Map());
+    byPost.get(r.post_key).set(r.emoji, r);
+  }
+  const out = {};
+  for (const k of keys) {
+    const m = byPost.get(k) || new Map();
+    out[k] = REACTION_EMOJIS.map((emoji) => ({ emoji, count: m.get(emoji)?.n || 0, mine: !!m.get(emoji)?.mine }));
+  }
+  return out;
+}
+
+async function apiBulletinReactionsGet(env, ctx, url) {
+  let keys;
+  try { keys = JSON.parse(url.searchParams.get('keys') || '[]'); } catch { keys = []; }
+  if (!Array.isArray(keys)) keys = [];
+  keys = [...new Set(keys.map(cleanPostKey).filter(Boolean))].slice(0, 20);
+  return json({ reactions: await bulletinReactionsFor(env, ctx.user?.id || '', keys) });
+}
+
+async function apiBulletinReactionsToggle(req, env, ctx) {
+  needUser(ctx);
+  const ip = await ipHash(req, env);
+  if (await rateLimited(env, ip, 'bulreaction', 300, 60 * 60 * 1000)) throw new UserError('Slow down a little.', 429);
+  const b = await readJson(req);
+  const key = cleanPostKey(b.key);
+  const emoji = String(b.emoji || '');
+  if (!key) throw new UserError('Invalid post.');
+  if (!REACTION_EMOJIS.includes(emoji)) throw new UserError('Pick a reaction.');
+  const existing = await env.DB.prepare('SELECT 1 FROM bulletin_reactions WHERE post_key = ? AND reactor_user_id = ? AND emoji = ?').bind(key, ctx.user.id, emoji).first();
+  if (existing) {
+    await env.DB.prepare('DELETE FROM bulletin_reactions WHERE post_key = ? AND reactor_user_id = ? AND emoji = ?').bind(key, ctx.user.id, emoji).run();
+    return json({ ok: true, added: false });
+  }
+  await env.DB.prepare('INSERT OR IGNORE INTO bulletin_reactions (post_key, reactor_user_id, emoji, created_at) VALUES (?,?,?,?)')
+    .bind(key, ctx.user.id, emoji, Date.now()).run();
+  return json({ ok: true, added: true });
+}
+
 // ---- Reports ------------------------------------------------------------
 
 // One endpoint for typed reports: room reports also feed the hide counter,
@@ -333,6 +390,8 @@ export async function socialRoutes(req, env, ctx, url, path) {
   if ((p = path.match(/^\/api\/users\/([A-Za-z0-9_-]+)\/comments$/)) && (m === 'GET' || m === 'POST')) return m === 'GET' ? apiCommentsGet(env, ctx, p[1]) : apiCommentsPost(req, env, ctx, p[1]);
   if ((p = path.match(/^\/api\/comments\/(\d+)$/)) && m === 'DELETE') return apiCommentDelete(env, ctx, Number(p[1]));
   if ((p = path.match(/^\/api\/users\/([A-Za-z0-9_-]+)\/reactions$/)) && (m === 'GET' || m === 'POST')) return m === 'GET' ? apiReactionsGet(env, ctx, p[1]) : apiReactionsToggle(req, env, ctx, p[1]);
+  if (path === '/api/bulletin/reactions' && m === 'GET') return apiBulletinReactionsGet(env, ctx, url);
+  if (path === '/api/bulletin/reactions' && m === 'POST') return apiBulletinReactionsToggle(req, env, ctx);
   if (path === '/api/reports' && m === 'POST') return apiReport(req, env, ctx);
   if (path === '/api/admin/reports' && m === 'GET') return apiAdminReportsGet(env, ctx);
   if ((p = path.match(/^\/api\/admin\/reports\/([\w-]{8,40})\/(actioned|dismissed)$/)) && m === 'POST') return apiAdminReportAction(env, ctx, p[1], p[2]);
