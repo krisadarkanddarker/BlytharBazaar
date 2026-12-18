@@ -578,7 +578,9 @@ export default function Home() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-white font-bold leading-snug">{post.title}</p>
-                  <p className="text-white/70 text-sm mt-1 leading-relaxed whitespace-pre-line">{post.body}</p>
+                  <Link href={post.href} className="block hover:opacity-90 transition-opacity">
+                    <p className="text-white/70 text-sm mt-1 leading-relaxed whitespace-pre-line line-clamp-4">{post.body}</p>
+                  </Link>
                   {post.image && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={post.image} alt="" loading="lazy" className="mt-2 max-h-56 rounded-lg border border-white/10 object-cover" />
