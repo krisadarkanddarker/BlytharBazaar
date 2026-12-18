@@ -3,7 +3,7 @@ import Header from '../components/Header';
 
 export const metadata: Metadata = {
   title: 'About - Blythar Bazaar',
-  description: 'About Krisa and Blythar Bazaar — a free fan companion for Dark and Darker.',
+  description: 'About Krisa and Blythar Bazaar, a free fan companion for Dark and Darker.',
 };
 
 const serif = "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif";
@@ -12,15 +12,15 @@ const KRISA_AVATAR = '/rooms/api/avatar/HYmOt8cegF881vI3?v=1797552829604';
 const DND_SITE = 'https://www.darkanddarker.com/';
 
 const FEATURES = [
-  { title: 'Live Market', href: '/market', body: 'Every active marketplace listing, searchable by item, rarity, slot and rolled stats — plus Discord player trades.' },
+  { title: 'Live Market', href: '/market', body: 'Every active marketplace listing, searchable by item, rarity, slot and rolled stats, plus Discord player trades.' },
   { title: 'Live Trade Chat', href: '/trade-chat', body: 'What players are buying and selling right now, with item tooltips and one-click price checks.' },
   { title: 'Item Check', href: '/item-check', body: 'Price-check any roll, browse sale history and sparkline trends, and watch items with target-price alerts.' },
   { title: 'Quest Log', href: '/quests', body: 'Every quest objective and reward, filterable by merchant, with unlock chains and links into the map, compendium and market.' },
-  { title: 'Kits', href: '/kits', body: 'Player-built gear loadouts you can copy, rate and share — including community kit creation tools.' },
-  { title: 'Map', href: '/map', body: 'Every room on a floor at once — spawn filters, monster and chest odds, pins you can share with friends.' },
+  { title: 'Kits', href: '/kits', body: 'Player-built gear loadouts you can copy, rate and share, including community kit creation tools.' },
+  { title: 'Map', href: '/map', body: 'Every room on a floor at once: spawn filters, monster and chest odds, pins you can share with friends.' },
   { title: 'Compendium', href: '/compendium', body: 'Every monster, boss, container and drop source with stats, loot tables and 3D models.' },
   { title: 'Crafting', href: '/crafting', body: 'All merchant recipes priced against live market values, profit-ranked, with craft alerts when margins flip.' },
-  { title: 'Rooms', href: '/rooms', body: 'The Room Board — find players to run dungeons with, with verified characters, host ratings and room chat.' },
+  { title: 'Rooms', href: '/rooms', body: 'The Room Board: find players to run dungeons with, with verified characters, host ratings and room chat.' },
 ];
 
 export default function AboutPage() {
@@ -41,13 +41,13 @@ export default function AboutPage() {
             className="mx-auto mb-5 w-32 h-32 sm:w-40 sm:h-40 rounded-full object-cover border-2 border-[#e6c65a]/50 shadow-xl"
           />
           <p className="text-[#d8d2bd] leading-relaxed max-w-2xl mx-auto">
-            Welcome to Blythar Bazaar — I am <a href={KRISA_PROFILE} className="text-[#e6c65a] font-semibold hover:underline">Krisa</a>, the creator of this website.
+            Welcome to Blythar Bazaar! I am <a href={KRISA_PROFILE} className="text-[#e6c65a] font-semibold hover:underline">Krisa</a>, the creator of this website.
             I am a Knight, Warden, and IRONGUARD member for <a href={DND_SITE} target="_blank" rel="noopener noreferrer" className="text-[#e6c65a] font-semibold hover:underline">Dark and Darker</a>, and a longtime fan of this game.
           </p>
           <p className="text-[#d8d2bd] leading-relaxed max-w-2xl mx-auto mt-4">
             Blythar Bazaar is a fan-made companion for <a href={DND_SITE} target="_blank" rel="noopener noreferrer" className="text-[#f3ecd0] font-semibold hover:underline">Dark and Darker</a>.
             It gathers live market prices, item data, dungeon maps, crafting recipes and quest information into one place,
-            so you can price a roll, plan a run, or work out whether a craft is worth your time — before you delve into the dungeon.
+            so you can price a roll, plan a run, or work out whether a craft is worth your time before you delve into the dungeon.
           </p>
           <p className="text-[#f3ecd0] font-semibold mt-4">
             My goal is to provide vital information to the game in a convenient and visually appealing way.
@@ -61,7 +61,7 @@ export default function AboutPage() {
           >
             💬 Join our Discord server
           </a>
-          <p className="text-white/40 text-xs mt-3">Trade chat, LFG, and the Skeleton Merchant bot — link your account on your profile page to get watchlist and craft alerts as DMs.</p>
+          <p className="text-white/40 text-xs mt-3">Trade chat, LFG, and the Skeleton Merchant bot. Link your account on your profile page to get watchlist and craft alerts as DMs.</p>
         </section>
 
         <section className="bb-panel rounded-xl shadow-2xl p-5 sm:p-8">
@@ -75,7 +75,7 @@ export default function AboutPage() {
             ))}
           </div>
           <p className="text-white/40 text-xs text-center mt-6">
-            Unofficial fan project — not affiliated with Ironmace. Data via DarkerDB; prices are estimates.
+            Unofficial fan project, not affiliated with Ironmace. Data via DarkerDB; prices are estimates.
           </p>
         </section>
       </div>
