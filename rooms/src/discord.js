@@ -55,7 +55,8 @@ async function apiDiscordAnnounce(req, env, url) {
   const imageUrl = /^https:\/\//.test(image) ? image.slice(0, 500) : null;
   const link = String(b.link || '').trim();
   const linkUrl = /^https:\/\//.test(link) ? link.slice(0, 500) : null;
-  await env.DB.prepare('INSERT OR IGNORE INTO discord_announcements (discord_id, author, content, image_url, link_url, created_at) VALUES (?,?,?,?,?,?)')
+  await env.DB.prepare(`INSERT INTO discord_announcements (discord_id, author, content, image_url, link_url, created_at) VALUES (?,?,?,?,?,?)
+    ON CONFLICT(discord_id) DO UPDATE SET author = excluded.author, content = excluded.content, image_url = excluded.image_url, link_url = excluded.link_url, created_at = excluded.created_at`)
     .bind(discordId, author, content, imageUrl, linkUrl, createdAt).run();
   return json({ ok: true });
 }
