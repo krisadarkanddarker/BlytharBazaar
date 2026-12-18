@@ -12,7 +12,16 @@ import { playWatchDing, primeAudio } from './lib/ding';
 import { nameClass } from './lib/names';
 import { getVerifiedNames } from './lib/verifiedNames';
 import CraftTicker from './components/CraftTicker';
-import { BULLETIN, formatNoteDate } from './lib/changelog';
+import { BULLETIN, RELEASES, formatNoteDate } from './lib/changelog';
+
+const DISCORD_INVITE = 'https://discord.gg/w4uUhQK3w8';
+
+// Announcement feed: bulletin posts + patch-note releases, newest first.
+// The Update 2.0 announcement stays pinned on top for now.
+const ANNOUNCEMENTS = [
+  ...BULLETIN.map(p => ({ key: p.title, date: p.date, tag: p.tag, title: p.title, body: p.body, href: p.href, cta: p.cta, pinned: p.title === 'Update 2.0 is here' })),
+  ...RELEASES.map(r => ({ key: r.slug, date: r.date, tag: 'Patch Notes' as const, title: `${r.title} Patch Notes`, body: r.summary, href: `/changelog#${r.slug}`, cta: 'Read the notes', pinned: false })),
+].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date));
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -445,22 +454,28 @@ export default function Home() {
 
         <CraftTicker />
 
-        {/* Blythar Bulletin: site news and patch notes */}
+        {/* Blythar Bulletin: announcement feed — site news and patch notes */}
         <section className="bb-panel rounded-xl shadow-2xl scale-border mt-6 p-4" aria-labelledby="bulletin-title" data-testid="bulletin">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 id="bulletin-title" className="text-[#e6c65a] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }}>Blythar Bulletin</h3>
-            <Link href="/changelog" className="text-xs text-[#e6c65a]/80 hover:text-[#e6c65a] underline underline-offset-2">All patch notes</Link>
+            <div className="flex items-center gap-3">
+              <a href={DISCORD_INVITE} target="_blank" rel="noopener noreferrer" className="text-xs font-bold px-3 py-1.5 rounded-md bg-[#8f9cf5]/20 border border-[#8f9cf5]/50 text-[#b9c2ff] hover:bg-[#8f9cf5]/30 transition-colors">💬 Join our Discord</a>
+              <Link href="/changelog" className="text-xs text-[#e6c65a]/80 hover:text-[#e6c65a] underline underline-offset-2">All patch notes</Link>
+            </div>
           </div>
-          <div className="grid md:grid-cols-3 gap-3">
-            {BULLETIN.slice(0, 3).map(post => (
-              <Link key={post.title} href={post.href} className="group block rounded-lg border border-white/10 bg-white/5 hover:border-[#e6c65a]/45 p-3 transition-colors">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${post.tag === 'Patch Notes' ? 'bg-[#e6c65a]/20 text-[#f3dc8a]' : 'bg-green-500/20 text-green-300'}`}>{post.tag}</span>
-                  <time dateTime={post.date} className="text-white/40 text-xs">{formatNoteDate(post.date)}</time>
+          <div className="divide-y divide-white/10">
+            {ANNOUNCEMENTS.slice(0, 7).map(post => (
+              <Link key={post.key} href={post.href} className="group flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
+                <div className="shrink-0 w-20 sm:w-24 pt-0.5">
+                  <span className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${post.tag === 'Patch Notes' ? 'bg-[#e6c65a]/20 text-[#f3dc8a]' : 'bg-green-500/20 text-green-300'}`}>{post.tag}</span>
+                  {post.pinned && <span className="block mt-1 text-[10px] font-bold uppercase text-[#8f9cf5]">Pinned</span>}
+                  <time dateTime={post.date} className="block mt-1 text-white/40 text-[11px] leading-tight">{formatNoteDate(post.date)}</time>
                 </div>
-                <p className="text-white font-bold group-hover:text-[#f3dc8a] transition-colors">{post.title}</p>
-                <p className="text-white/60 text-sm mt-1 leading-snug">{post.body}</p>
-                <span className="inline-block mt-2 text-xs font-bold text-[#e6c65a]/80 group-hover:text-[#e6c65a]">{post.cta} →</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-white font-bold group-hover:text-[#f3dc8a] transition-colors leading-snug">{post.title}</p>
+                  <p className="text-white/55 text-sm mt-0.5 leading-snug line-clamp-2">{post.body}</p>
+                </div>
+                <span className="shrink-0 self-center text-[#e6c65a]/60 group-hover:text-[#e6c65a] group-hover:translate-x-0.5 transition-all text-sm" aria-hidden="true">→</span>
               </Link>
             ))}
           </div>

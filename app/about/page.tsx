@@ -35,6 +35,15 @@ export default function AboutPage() {
             load into the game.
           </p>
           <p className="text-white/50 text-sm mt-3">Free to use. Sign in to sync your watchlist, kits and alerts across devices.</p>
+          <a
+            href="https://discord.gg/w4uUhQK3w8"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block mt-5 px-6 py-2.5 rounded-lg font-bold text-[#dfe4ff] bg-[#8f9cf5]/20 border border-[#8f9cf5]/60 hover:bg-[#8f9cf5]/35 transition-colors"
+          >
+            💬 Join our Discord server
+          </a>
+          <p className="text-white/40 text-xs mt-3">Trade chat, LFG, and the Skeleton Merchant bot — link your account on your profile page to get watchlist and craft alerts as DMs.</p>
         </section>
 
         <section className="bb-panel rounded-xl shadow-2xl p-5 sm:p-8">
