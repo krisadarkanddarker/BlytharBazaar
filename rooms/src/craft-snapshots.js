@@ -3,7 +3,7 @@
 // proxy and stores ask/fair values in D1. A full sweep of ~600 items takes
 // roughly an hour and stays well under the shared 60 req/min upstream cap.
 const BATCH = 40;
-const CAT_KEY = 'craftsnap:catalog2';
+const CAT_KEY = 'craftsnap:catalog3';
 const IDS_AT_KEY = 'craftsnap:ids_at';
 const CUR_KEY = 'craftsnap:cursor';
 const PRUNE_KEY = 'craftsnap:pruned';
@@ -67,7 +67,22 @@ async function loadCatalog(env) {
   const consider = (map, id, price) => { if (id && price > 0 && (map[id] == null || price < map[id])) map[id] = price; };
   for (const m of details) {
     if (!m) continue;
-    for (const b of m.buy || []) consider(buy, b.item_id, goldPerUnit(b.cost, b.item_count));
+    for (const b of m.buy || []) {
+      consider(buy, b.item_id, goldPerUnit(b.cost, b.item_count));
+      // Item-for-item exchanges (Treasurer gem trades, coin pouches) carry
+      // non-gold costs goldPerUnit ignores — model them as recipes so the
+      // resolver sees "emerald = 1 diamond". Mirrors app/lib/crafting.ts.
+      const mats = (b.cost || []).filter(x => x.item_id && x.item_id !== GOLD);
+      if (b.item_id && b.item_id !== GOLD && mats.length) {
+        recipes.push({
+          resultId: b.item_id, merchantId: m.id, merchantName: m.name || m.id,
+          yield: b.item_count || 1,
+          materials: mats.map(x => ({ itemId: x.item_id, amount: x.amount || 1 })),
+        });
+        ids.add(b.item_id);
+        for (const x of mats) ids.add(x.item_id);
+      }
+    }
     for (const s of m.sell_back || []) consider(sell, s.item_id, goldPerUnit(s.received, s.item_count));
     for (const c of m.craft || []) {
       if (c.item_id) ids.add(c.item_id);

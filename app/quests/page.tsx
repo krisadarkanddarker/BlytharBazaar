@@ -22,6 +22,14 @@ const TYPE_LABEL: Record<string, string> = {
   kill: 'Kill', props: 'Interact', survive: 'Survive',
 };
 
+const ROMAN_TABLE: [number, string][] = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+function roman(n: number) {
+  if (n <= 0) return String(n);
+  let s = '';
+  for (const [v, r] of ROMAN_TABLE) while (n >= v) { s += r; n -= v; }
+  return s;
+}
+
 function Badge({ children, tone = 'gold' }: { children: React.ReactNode; tone?: 'gold' | 'green' | 'red' | 'blue' | 'dim' }) {
   const cls = {
     gold: 'bg-[#e6c65a]/15 text-[#e8c35a] border-[#e6c65a]/40',
@@ -187,6 +195,17 @@ export default function QuestsPage() {
     [progressQuests, graph, log],
   );
   const chain = useMemo(() => merchant ? unlockOrder(graph, progressQuests) : [], [merchant, progressQuests, graph]);
+  // Every merchant's ordered storyline — drives the "Chapter N — title" cards.
+  const merchantChains = useMemo(() => {
+    const m = new Map<string, Quest[]>();
+    for (const mc of merchantList) {
+      const qs = (quests || []).filter(x => !isDaily(x) && !isWeekly(x) && !isHiddenQuest(x, merchants) && mOf(x) === mc.id);
+      if (qs.length) m.set(mc.id, unlockOrder(graph, qs));
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quests, merchants, merchantList, graph]);
+  const currentId = chain.find(x => stateOf(x) === 'available')?.id;
 
   const markComplete = (quest: Quest) => {
     const before = prereqChain(graph, quest.id).filter(x => !log[x.id]?.d);
@@ -345,9 +364,9 @@ export default function QuestsPage() {
         {quests && tab === 'progress' && (
           <div className="space-y-5">
             <div className="bb-panel rounded-xl p-4 sm:p-5">
-              <h2 className="text-[#e6c65a] font-bold text-sm uppercase tracking-wider mb-1">Up next</h2>
+              <h2 className="text-[#e6c65a] font-bold text-sm uppercase tracking-wider mb-1" style={{ fontFamily: serif }}>Chapters in reach</h2>
               <p className="text-white/45 text-xs mb-3">
-                Quests you can take now: their earlier quests are marked complete. Mark a quest complete to unlock the next one.
+                Quests you can take now — their earlier chapters are marked complete. Mark one done to turn the page.
               </p>
               {upNext.length === 0 ? (
                 <p className="text-white/50 italic text-sm py-2">Nothing available{merchant ? ` from ${mName(merchant)}` : ''}. Every quest here is done or still locked.</p>
@@ -376,14 +395,24 @@ export default function QuestsPage() {
             {!merchant ? (
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {merchantList.filter(m => m.quests > 0).map(m => {
-                  const next = upNext.find(x => mOf(x) === m.id);
+                  const ch = merchantChains.get(m.id) || [];
+                  const cur = ch.find(x => stateOf(x) === 'available');
+                  const curIdx = cur ? ch.indexOf(cur) : -1;
                   return (
                     <button key={m.id} onClick={() => setMerchant(m.id)}
-                      className="bb-panel rounded-xl p-4 text-left hover:border-[#e6c65a]/40 transition-colors">
+                      className="bb-panel rounded-xl p-4 text-left hover:border-[#e6c65a]/40 transition-colors relative overflow-hidden">
+                      {m.done === m.quests && (
+                        <span aria-hidden="true" className="absolute -right-2 -bottom-3 text-6xl text-green-400/10 select-none">✓</span>
+                      )}
                       <div className="flex items-center gap-3">
                         <MerchantIcon m={m.m} size={36} />
                         <div className="min-w-0 flex-1">
-                          <p className="font-bold text-[#f3ecd0]">{m.name}</p>
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="font-bold text-[#f3ecd0] truncate" style={{ fontFamily: serif }}>{m.name}</p>
+                            <span className={`text-[9px] font-extrabold uppercase tracking-[0.15em] shrink-0 ${m.done === m.quests ? 'text-green-300/70' : 'text-white/35'}`}>
+                              {m.done === m.quests ? 'Complete' : `Ch. ${roman((curIdx >= 0 ? curIdx : m.done) + 1)}/${roman(m.quests)}`}
+                            </span>
+                          </div>
                           <div className="flex items-center gap-2 mt-1">
                             <span className="h-1.5 flex-1 rounded bg-white/10 overflow-hidden">
                               <span className={`block h-full ${m.done === m.quests ? 'bg-green-400' : 'bg-[#e6c65a]'}`} style={{ width: `${(m.done / m.quests) * 100}%` }} />
@@ -392,8 +421,12 @@ export default function QuestsPage() {
                           </div>
                         </div>
                       </div>
-                      <p className="text-[11px] text-white/45 mt-2 truncate">
-                        {m.done === m.quests ? 'All done' : next ? `Next: ${next.title}` : 'Locked: needs another merchant\u2019s quest first'}
+                      <p className="text-[11px] mt-2 truncate">
+                        {m.done === m.quests
+                          ? <span className="text-green-300/80 italic" style={{ fontFamily: serif }}>Tale complete</span>
+                          : cur
+                            ? <span className="text-white/45">Chapter {roman(curIdx + 1)} — <span className="text-[#d4b45f] italic" style={{ fontFamily: serif }}>{cur.title}</span></span>
+                            : <span className="text-white/45">Sealed — finishes another merchant's tale first</span>}
                       </p>
                     </button>
                   );
@@ -405,7 +438,10 @@ export default function QuestsPage() {
                   <MerchantIcon m={merchants.find(x => x.id === merchant)} size={36} />
                   <div className="min-w-0 flex-1">
                     <h2 className="text-xl font-bold text-[#f3ecd0]" style={{ fontFamily: serif }}>{mName(merchant)}</h2>
-                    <p className="text-xs text-white/50">{chain.filter(x => log[x.id]?.d).length} of {chain.length} quests done</p>
+                    <p className="text-xs text-white/50">
+                      {chain.filter(x => log[x.id]?.d).length} of {chain.length} chapters complete
+                      {currentId ? ` · on Chapter ${roman(chain.findIndex(x => x.id === currentId) + 1)}` : ''}
+                    </p>
                   </div>
                   <button onClick={() => setMerchant('')} className="text-xs text-[#6cc7d4] hover:underline shrink-0">All merchants</button>
                 </div>
@@ -420,18 +456,32 @@ export default function QuestsPage() {
                       const reqQ = req ? graph.byId.get(req) : undefined;
                       const outside = reqQ && mOf(reqQ) !== merchant;
                       const prevInList = i > 0 && chain[i - 1].id === req;
+                      const isCurrent = quest.id === currentId;
                       return (
-                        <li key={quest.id} className="relative flex gap-3 pb-3 last:pb-0">
-                          {i < chain.length - 1 && <span aria-hidden="true" className={`absolute left-[13px] top-7 bottom-0 w-0.5 ${state === 'done' ? 'bg-green-400/40' : 'bg-white/10'}`} />}
-                          <StateIcon state={state} />
+                        <li key={quest.id} className="relative flex gap-3 pb-4 last:pb-0">
+                          {i < chain.length - 1 && <span aria-hidden="true" className={`absolute left-[13px] top-9 -bottom-1 w-0.5 ${state === 'done' ? 'bg-green-400/40' : 'bg-white/10'}`} />}
+                          <div className="pt-1.5"><StateIcon state={state} /></div>
                           <button onClick={() => setOpen(quest)}
-                            className={`min-w-0 flex-1 rounded-lg border px-3 py-2 text-left transition-colors hover:border-[#e6c65a]/40 ${state === 'available' ? 'border-[#e6c65a]/30 bg-[#e6c65a]/[0.04]' : 'border-white/10 bg-white/[0.03]'} ${state === 'locked' ? 'opacity-70' : ''}`}>
+                            className={`min-w-0 flex-1 rounded-lg border px-3.5 py-2.5 text-left transition-colors hover:border-[#e6c65a]/40 ${
+                              isCurrent ? 'border-[#e6c65a]/60 bg-[#e6c65a]/[0.07] shadow-[0_0_18px_rgba(230,198,90,0.10)]'
+                              : state === 'available' ? 'border-[#e6c65a]/25 bg-[#e6c65a]/[0.03]'
+                              : 'border-white/10 bg-white/[0.03]'} ${state === 'locked' ? 'opacity-60' : ''}`}>
                             <div className="flex items-center gap-2 flex-wrap">
-                              <p className={`text-sm font-bold text-[#f3ecd0] ${state === 'done' ? 'line-through opacity-60' : ''}`}>{quest.title}</p>
+                              <span className={`text-[9px] font-extrabold uppercase tracking-[0.18em] ${isCurrent ? 'text-[#e8c35a]' : 'text-white/30'}`}>
+                                Chapter {roman(i + 1)}
+                              </span>
+                              {isCurrent && (
+                                <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border border-[#e6c65a]/50 bg-[#e6c65a]/15 text-[#f3dc8a]">Current chapter</span>
+                              )}
+                              {state === 'done' && <span className="text-[9px] font-extrabold uppercase tracking-wider text-green-300/60">Complete</span>}
                               {quest.is_repeatable && <Badge tone="dim">Repeatable</Badge>}
                             </div>
+                            <p className={`text-[15px] font-bold text-[#f3ecd0] mt-0.5 ${state === 'done' ? 'line-through opacity-60' : ''}`} style={{ fontFamily: serif }}>{quest.title}</p>
+                            {quest.description && (
+                              <p className={`text-[12px] leading-snug mt-0.5 line-clamp-2 ${state === 'done' ? 'text-white/30' : 'text-white/45'} italic`}>{quest.description}</p>
+                            )}
                             {(outside || (reqQ && !prevInList)) && (
-                              <p className="text-[11px] text-white/45 mt-0.5">
+                              <p className="text-[11px] text-white/45 mt-1">
                                 Unlocks after: <span className="text-[#d4b45f]">{reqQ!.title}</span>{outside ? ` (${mName(mOf(reqQ!))})` : ''}
                               </p>
                             )}
