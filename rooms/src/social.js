@@ -165,6 +165,8 @@ async function apiReactionsGet(env, ctx, userId) {
 
 async function apiReactionsToggle(req, env, ctx, userId) {
   needUser(ctx);
+  const ip = await ipHash(req, env);
+  if (await rateLimited(env, ip, 'pfreaction', 300, 60 * 60 * 1000)) throw new UserError('Slow down a little.', 429);
   if (ctx.user.id === userId) throw new UserError("You can't react to your own profile.");
   const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(userId).first();
   if (!target) throw new UserError('Profile not found.', 404);

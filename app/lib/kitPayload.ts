@@ -43,6 +43,7 @@ export function encodeKitPayload(cls: string, skin: string, pickedPerks: string[
 
 export function decodeKitPayload(encoded: string): KitPayload | null {
   try {
-    return JSON.parse(decodeURIComponent(encoded));
+    const p = JSON.parse(decodeURIComponent(encoded));
+    return p && typeof p === 'object' && !Array.isArray(p) ? p : null;
   } catch { return null; }
 }

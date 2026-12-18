@@ -5,6 +5,7 @@ import Footer from "./components/Footer";
 const cfToken = process.env.NEXT_PUBLIC_CF_ANALYTICS_TOKEN;
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://blytharbazaar.com'),
   title: "Blythar Bazaar - Dark and Darker Market Metric & Game Companion",
   description: "Dark and Darker Market Metric & Game Companion: live market data, maps, kits, crafting and more",
   icons: { icon: "/logo.png", apple: "/logo.png" },

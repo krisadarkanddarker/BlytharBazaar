@@ -34,7 +34,7 @@ function renderInline(text: string, keyBase: string): React.ReactNode[] {
       out.push(<code key={k} className={codeCls}>{t.slice(1, -1)}</code>);
     } else if (t.startsWith('[') && t.includes('](')) {
       const m = t.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
-      out.push(m ? <a key={k} href={m[2]} target="_blank" rel="noopener noreferrer" className={linkCls} onClick={e => e.stopPropagation()}>{renderInline(m[1], k)}</a> : t);
+      out.push(m && /^https?:\/\//.test(m[2]) ? <a key={k} href={m[2]} target="_blank" rel="noopener noreferrer" className={linkCls} onClick={e => e.stopPropagation()}>{renderInline(m[1], k)}</a> : t);
     } else if (/^https?:\/\//.test(t)) {
       out.push(<a key={k} href={t} target="_blank" rel="noopener noreferrer" className={linkCls} onClick={e => e.stopPropagation()}>{t}</a>);
     } else if (/^<a?:/.test(t)) {

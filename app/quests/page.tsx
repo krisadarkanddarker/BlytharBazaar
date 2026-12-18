@@ -199,7 +199,7 @@ export default function QuestsPage() {
     mutate(l => uncompleteWithDependents(l, graph, quest.id));
   };
 
-  const doneCount = useMemo(() => quests?.filter(qt => log[qt.id]?.d).length || 0, [quests, log]);
+  const doneCount = useMemo(() => quests?.filter(qt => log[qt.id]?.d && !isHiddenQuest(qt, merchants)).length || 0, [quests, log, merchants]);
 
   return (
     <div className="min-h-screen p-3 sm:p-8">

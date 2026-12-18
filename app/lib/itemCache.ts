@@ -1,6 +1,6 @@
 // Shared item-detail cache — survives navigation between pages within the session.
 const cache = new Map<string, any>();
-const pending = new Set<string>();
+const pending = new Map<string, Promise<any>>();
 const listeners = new Set<() => void>();
 let notifyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -17,24 +17,29 @@ export function getCachedItem(itemId: string) {
   return cache.get(itemId);
 }
 
-export async function fetchItem(itemId: string): Promise<any> {
-  if (cache.has(itemId)) return cache.get(itemId);
-  if (pending.has(itemId)) return null;
-  pending.add(itemId);
-  try {
-    const res = await fetch(`/api/ddb/v2/items/${itemId}?locale=en`);
-    if (res.ok) {
-      const d = await res.json();
-      const body = d.body || d;
-      if (body?.name) {
-        cache.set(itemId, body);
-        notify();
-        return body;
+export function fetchItem(itemId: string): Promise<any> {
+  if (cache.has(itemId)) return Promise.resolve(cache.get(itemId));
+  const inFlight = pending.get(itemId);
+  if (inFlight) return inFlight;
+  const p = (async () => {
+    try {
+      const res = await fetch(`/api/ddb/v2/items/${itemId}?locale=en`);
+      if (res.ok) {
+        const d = await res.json();
+        const body = d.body || d;
+        if (body?.name) {
+          cache.set(itemId, body);
+          pending.delete(itemId);
+          notify();
+          return body;
+        }
       }
-    }
-  } catch { /* ignore */ }
-  pending.delete(itemId); // allow retry — a failed fetch shouldn't blacklist the item forever
-  return null;
+    } catch { /* ignore */ }
+    pending.delete(itemId); // allow retry — a failed fetch shouldn't blacklist the item forever
+    return null;
+  })();
+  pending.set(itemId, p);
+  return p;
 }
 
 export function subscribeCache(fn: () => void) {

@@ -13,6 +13,12 @@ const cards = [
     desc: 'Loadouts players built and published — open one to load it into the builder.',
     accent: '#bea8f2',
   },
+  {
+    href: '/sim',
+    title: 'Combat Sim',
+    desc: 'Run a kit against any monster or another build — damage per swing, hits to kill, breakpoints.',
+    accent: '#8f9cf5',
+  },
 ];
 
 export default function KitsHub() {

@@ -21,6 +21,7 @@ export type WeaponSlot = {
   dmgMin: number;
   dmgMax: number;
   twoHanded?: boolean;
+  projectile?: boolean;
 };
 
 export type CombatProfile = {
@@ -37,8 +38,11 @@ export type CombatProfile = {
   armorPen: number;   // % penetration of target physical DR
   truePhys: number;
   addPhys: number;
+  addWeapon: number;
   trueMagic: number;
   addMagic: number;
+  projDR: number;      // projectile damage reduction % (gear)
+  headshotDR: number;  // headshot damage reduction % (gear)
   actionSpeed: number;
   moveSpeed: number;
   weapons: WeaponSlot[];
@@ -59,6 +63,7 @@ export type MonsterProfile = {
   isDemon: boolean;
   physDR: number; // %
   magDR: number;  // %
+  projDR: number; // % vs projectile weapons
 };
 
 const WEAPON_SLOTS = ['w1main', 'w1off', 'w2main', 'w2off'] as const;
@@ -161,6 +166,7 @@ export async function loadKitProfile(encoded: string, label?: string): Promise<C
             slot, itemId: info.id, name: info.name || piece.a.replace(/^id\.item\./, ''),
             icon: info.icon_url, dmgMin: Number(at.min ?? 0), dmgMax: Number(at.max ?? at.min ?? 0),
             twoHanded: info.hand_type === 'two_handed' || info.hand_type === '2h',
+            projectile: /bow|crossbow|throwing|sling|pistol|hand_crossbow/i.test(`${info.id} ${info.item_type || ''} ${info.weapon_type || ''}`),
           });
         }
       }
@@ -206,15 +212,18 @@ export async function loadKitProfile(encoded: string, label?: string): Promise<C
     pdr: Math.min(65, physDRCurve(armorRating) + (ench.physical_damage_reduction_bonus ?? 0) + (ench.physical_damage_reduction ?? 0)),
     mdr: Math.min(65, magicDRCurve(magicResist) + (ench.magical_damage_reduction_bonus ?? 0) + (ench.magical_damage_reduction ?? 0)),
     physBonus: physPowerBonus(physPower) + (ench.physical_power_bonus ?? 0) + (ench.physical_damage_bonus ?? 0),
-    magicBonus: physPowerBonus(magicPower) + (ench.magic_power_bonus ?? 0) + (ench.magical_damage_bonus ?? 0),
+    magicBonus: physPowerBonus(magicPower) + (ench.magic_power_bonus ?? 0) + (ench.magical_power_bonus ?? 0) + (ench.magical_damage_bonus ?? 0),
     undeadBonus: ench.undead_damage_bonus ?? 0,
     demonBonus: ench.demon_damage_bonus ?? 0,
     headshotBonus: ench.headshot_damage_bonus ?? 0,
     armorPen: ench.armor_penetration ?? 0,
     truePhys: ench.true_physical_damage ?? 0,
     addPhys: ench.additional_physical_damage ?? 0,
+    addWeapon: ench.additional_weapon_damage ?? 0,
     trueMagic: ench.true_magical_damage ?? 0,
     addMagic: ench.additional_magical_damage ?? 0,
+    projDR: ench.projectile_damage_reduction ?? 0,
+    headshotDR: ench.headshot_damage_reduction ?? 0,
     actionSpeed: actionSpeedCurve(actionRating) + (ench.action_speed ?? 0),
     moveSpeed: moveSpeedTotal,
     weapons: weapons.filter(w => MAIN_SLOTS.has(w.slot) || w.dmgMin > 0).sort((x, y) => (MAIN_SLOTS.has(x.slot) ? 0 : 1) - (MAIN_SLOTS.has(y.slot) ? 0 : 1)),
@@ -247,6 +256,7 @@ export function loadMonsters(): Promise<MonsterProfile[]> {
             isDemon: types.some(t => /demon|demonic|hell/i.test(t)),
             physDR: (dr.physical_reduction_mod ?? dr.physical_reduction ?? dr.physical_absolute_reduction ?? 0) / 10,
             magDR: (dr.magical_reduction_mod ?? dr.magical_reduction ?? dr.magical_absolute_reduction ?? 0) / 10,
+            projDR: (dr.projectile_reduction_mod ?? 0) / 10,
           });
         }
         cursor = j?.pagination?.next || null;
@@ -264,11 +274,11 @@ export type HitZone = 'body' | 'head' | 'limb';
 const ZONE_MULT: Record<HitZone, number> = { body: 1, head: 1.5, limb: 0.75 };
 
 // Damage of one swing vs a target's physical DR.
-export function swingDamage(att: CombatProfile, weaponDmg: number, targetPhysDR: number, zone: HitZone, vsUndead = false, vsDemon = false): number {
+export function swingDamage(att: CombatProfile, weaponDmg: number, targetPhysDR: number, zone: HitZone, vsUndead = false, vsDemon = false, projDR = 0): number {
   const zoneBonus = zone === 'head' ? att.headshotBonus : 0;
   const raceBonus = (vsUndead ? att.undeadBonus : 0) + (vsDemon ? att.demonBonus : 0);
-  const effDR = Math.max(-100, Math.min(85, targetPhysDR) * (1 - att.armorPen / 100));
-  const base = (weaponDmg + att.addPhys) * (1 + att.physBonus / 100) * (1 + raceBonus / 100) * (ZONE_MULT[zone] + zoneBonus / 100);
+  const effDR = Math.max(-100, Math.min(85, targetPhysDR + projDR) * (1 - att.armorPen / 100));
+  const base = (weaponDmg + att.addWeapon + att.addPhys) * (1 + att.physBonus / 100) * (1 + raceBonus / 100) * (ZONE_MULT[zone] + zoneBonus / 100);
   return Math.max(0, base * (1 - effDR / 100) + att.truePhys);
 }
 
@@ -284,13 +294,13 @@ export function estFightSeconds(hits: number, actionSpeedPct: number): number {
 }
 
 // Weapon damage roll that cuts the hits-to-kill by one (breakpoint hint).
-export function nextBreakpoint(att: CombatProfile, curDmg: number, targetHp: number, targetPhysDR: number, zone: HitZone, vsUndead = false, vsDemon = false, maxDmg?: number): number | null {
-  const hits = hitsToKill(targetHp, swingDamage(att, curDmg, targetPhysDR, zone, vsUndead, vsDemon));
+export function nextBreakpoint(att: CombatProfile, curDmg: number, targetHp: number, targetPhysDR: number, zone: HitZone, vsUndead = false, vsDemon = false, maxDmg?: number, projDR = 0): number | null {
+  const hits = hitsToKill(targetHp, swingDamage(att, curDmg, targetPhysDR, zone, vsUndead, vsDemon, projDR));
   if (hits <= 1) return null;
   // brute-force the smallest roll in range that drops the count
   const hi = Math.max(curDmg + 30, maxDmg ?? curDmg + 30);
   for (let d = curDmg + 1; d <= hi; d++) {
-    if (hitsToKill(targetHp, swingDamage(att, d, targetPhysDR, zone, vsUndead, vsDemon)) < hits) return d;
+    if (hitsToKill(targetHp, swingDamage(att, d, targetPhysDR, zone, vsUndead, vsDemon, projDR)) < hits) return d;
   }
   return null;
 }

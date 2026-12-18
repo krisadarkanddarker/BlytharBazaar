@@ -22,8 +22,8 @@ const DISCORD_INVITE = 'https://discord.gg/w4uUhQK3w8';
 // The latest release's patch notes stay pinned on top.
 const LATEST_RELEASE = RELEASES[0]?.slug;
 const ANNOUNCEMENTS = [
-  ...BULLETIN.map(p => ({ key: p.title, date: p.date, tag: p.tag, title: p.title, body: p.body, href: p.href, cta: p.cta, pinned: false })),
-  ...RELEASES.map(r => ({ key: r.slug, date: r.date, tag: 'Patch Notes' as const, title: `${r.title} Patch Notes`, body: r.summary, href: `/changelog#${r.slug}`, cta: 'Read the notes', pinned: r.slug === LATEST_RELEASE })),
+  ...BULLETIN.map(p => ({ key: `b-${p.date}-${p.title}`, date: p.date, tag: p.tag, title: p.title, body: p.body, href: p.href, cta: p.cta, pinned: false })),
+  ...RELEASES.map(r => ({ key: `r-${r.slug}`, date: r.date, tag: 'Patch Notes' as const, title: `${r.title} Patch Notes`, body: r.summary, href: `/changelog#${r.slug}`, cta: 'Read the notes', pinned: r.slug === LATEST_RELEASE })),
 ].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date));
 
 const RX_EMOJIS = ['👍', '❤️', '🔥', '💀', '⚔️', '😂', '😮', '🎉'];

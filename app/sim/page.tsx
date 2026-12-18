@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import Header from '../components/Header';
@@ -40,12 +40,12 @@ function KitLoader({ side, sel, onPick }: { side: string; sel: KitSel; onPick: (
   const [loading, setLoading] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/rooms/api/kits?limit=100').then(r => r.ok ? r.json() : null).then(d => {
+    fetch('/rooms/api/kits?per=100').then(r => r.ok ? r.json() : null).then(d => {
       if (d?.kits) setKits(d.kits);
     }).catch(() => {});
   }, []);
 
-  const apply = (encoded: string | null, label: string, source: KitSel extends infer _ ? 'url' | 'builder' | 'community' : never) => {
+  const apply = (encoded: string | null, label: string, source: 'url' | 'builder' | 'community') => {
     if (!encoded) { setErr('Could not read that kit link.'); return; }
     setErr('');
     onPick({ source, encoded, label });
@@ -121,7 +121,7 @@ function ResultRow({ label, value, sub }: { label: string; value: React.ReactNod
   );
 }
 
-export default function SimPage() {
+function SimPage() {
   const params = useSearchParams();
   const [atkSel, setAtkSel] = useState<KitSel>(null);
   const [defSel, setDefSel] = useState<KitSel>(null);
@@ -159,6 +159,7 @@ export default function SimPage() {
     let cancelled = false;
     loadKitProfile(atkSel.encoded, atkSel.label).then(p => { if (!cancelled) setAtk(p); })
       .catch(() => { if (!cancelled) setLoadErr('Could not load that kit.'); });
+    setWeaponIdx(0); setDmgRoll(null);
     return () => { cancelled = true; };
   }, [atkSel]);
 
@@ -189,7 +190,7 @@ export default function SimPage() {
       }));
   }, [monsters, mobQ]);
 
-  const weapon = atk?.weapons[weaponIdx] || null;
+  const weapon = atk?.weapons[Math.min(weaponIdx, Math.max(0, (atk?.weapons.length ?? 1) - 1))] || null;
   const dmg = dmgRoll ?? weapon?.dmgMax ?? 0;
 
   const result = useMemo(() => {
@@ -202,11 +203,14 @@ export default function SimPage() {
     const targetName = isMob ? `${(target as MonsterProfile).name} (${GRADE_LABEL[(target as MonsterProfile).grade] || (target as MonsterProfile).grade})` : (target as CombatProfile).label;
     const vsUndead = isMob && (target as MonsterProfile).isUndead;
     const vsDemon = isMob && (target as MonsterProfile).isDemon;
+    const projDR = isMob
+      ? (weapon.projectile ? (target as MonsterProfile).projDR : 0)
+      : ((weapon.projectile ? (target as CombatProfile).projDR : 0) + (zone === 'head' ? (target as CombatProfile).headshotDR : 0));
 
-    const hit = swingDamage(atk, dmg, targetPdr, zone, vsUndead, vsDemon);
+    const hit = swingDamage(atk, dmg, targetPdr, zone, vsUndead, vsDemon, projDR);
     const hits = hitsToKill(targetHp, hit);
     const ttk = estFightSeconds(hits, atk.actionSpeed);
-    const bp = nextBreakpoint(atk, Math.ceil(dmg), targetHp, targetPdr, zone, vsUndead, vsDemon, weapon.dmgMax);
+    const bp = nextBreakpoint(atk, Math.ceil(dmg), targetHp, targetPdr, zone, vsUndead, vsDemon, weapon.dmgMax, projDR);
 
     // Incoming damage
     const incDmg = isMob ? (target as MonsterProfile).physDmg * (1 - atk.pdr / 100) : swingDamage(defKit!, defKit!.weapons[0]?.dmgMax ?? 0, atk.pdr, 'body', false, false);
@@ -326,7 +330,7 @@ export default function SimPage() {
             <h2 className="text-xl sm:text-2xl font-bold text-[#e6c65a] mb-1" style={{ fontFamily: serif }}>
               {atk.label} <span className="text-white/40 text-base font-normal">vs</span> {result.targetName}
             </h2>
-            <p className="text-white/40 text-xs mb-4">Target PDR {fmtPct(result.targetPdr)}{result.vsUndead ? ' · undead' : ''}{result.vsDemon ? ' · demon' : ''} · your PDR {fmtPct(atk.pdr)}</p>
+            <p className="text-white/40 text-xs mb-4">Target PDR {fmtPct(result.targetPdr)}{weapon.projectile && defMode === 'monster' && mob ? ` (+${fmtPct(mob.projDR)} vs projectiles)` : ''}{result.vsUndead ? ' · undead' : ''}{result.vsDemon ? ' · demon' : ''} · your PDR {fmtPct(atk.pdr)}</p>
             <div className="grid sm:grid-cols-2 gap-x-8">
               <div>
                 <ResultRow label={`Damage per ${ZONE_LABEL[zone].toLowerCase()} swing`} value={Math.round(result.hit * 10) / 10}
@@ -361,5 +365,13 @@ export default function SimPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense fallback={<div className="min-h-screen p-8 text-center"><Loader size={40} /></div>}>
+      <SimPage />
+    </Suspense>
   );
 }
