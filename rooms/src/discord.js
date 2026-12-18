@@ -38,6 +38,30 @@ async function apiDiscordLink(req, env) {
   return json({ ok: true, display_name: u?.display_name || null });
 }
 
+// POST /api/discord/announce?key=… — bot pushes a Discord announcement
+// (shared-secret auth, same key as the feed).
+async function apiDiscordAnnounce(req, env, url) {
+  const key = url.searchParams.get('key') || '';
+  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  const b = await readJson(req);
+  const discordId = String(b.id || '');
+  const content = String(b.content || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!/^\d{5,25}$/.test(discordId) || !content) return fail('Invalid announcement.', 400);
+  const author = String(b.author || 'Discord').slice(0, 40);
+  const createdAt = Number(b.created_at) || Date.now();
+  await env.DB.prepare('INSERT OR IGNORE INTO discord_announcements (discord_id, author, content, created_at) VALUES (?,?,?,?)')
+    .bind(discordId, author, content, createdAt).run();
+  return json({ ok: true });
+}
+
+// GET /api/discord/announcements — public, latest announcements for the bulletin.
+async function apiDiscordAnnouncements(env) {
+  const { results } = await env.DB.prepare(
+    'SELECT discord_id AS id, author, content, created_at FROM discord_announcements ORDER BY created_at DESC LIMIT 10'
+  ).all();
+  return json({ announcements: results || [] });
+}
+
 // GET /api/discord/feed?key=… — bot-only poll of recent personal alerts.
 // Returns notifications for users who linked Discord, with discord_id so the
 // bot can DM them. Shared-secret auth via DISCORD_FEED_KEY.
@@ -60,6 +84,8 @@ export async function discordRoutes(req, env, ctx, url, path) {
   if (path === '/api/me/discord/code' && m === 'POST') return apiDiscordCode(env, ctx);
   if (path === '/api/discord/link' && m === 'POST') return apiDiscordLink(req, env);
   if (path === '/api/discord/feed' && m === 'GET') return apiDiscordFeed(env, url);
+  if (path === '/api/discord/announce' && m === 'POST') return apiDiscordAnnounce(req, env, url);
+  if (path === '/api/discord/announcements' && m === 'GET') return apiDiscordAnnouncements(env);
   if ((p = path.match(/^\/api\/discord\/unlink$/)) && m === 'POST') {
     if (!ctx.user) return fail('Sign in first.', 401);
     await env.DB.prepare('UPDATE users SET discord_id = NULL, discord_name = NULL WHERE id = ?').bind(ctx.user.id).run();

@@ -247,6 +247,28 @@ export default function Home() {
 
   const fmtTime = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+  // Discord announcements mirrored from the Skeleton Merchant channel
+  const [dcAnn, setDcAnn] = useState<{ id: string; author: string; content: string; created_at: number }[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/rooms/api/discord/announcements')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (!cancelled && d?.announcements) setDcAnn(d.announcements); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  // Pinned release first, then everything by date (Discord items carry a
+  // timestamp; static posts carry a YYYY-MM-DD date).
+  const feedAll: any[] = [
+    ...ANNOUNCEMENTS.map(a => ({ ...a, ts: new Date(a.date + 'T00:00:00Z').getTime() })),
+    ...dcAnn.map(a => ({
+      key: 'dc-' + a.id, ts: a.created_at, tag: 'Announcement',
+      title: a.author || 'Discord', body: a.content,
+      href: DISCORD_INVITE, cta: 'Join the Discord', pinned: false,
+    })),
+  ].sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.ts - x.ts).slice(0, 7);
+
   return (
     <div className="min-h-screen p-8 relative">
       {/* Floating gold particles */}
@@ -465,12 +487,12 @@ export default function Home() {
             </div>
           </div>
           <div className="divide-y divide-white/10">
-            {ANNOUNCEMENTS.slice(0, 7).map(post => (
+            {feedAll.map(post => (
               <Link key={post.key} href={post.href} className="group flex items-start gap-3 py-2.5 first:pt-1 last:pb-1">
                 <div className="shrink-0 w-20 sm:w-24 pt-0.5">
                   <span className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${post.tag === 'Patch Notes' ? 'bg-[#e6c65a]/20 text-[#f3dc8a]' : 'bg-green-500/20 text-green-300'}`}>{post.tag}</span>
                   {post.pinned && <span className="block mt-1 text-[10px] font-bold uppercase text-[#8f9cf5]">Pinned</span>}
-                  <time dateTime={post.date} className="block mt-1 text-white/40 text-[11px] leading-tight">{formatNoteDate(post.date)}</time>
+                  <time dateTime={post.date || new Date(post.ts).toISOString().slice(0, 10)} className="block mt-1 text-white/40 text-[11px] leading-tight">{post.date ? formatNoteDate(post.date) : new Date(post.ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</time>
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-white font-bold group-hover:text-[#f3dc8a] transition-colors leading-snug">{post.title}</p>
