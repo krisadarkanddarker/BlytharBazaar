@@ -284,7 +284,7 @@ export default function Home() {
     ...dcAnn.map(a => ({
       key: 'dc-' + a.id, ts: a.created_at, tag: 'Announcement',
       title: a.author || 'Discord', body: a.content, image: a.image || null,
-      href: a.link || DISCORD_INVITE, cta: a.link ? 'Open in Discord' : 'Join the Discord', pinned: false,
+      href: '/announcements/' + a.id, cta: 'Open announcement', pinned: false,
     })),
   ].sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.ts - x.ts).slice(0, 7);
 
@@ -583,12 +583,10 @@ export default function Home() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={post.image} alt="" loading="lazy" className="mt-2 max-h-56 rounded-lg border border-white/10 object-cover" />
                   )}
-                  <a
+                  <Link
                     href={post.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="inline-block mt-2 text-xs font-bold px-3 py-1.5 rounded-md bg-[#8f9cf5]/20 border border-[#8f9cf5]/50 text-[#b9c2ff] hover:bg-[#8f9cf5]/30 transition-colors"
-                  >{post.cta || 'Open in Discord'} ↗</a>
+                  >{post.cta || 'Open announcement'} →</Link>
                 </div>
                 {canDeleteAnn && (
                   <button
