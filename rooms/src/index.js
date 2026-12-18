@@ -12,6 +12,7 @@ import { friendsPage, notificationsPage } from './community-pages.js';
 import { sendRoomReminders } from './reminders.js';
 import { snapshotCraftPrices } from './craft-snapshots.js';
 import { checkCraftAlerts } from './craft-alerts.js';
+import { discordRoutes } from './discord.js';
 
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -102,6 +103,8 @@ async function route(req, env, ctx, url, path) {
   if (cm) return cm;
   const pn = await pinRoutes(req, env, ctx, url, path);
   if (pn) return pn;
+  const dc = await discordRoutes(req, env, ctx, url, path);
+  if (dc) return dc;
 
   if (path.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
   return notFoundPage(env, ctx);

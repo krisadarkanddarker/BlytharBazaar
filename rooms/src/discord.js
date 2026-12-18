@@ -1,0 +1,69 @@
+// Discord bot integration ("Skeleton Merchant"). The bot polls a feed of
+// personal notifications (watchlist hits, craft alerts) and links Discord
+// accounts via short codes so it can DM users on the site.
+import { json, fail, readJson, randomId, rateLimited, ipHash } from './util.js';
+
+const CODE_TTL = 15 * 60 * 1000;
+const FEED_KINDS = ['watch', 'craft'];
+const FEED_WINDOW = 2 * 3600 * 1000;
+
+// POST /api/me/discord/code — signed-in user mints a one-time link code.
+async function apiDiscordCode(env, ctx) {
+  if (!ctx.user) return fail('Sign in first.', 401);
+  const code = randomId(4).toUpperCase().replace(/[^A-Z0-9]/g, 'X');
+  const now = Date.now();
+  await env.DB.prepare('DELETE FROM discord_link_codes WHERE user_id = ? OR expires_at < ?').bind(ctx.user.id, now).run();
+  await env.DB.prepare('INSERT INTO discord_link_codes (code, user_id, created_at, expires_at) VALUES (?,?,?,?)')
+    .bind(code, ctx.user.id, now, now + CODE_TTL).run();
+  return json({ code, expires_in: CODE_TTL / 1000 });
+}
+
+// POST /api/discord/link — the bot calls this after /link <code>.
+// Body: { code, discord_id, discord_name }
+async function apiDiscordLink(req, env) {
+  const ip = await ipHash(req, env);
+  if (await rateLimited(env, ip, 'dcblink', 10, 60 * 1000)) return fail('Too many attempts. Try again in a minute.', 429);
+  const b = await readJson(req);
+  const code = String(b.code || '').trim().toUpperCase();
+  const discordId = String(b.discord_id || '').trim();
+  const discordName = String(b.discord_name || '').trim().slice(0, 40) || null;
+  if (!/^[A-Z0-9]{6,12}$/.test(code) || !/^\d{5,25}$/.test(discordId)) return fail('Invalid link request.', 400);
+  const row = await env.DB.prepare('SELECT user_id FROM discord_link_codes WHERE code = ? AND expires_at > ?').bind(code, Date.now()).first();
+  if (!row) return fail('That code is invalid or expired. Generate a new one on your account page.', 404);
+  const owner = await env.DB.prepare('SELECT id FROM users WHERE discord_id = ?').bind(discordId).first();
+  if (owner && owner.id !== row.user_id) return fail('That Discord account is already linked to another user.', 409);
+  await env.DB.prepare('UPDATE users SET discord_id = ?, discord_name = ? WHERE id = ?').bind(discordId, discordName, row.user_id).run();
+  await env.DB.prepare('DELETE FROM discord_link_codes WHERE code = ?').bind(code).run();
+  const u = await env.DB.prepare('SELECT display_name FROM users WHERE id = ?').bind(row.user_id).first();
+  return json({ ok: true, display_name: u?.display_name || null });
+}
+
+// GET /api/discord/feed?key=… — bot-only poll of recent personal alerts.
+// Returns notifications for users who linked Discord, with discord_id so the
+// bot can DM them. Shared-secret auth via DISCORD_FEED_KEY.
+async function apiDiscordFeed(env, url) {
+  const key = url.searchParams.get('key') || '';
+  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  const since = Date.now() - FEED_WINDOW;
+  const { results } = await env.DB.prepare(
+    `SELECT n.id, n.kind, n.text, n.link, n.created_at, u.discord_id, u.display_name
+     FROM notifications n JOIN users u ON u.id = n.user_id
+     WHERE n.kind IN (${FEED_KINDS.map(() => '?').join(',')}) AND n.created_at > ? AND u.discord_id IS NOT NULL
+     ORDER BY n.created_at ASC LIMIT 50`
+  ).bind(...FEED_KINDS, since).all();
+  return json({ events: results || [] });
+}
+
+export async function discordRoutes(req, env, ctx, url, path) {
+  const m = req.method;
+  let p;
+  if (path === '/api/me/discord/code' && m === 'POST') return apiDiscordCode(env, ctx);
+  if (path === '/api/discord/link' && m === 'POST') return apiDiscordLink(req, env);
+  if (path === '/api/discord/feed' && m === 'GET') return apiDiscordFeed(env, url);
+  if ((p = path.match(/^\/api\/discord\/unlink$/)) && m === 'POST') {
+    if (!ctx.user) return fail('Sign in first.', 401);
+    await env.DB.prepare('UPDATE users SET discord_id = NULL, discord_name = NULL WHERE id = ?').bind(ctx.user.id).run();
+    return json({ ok: true });
+  }
+  return null;
+}

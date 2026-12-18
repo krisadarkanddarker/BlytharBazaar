@@ -23,6 +23,74 @@ export type BulletinPost = {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.1',
+    slug: 'update-2-1',
+    title: 'Update 2.1',
+    date: '2026-12-18',
+    summary:
+      'A round of quality-of-life and alerting features: craft profit alerts, a Quest Log, Discord bot integration, watchlist sound notifications, and a pile of fixes.',
+    sections: [
+      {
+        title: 'New Features',
+        groups: [
+          {
+            title: 'Alerts',
+            items: [
+              'Craft alerts: watch any craft and get notified when its profit flips positive or a material price spikes. Alerts arrive in your notifications and by email.',
+              'Watchlist sound: a chime plays when a watched item drops to your target price. Toggle it in the watchlist header; it stays on across visits.',
+              'Read notifications now delete themselves 48 hours after you open them, and every notification expands on click to show the full message — including direct messages.',
+            ],
+          },
+          {
+            title: 'Quest Log',
+            items: [
+              'Added the Quest Log with every quest in the game, grouped by chapter, with daily and patch-change markers.',
+              'Check off quests and individual objectives in My Progress — your checklist syncs to your account.',
+              'Objectives link straight into the rest of the site: explore steps open the Dungeon Map, fetch and reward items open Item Check and the Market.',
+            ],
+          },
+          {
+            title: 'Discord Bot',
+            items: [
+              'The Skeleton Merchant Discord bot can now link to your account — get watchlist hits and craft alerts as Discord direct messages.',
+              'Connect Discord on your account page, grab a link code, and run /link in Discord. The bot also answers /price for quick market checks.',
+            ],
+          },
+          {
+            title: 'Market and Crafting',
+            items: [
+              'Crafting prices now use market averages instead of the cheapest listing, and every craft shows its median value with a confidence level.',
+              'Click any craft card or result to see the full crafting line — what to buy, smelt or craft at each step, including ore-to-ingot-to-item chains.',
+              'The Profit Scanner dedupes items across merchants, colours names by rarity, and prices the whole catalog once per visit.',
+              'Watch a craft or an item directly from Item Check.',
+            ],
+          },
+          {
+            title: 'Compendium',
+            items: [
+              'Container browser gained dungeon, model and sort filters.',
+              'The loot browser now has a drop-rate calculator that checks every monster dropping an item, per gamemode, with per-rarity breakdowns.',
+              'New panels show which merchants sell or craft an item, which crafts consume it, and which quests reward it.',
+            ],
+          },
+        ],
+      },
+      {
+        title: 'Fixes',
+        groups: [
+          {
+            items: [
+              'Fixed the header watchlist alert never firing for items with rolled stats.',
+              'Fixed market and kit-builder filters that returned no results for rolled-stat items.',
+              'Fixed craft watches not syncing to your account, so craft alerts can see them.',
+              'Fixed price-history queries that silently failed on large watchlists.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     version: '2.0',
     slug: 'update-2-0',
     title: 'Update 2.0',

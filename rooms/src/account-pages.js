@@ -78,7 +78,12 @@ catch(x){$('#err').textContent=x.message;}b.disabled=false;if(window.turnstile)t
 <h2 style="font-size:20px">Discord</h2>
 ${u.discord_id ? `<p style="margin:0">Connected${u.discord_name ? ` as <span style="color:#f3ead2">@${esc(u.discord_name)}</span>` : ''}. It shows on your profile.</p>
 <p class="err" id="derr" role="alert"></p>${u.email || u.google_sub ? '<button class="btn quiet" id="dc" type="button">Disconnect Discord</button>' : '<p class="muted small" style="margin:0">Discord is how you sign in, so it stays connected.</p>'}` : `<p class="muted" style="margin:0">Connect Discord so players can find you. Your Discord name shows on your profile.</p>
-<a class="btn" href="${ctx.base}/auth/discord?link=1" style="background:#8f9cf5">Connect Discord</a>`}</div>
+<a class="btn" href="${ctx.base}/auth/discord?link=1" style="background:#8f9cf5">Connect Discord</a>`}
+<div style="border-top:1px solid rgba(232,195,90,.15);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+<p class="muted small" style="margin:0">Skeleton Merchant bot: link your Discord to get watchlist hits and craft alerts as direct messages.</p>
+<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="dlcode" type="button">Get bot link code</button><code id="dlout" style="color:#e8c35a;font-size:18px;letter-spacing:2px"></code></div>
+<p class="muted small" style="margin:0" id="dlhint">Run <code>/link</code> with the code in Discord. Codes expire in 15 minutes.</p>
+<p class="err" id="dlerr" role="alert"></p></div></div>
 <div class="panel" style="display:flex;flex-direction:column;gap:12px">
 <h2 style="font-size:20px">Avatar</h2>
 <div class="row" style="align-items:center;gap:12px">
@@ -132,6 +137,7 @@ catch(x){$('#err').textContent=x.message;showReset(x.resetAt);steps(2);}load();}
 $('#profile').addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#perr').textContent='';$('#pok').textContent='';
 try{await api('/api/account',{method:'POST',body:{displayName:f.displayName.value,region:f.region.value,about:f.about.value}});$('#pok').textContent='Saved.';}catch(x){$('#perr').textContent=x.message;}});
 const dc=$('#dc');if(dc)dc.addEventListener('click',async()=>{if(!confirm('Disconnect Discord from this account?'))return;try{await api('/api/account/discord/disconnect',{method:'POST'});location.reload();}catch(x){$('#derr').textContent=x.message;}});
+const dl=$('#dlcode');if(dl)dl.addEventListener('click',async()=>{dl.disabled=true;$('#dlerr').textContent='';$('#dlout').textContent='';try{const d=await api('/api/me/discord/code',{method:'POST'});$('#dlout').textContent=d.code;}catch(x){$('#dlerr').textContent=x.message;}dl.disabled=false;});
 const avf=$('#avfile'),avu=$('#avup');
 if(avu)avu.addEventListener('click',async()=>{const f=avf.files[0];if(!f)return;$('#averr').textContent='';avu.disabled=true;
 const fd=new FormData();fd.set('file',f);
