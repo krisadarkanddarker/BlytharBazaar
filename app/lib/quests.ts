@@ -74,6 +74,197 @@ export function loadQuests(onProgress?: (done: number, total: number) => void): 
   return questPromise;
 }
 
+// ---------- merchants ----------
+
+export type Merchant = { id: string; name: string; icon_url?: string; display_order?: number };
+
+let merchantPromise: Promise<Merchant[]> | null = null;
+
+// The merchant list is small (~27 rows). If it fails the page still works:
+// merchants are then named from their ids.
+export function loadMerchants(): Promise<Merchant[]> {
+  if (!merchantPromise) {
+    merchantPromise = ddb('v2/merchants?limit=100&locale=en')
+      .then(j => ((j?.body || []) as any[]).map(m => ({
+        id: String(m.id), name: String(m.name || prettyId(m.id)), icon_url: m.icon_url, display_order: m.display_order,
+      })))
+      .catch(() => { merchantPromise = null; return [] as Merchant[]; });
+  }
+  return merchantPromise;
+}
+
+// Quest ids are id.quest.<merchant>_NN (also _daily_NN, _seasonal_NN,
+// _final_NN, _tuto_NN). A few quest prefixes differ from the merchant id.
+const MERCHANT_ALIASES: Record<string, string> = {
+  jack_o_lantern: 'id.merchant.pumpkin_man',
+};
+
+export const OTHER_MERCHANT = 'other';
+
+export function questMerchantId(q: Quest, merchants: Merchant[]): string {
+  const slug = (q.id || '').replace(/^id\.quest\./, '');
+  for (const [prefix, mid] of Object.entries(MERCHANT_ALIASES)) {
+    if (slug === prefix || slug.startsWith(prefix + '_')) return mid;
+  }
+  // Longest merchant id that prefixes the quest id (goblin_merchant before goblin).
+  let best = '';
+  for (const m of merchants) {
+    const short = m.id.replace(/^id\.merchant\./, '');
+    if ((slug === short || slug.startsWith(short + '_')) && short.length > best.length) best = short;
+  }
+  if (best) return `id.merchant.${best}`;
+  const aff = rewardEntries(q).find(e => e.type === 'affinity' && e.merchant_id)?.merchant_id;
+  if (aff) return aff;
+  if (q.icon_url) {
+    const byIcon = merchants.find(m => m.icon_url && m.icon_url === q.icon_url);
+    if (byIcon) return byIcon.id;
+  }
+  if (!merchants.length) {
+    const guess = slug.replace(/(_(daily|seasonal|final|tuto))?_\d+$/, '');
+    if (guess && guess !== slug) return `id.merchant.${guess}`;
+  }
+  return OTHER_MERCHANT;
+}
+
+export function merchantName(id: string, merchants: Merchant[]): string {
+  if (id === OTHER_MERCHANT) return 'Other';
+  return merchants.find(m => m.id === id)?.name || prettyId(id);
+}
+
+// ---------- unlock path ----------
+// In the quest list, chapter_id is the quest that must be finished first
+// (DarkerDB: "prerequisite chain pointer"; the merchant detail calls the
+// same id "requires"). chapter_title is that quest's title.
+
+export function requiredQuestId(q: Quest): string | null {
+  const c = q.chapter_id || '';
+  return c.startsWith('id.quest.') && c !== q.id ? c : null;
+}
+
+export type QuestGraph = {
+  byId: Map<string, Quest>;
+  prereq: Map<string, string>;        // quest -> required quest (present in the list)
+  missingPrereq: Map<string, string>; // quest -> required quest id not in the list
+  children: Map<string, string[]>;    // quest -> quests it unlocks
+  depth: Map<string, number>;         // steps from the start of its chain
+};
+
+export function buildQuestGraph(quests: Quest[]): QuestGraph {
+  const byId = new Map(quests.map(q => [q.id, q] as const));
+  const prereq = new Map<string, string>();
+  const missingPrereq = new Map<string, string>();
+  const children = new Map<string, string[]>();
+  for (const q of quests) {
+    const r = requiredQuestId(q);
+    if (!r) continue;
+    if (byId.has(r)) {
+      prereq.set(q.id, r);
+      const l = children.get(r) || [];
+      l.push(q.id);
+      children.set(r, l);
+    } else {
+      missingPrereq.set(q.id, r);
+    }
+  }
+  const depth = new Map<string, number>();
+  for (const q of quests) {
+    // Walk up with a guard so a bad loop in the data can't hang the page.
+    let d = 0;
+    let cur = q.id;
+    const seen = new Set<string>([cur]);
+    while (prereq.has(cur)) {
+      cur = prereq.get(cur)!;
+      if (seen.has(cur)) break;
+      seen.add(cur);
+      d++;
+    }
+    depth.set(q.id, d);
+  }
+  return { byId, prereq, missingPrereq, children, depth };
+}
+
+// Quests that must be done before this one, first quest of the chain first.
+export function prereqChain(g: QuestGraph, id: string): Quest[] {
+  const out: Quest[] = [];
+  const seen = new Set<string>([id]);
+  let cur = g.prereq.get(id);
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const q = g.byId.get(cur);
+    if (q) out.unshift(q);
+    cur = g.prereq.get(cur);
+  }
+  return out;
+}
+
+// Every quest that depends on this one, directly or further down.
+export function dependents(g: QuestGraph, id: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>([id]);
+  const stack = [...(g.children.get(id) || [])];
+  while (stack.length) {
+    const c = stack.pop()!;
+    if (seen.has(c)) continue;
+    seen.add(c);
+    out.push(c);
+    stack.push(...(g.children.get(c) || []));
+  }
+  return out;
+}
+
+export type QuestState = 'done' | 'available' | 'locked';
+
+export function questState(g: QuestGraph, log: QuestProgress, id: string): QuestState {
+  if (log[id]?.d) return 'done';
+  const r = g.prereq.get(id);
+  if (r && !log[r]?.d) return 'locked';
+  return 'available';
+}
+
+// Sorts quests the way they unlock: DarkerDB's own order first, then any quest
+// whose earlier quest is in the same list is moved after that quest.
+export function unlockOrder(g: QuestGraph, list: Quest[]): Quest[] {
+  const base = [...list].sort((a, b) =>
+    (a.order ?? 0) - (b.order ?? 0) || (g.depth.get(a.id) ?? 0) - (g.depth.get(b.id) ?? 0) || a.id.localeCompare(b.id));
+  const inList = new Set(base.map(q => q.id));
+  const placed = new Set<string>();
+  const out: Quest[] = [];
+  const rest = [...base];
+  while (rest.length) {
+    // the first quest in DarkerDB order whose earlier quest is already placed
+    let i = rest.findIndex(q => {
+      const req = g.prereq.get(q.id);
+      return !req || req === q.id || !inList.has(req) || placed.has(req);
+    });
+    if (i < 0) i = 0; // loop in the data: keep the base order
+    const [q] = rest.splice(i, 1);
+    out.push(q); placed.add(q.id);
+  }
+  return out;
+}
+
+// Marking a quest complete also completes the quests before it, as the game
+// only offers a quest once its chain is done.
+export function completeWithPrereqs(log: QuestProgress, g: QuestGraph, id: string): QuestProgress {
+  const next = { ...log };
+  for (const qid of [...prereqChain(g, id).map(q => q.id), id]) {
+    next[qid] = { ...(next[qid] || {}), d: 1 };
+  }
+  return next;
+}
+
+// Unmarking a quest also unmarks the done quests that need it.
+export function uncompleteWithDependents(log: QuestProgress, g: QuestGraph, id: string): QuestProgress {
+  const next = { ...log };
+  for (const qid of [id, ...dependents(g, id)]) {
+    if (!next[qid]?.d) continue;
+    const cur = { ...next[qid] };
+    delete cur.d;
+    next[qid] = cur;
+  }
+  return next;
+}
+
 // ---------- display helpers ----------
 
 export const prettyId = (id: string | undefined | null): string => {
