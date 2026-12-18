@@ -690,15 +690,7 @@ export default function MapPage() {
 
   return (
     <Shell>
-      <h1 className="relative inline-block text-3xl sm:text-4xl font-bold text-[#f3ecd0] mb-1 mt-3" style={{ fontFamily: HEADING, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
-        {/* "Beta" stamp, tilted above the title's left edge */}
-        <span
-          aria-label="Beta"
-          className="absolute -top-4 -left-1 sm:-left-3 px-1.5 py-0.5 border-2 border-[#ef4444] rounded text-[#ef4444] text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.2em] leading-none select-none pointer-events-none"
-          style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)', boxShadow: '0 0 0 1px rgba(239,68,68,0.35) inset' }}
-        >
-          Beta
-        </span>
+      <h1 className="text-3xl sm:text-4xl font-bold text-[#f3ecd0] mb-1 mt-3" style={{ fontFamily: HEADING, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
         Dungeon Map
       </h1>
       <p className="text-[#aebcb1] text-sm mb-5">
