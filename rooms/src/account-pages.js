@@ -294,6 +294,7 @@ ${u.about ? `<section class="panel" style="display:flex;flex-direction:column;ga
 ${own ? `<div class="panel row" style="justify-content:space-between"><span>This is how other players see you.</span><a href="${ctx.base}/account">Edit on your account page</a></div>`
 : `<div class="panel row" style="justify-content:flex-end;gap:14px;flex-wrap:wrap"><button class="linkbtn" id="repbtn" type="button">Report ${esc(u.display_name || 'player')}</button>${ctx.user ? `<button class="linkbtn" id="blkbtn" type="button" data-blocked="${blocked ? '1' : ''}">${blocked ? 'Unblock ' + esc(u.display_name || 'player') : 'Block ' + esc(u.display_name || 'player')}</button>` : ''}</div>`}
 <div class="row" style="gap:16px;align-items:stretch;flex-wrap:wrap">${stat(list.length, 'Verified characters')}${stat(hosted?.n || 0, 'Rooms hosted')}${stat(joined?.n || 0, 'Games joined')}</div>
+<div id="reactions" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;min-height:34px"></div>
 <section class="panel" style="display:flex;flex-direction:column;gap:10px"><div class="row" style="justify-content:space-between"><h2 style="font-size:20px">Ratings</h2><button class="linkbtn" id="histbtn" type="button">Star history</button></div>${stars}<div id="hist" hidden></div></section>
 <section style="display:flex;flex-direction:column;gap:16px"><h2>Characters</h2>
 ${list.length ? `<div class="grid">${list.map((c) => `<div class="card" style="--c:#6fcf8a"><h3>${esc(c.name)}<span class="verified">✓ Verified</span></h3><div class="muted">${esc(c.cls)} · level ${Number(c.level)}</div></div>`).join('')}</div>` : '<p class="muted">No verified characters yet.</p>'}
@@ -326,7 +327,12 @@ if(blocking&&!confirm("Block "+(${JSON.stringify(u.display_name || 'this player'
 try{if(blocking){await api('/api/me/blocks',{method:'POST',body:{userId:PID}});}else{await api('/api/me/blocks/'+PID,{method:'DELETE'});}location.reload();}catch(x){alert(x.message);}});
 const cf=$('#cform');if(cf)cf.addEventListener('submit',async(e)=>{e.preventDefault();const f=e.target;$('#cerr').textContent='';const b=f.querySelector('[type=submit]');b.disabled=true;
 try{await api('/api/users/'+PID+'/comments',{method:'POST',body:{body:f.body.value}});f.body.value='';loadComments();}catch(x){$('#cerr').textContent=x.message;}b.disabled=false;});
+const ME=${ctx.user ? '1' : '0'},OWN=${own ? '1' : '0'};
+async function loadReactions(){const el=$('#reactions');if(!el)return;
+try{const d=await api('/api/users/'+PID+'/reactions');el.innerHTML=d.reactions.map((r)=>'<button type="button" data-e="'+r.emoji+'" style="display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;border:1px solid '+(r.mine?'#e6c65a':'rgba(232,195,90,.22)')+';background:'+(r.mine?'rgba(232,195,90,.16)':'rgba(255,255,255,.045)')+';color:#f3ead2;font-size:15px;line-height:1.4;'+(ME&&!OWN?'cursor:pointer':'cursor:default')+'">'+r.emoji+(r.count?' <span style="color:#b8b29e;font-size:12px">'+r.count+'</span>':'')+'</button>').join('');}catch(x){el.innerHTML='';}}
+$('#reactions').addEventListener('click',async(e)=>{const b=e.target.closest('[data-e]');if(!b||!ME||OWN)return;
+try{await api('/api/users/'+PID+'/reactions',{method:'POST',body:{emoji:b.dataset.e}});loadReactions();}catch(x){alert(x.message);}});
 document.addEventListener('click',(e)=>{const b=e.target.closest('[data-more]');if(!b)return;const ex=document.querySelector('[data-extra="'+b.dataset.more+'"]');if(!ex)return;ex.hidden=!ex.hidden;if(!b.dataset.full)b.dataset.full=b.textContent;b.textContent=ex.hidden?b.dataset.full:'Show less';});
-loadComments();loadKits();`;
+loadComments();loadKits();loadReactions();`;
   return layout(env, ctx, { title: `${u.display_name || 'Player'} · Profile`, nonce, body, script, active: 'account' });
 }

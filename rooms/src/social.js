@@ -148,6 +148,40 @@ async function apiCommentDelete(env, ctx, commentId) {
   return json({ ok: true });
 }
 
+// ---- Profile reactions ---------------------------------------------------
+// Discord-style reactions on the whole profile. One reaction per emoji per
+// user; clicking again removes it.
+
+const REACTION_EMOJIS = ['👍', '❤️', '🔥', '💀', '⚔️', '😂', '😮', '🎉'];
+
+async function apiReactionsGet(env, ctx, userId) {
+  const { results } = await env.DB.prepare(`SELECT emoji, COUNT(*) AS n, SUM(reactor_user_id = ?) AS mine
+    FROM profile_reactions WHERE profile_user_id = ? GROUP BY emoji`).bind(ctx.user?.id || '', userId).all();
+  const byEmoji = new Map((results || []).map((r) => [r.emoji, r]));
+  return json({
+    reactions: REACTION_EMOJIS.map((emoji) => ({ emoji, count: byEmoji.get(emoji)?.n || 0, mine: !!byEmoji.get(emoji)?.mine }))
+  });
+}
+
+async function apiReactionsToggle(req, env, ctx, userId) {
+  needUser(ctx);
+  if (ctx.user.id === userId) throw new UserError("You can't react to your own profile.");
+  const target = await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(userId).first();
+  if (!target) throw new UserError('Profile not found.', 404);
+  if (await isBlocked(env, ctx.user.id, userId)) throw new UserError("You can't react to this profile.");
+  const b = await readJson(req);
+  const emoji = String(b.emoji || '');
+  if (!REACTION_EMOJIS.includes(emoji)) throw new UserError('Pick a reaction.');
+  const existing = await env.DB.prepare('SELECT 1 FROM profile_reactions WHERE profile_user_id = ? AND reactor_user_id = ? AND emoji = ?').bind(userId, ctx.user.id, emoji).first();
+  if (existing) {
+    await env.DB.prepare('DELETE FROM profile_reactions WHERE profile_user_id = ? AND reactor_user_id = ? AND emoji = ?').bind(userId, ctx.user.id, emoji).run();
+    return json({ ok: true, added: false });
+  }
+  await env.DB.prepare('INSERT OR IGNORE INTO profile_reactions (profile_user_id, reactor_user_id, emoji, created_at) VALUES (?,?,?,?)')
+    .bind(userId, ctx.user.id, emoji, Date.now()).run();
+  return json({ ok: true, added: true });
+}
+
 // ---- Reports ------------------------------------------------------------
 
 // One endpoint for typed reports: room reports also feed the hide counter,
@@ -298,6 +332,7 @@ export async function socialRoutes(req, env, ctx, url, path) {
   if ((p = path.match(/^\/api\/users\/([A-Za-z0-9_-]+)\/ratings$/)) && m === 'GET') return apiUserRatings(env, ctx, p[1]);
   if ((p = path.match(/^\/api\/users\/([A-Za-z0-9_-]+)\/comments$/)) && (m === 'GET' || m === 'POST')) return m === 'GET' ? apiCommentsGet(env, ctx, p[1]) : apiCommentsPost(req, env, ctx, p[1]);
   if ((p = path.match(/^\/api\/comments\/(\d+)$/)) && m === 'DELETE') return apiCommentDelete(env, ctx, Number(p[1]));
+  if ((p = path.match(/^\/api\/users\/([A-Za-z0-9_-]+)\/reactions$/)) && (m === 'GET' || m === 'POST')) return m === 'GET' ? apiReactionsGet(env, ctx, p[1]) : apiReactionsToggle(req, env, ctx, p[1]);
   if (path === '/api/reports' && m === 'POST') return apiReport(req, env, ctx);
   if (path === '/api/admin/reports' && m === 'GET') return apiAdminReportsGet(env, ctx);
   if ((p = path.match(/^\/api\/admin\/reports\/([\w-]{8,40})\/(actioned|dismissed)$/)) && m === 'POST') return apiAdminReportAction(env, ctx, p[1], p[2]);
