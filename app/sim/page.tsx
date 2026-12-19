@@ -72,8 +72,8 @@ function KitLoader({ side, pickSide, sel, onPick }: { side: string; pickSide: Si
           </div>
           <button onClick={useBuilder} className="w-full mb-2 px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 text-white/75 text-xs font-bold hover:bg-white/10 transition-colors">Use my Kit Builder kit</button>
           <div className="grid grid-cols-2 gap-1.5">
-            <a href={`/sim/saved-kits?pick=${pickSide}`} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/30 bg-[#e6c65a]/[0.06] text-[#f3dc8a] text-xs font-bold text-center hover:bg-[#e6c65a]/15 transition-colors">My saved kits</a>
-            <a href={`/community-kits?pick=${pickSide}`} className="px-3 py-1.5 rounded-lg border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-xs font-bold text-center hover:bg-[#bea8f2]/20 transition-colors">Community kits</a>
+            <Link href={`/sim/saved-kits?pick=${pickSide}`} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/30 bg-[#e6c65a]/[0.06] text-[#f3dc8a] text-xs font-bold text-center hover:bg-[#e6c65a]/15 transition-colors">My saved kits</Link>
+            <Link href={`/community-kits?pick=${pickSide}`} className="px-3 py-1.5 rounded-lg border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-xs font-bold text-center hover:bg-[#bea8f2]/20 transition-colors">Community kits</Link>
           </div>
         </>
       )}

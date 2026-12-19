@@ -14,6 +14,7 @@ import { getMe } from '../lib/account';
 import { getAccountData, putAccountData } from '../lib/accountData';
 import { loadWatch, saveWatch } from '../lib/watchlist';
 import { RARITY_CODES, encodeKitPayload, decodeKitPayload } from '../lib/kitPayload';
+import { useEscape } from '../lib/useEscape';
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -309,6 +310,7 @@ export default function KitBuilder() {
   const [me, setMe] = useState<any>(undefined);
   const [savedKits, setSavedKits] = useState<{ name: string; kit: string; cls: string }[]>([]);
   const [pubOpen, setPubOpen] = useState(false);
+  useEscape(pubOpen, () => setPubOpen(false));
   const [editKitId, setEditKitId] = useState('');
   const [pubForm, setPubForm] = useState({ name: '', description: '', gamemode: '' });
   const [gmOptions, setGmOptions] = useState<string[]>(['Normals', 'High Roller', 'Arena']);
@@ -317,6 +319,7 @@ export default function KitBuilder() {
   const [tagInput, setTagInput] = useState('');
   const [tagSuggestions, setTagSuggestions] = useState<{ tag: string; count: number }[] | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
+  useEscape(sendOpen, () => setSendOpen(false));
   const [friends, setFriends] = useState<any[] | null>(null);
   useEffect(() => {
     getMe().then(u => {
@@ -918,7 +921,7 @@ export default function KitBuilder() {
                   <div className="flex flex-wrap gap-1.5 mb-1.5">
                     {pubTags.map(t => (
                       <span key={t} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-400/15 border border-green-400/40 text-green-300 text-xs font-semibold">
-                        {t}<button type="button" onClick={() => setPubTags(pubTags.filter(x => x !== t))} className="text-green-300/60 hover:text-red-300">×</button>
+                        {t}<button type="button" onClick={() => setPubTags(pubTags.filter(x => x !== t))} aria-label={`Remove tag ${t}`} className="text-green-300/60 hover:text-red-300">×</button>
                       </span>
                     ))}
                   </div>

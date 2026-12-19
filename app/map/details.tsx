@@ -6,6 +6,7 @@
 import { createElement, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CATEGORIES, Category, Marker, Tier, pickTier, prettyId, pct } from '../lib/mapData';
+import { useEscape } from '../lib/useEscape';
 import { CatIcon } from './icons';
 
 type Candidate = {
@@ -77,6 +78,7 @@ export function PinDetails({ marker, mode, family, floor, actions, onClose, onSh
   marker: Marker; mode: string; family: string; floor: number;
   actions?: React.ReactNode; onClose?: () => void; onShowInList?: () => void; full?: boolean;
 }) {
+  useEscape(!!full && !!onClose, () => onClose?.());
   const cat = CATEGORIES.find(c => c.key === marker.category);
   const [spawner, setSpawner] = useState<{ candidates?: Candidate[] } | null>(null);
   const [spErr, setSpErr] = useState<string | null>(null);

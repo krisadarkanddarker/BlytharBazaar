@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
+import { useEscape } from '../lib/useEscape';
 import LoadError from '../components/LoadError';
 import {
   loadQuests, syncQuestLog, loadQuestLog, saveQuestLog,
@@ -75,6 +76,7 @@ export default function QuestsPage() {
   const [dungeon, setDungeon] = useState('');
   const [otype, setOtype] = useState('');
   const [open, setOpen] = useState<Quest | null>(null);
+  useEscape(!!open, () => setOpen(null));
   const [showDone, setShowDone] = useState(false);
   const [merchants, setMerchants] = useState<Merchant[]>([]);
   const [merchant, setMerchant] = useState('');
@@ -318,7 +320,7 @@ export default function QuestsPage() {
                         className={`bb-panel rounded-xl p-4 text-left hover:border-[#e6c65a]/40 transition-colors group ${state === 'locked' ? 'opacity-70' : ''}`}>
                         <div className="flex items-start gap-3">
                           {quest.icon_url
-                            ? <img src={quest.icon_url} alt="" className="w-10 h-10 object-contain shrink-0 mt-0.5" />
+                            ? <img src={quest.icon_url} alt="" loading="lazy" className="w-10 h-10 object-contain shrink-0 mt-0.5" />
                             : <div className="w-10 h-10 rounded bg-white/5 shrink-0 mt-0.5" />}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -512,7 +514,7 @@ export default function QuestsPage() {
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70" onClick={() => setOpen(null)}>
           <div className="bb-panel rounded-2xl max-w-[640px] w-full max-h-[85vh] overflow-y-auto p-6 relative" onClick={e => e.stopPropagation()}>
-            <button onClick={() => setOpen(null)} className="absolute top-4 right-4 text-white/40 hover:text-white text-2xl leading-none">×</button>
+            <button onClick={() => setOpen(null)} aria-label="Close quest details" className="absolute top-4 right-4 text-white/40 hover:text-white text-2xl leading-none">×</button>
             <div className="flex items-start gap-4 mb-4">
               {open.icon_url && <img src={open.icon_url} alt="" className="w-14 h-14 object-contain shrink-0" />}
               <div>
@@ -604,7 +606,7 @@ export default function QuestsPage() {
             <div className="flex flex-wrap gap-2 mb-5">
               {rewardEntries(open).map((e, i) => (
                 <span key={i} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-xs text-white/80">
-                  {e.icon_url && <img src={e.icon_url} alt="" className="w-5 h-5 object-contain" />}
+                  {e.icon_url && <img src={e.icon_url} alt="" loading="lazy" className="w-5 h-5 object-contain" />}
                   {rewardName(e)}
                   {rewardLinks(e).map(l => (
                     <a key={l.href} href={l.href} className="text-[#6cc7d4] hover:underline">{l.label}</a>

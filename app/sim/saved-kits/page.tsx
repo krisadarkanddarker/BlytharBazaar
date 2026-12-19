@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import Header from '../../components/Header';
+import Loader from '../../components/Loader';
 import { getMe } from '../../lib/account';
 import { getAccountData } from '../../lib/accountData';
 import { parseSimSide, sendKitToSim, type SimSide } from '../../lib/simPick';
@@ -43,7 +45,7 @@ export default function SavedKitsPicker() {
         <header className="mb-6 text-center">
           <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>My Saved Kits</h1>
           <p className="text-[#d4b45f] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Pick a kit for the Combat Sim {side === 'atk' ? '(your build)' : '(target)'}</p>
-          <a href="/sim" className="inline-block px-5 py-2 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-sm font-bold hover:bg-[#8f9cf5]/20 transition-colors">Back to the sim</a>
+          <Link href="/sim" className="inline-block px-5 py-2 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-sm font-bold hover:bg-[#8f9cf5]/20 transition-colors">Back to the sim</Link>
         </header>
 
         {signedIn && kits && kits.length > 0 && (
@@ -57,11 +59,11 @@ export default function SavedKitsPicker() {
         )}
 
         {kits === null ? (
-          <p className="text-center text-white/50">Loading…</p>
+          <div className="text-center py-10"><Loader /></div>
         ) : !signedIn ? (
           <p className="text-center text-white/50 italic">Saved kits live on your account. <a href="/rooms/account" className="text-[#e6c65a] underline not-italic">Sign in</a> to see them.</p>
         ) : kits.length === 0 ? (
-          <p className="text-center text-white/40 italic">No saved kits yet. Build one in the <a href="/kit-builder" className="text-[#e6c65a] underline not-italic">Kit Builder</a> and press Save kit.</p>
+          <p className="text-center text-white/40 italic">No saved kits yet. Build one in the <Link href="/kit-builder" className="text-[#e6c65a] underline not-italic">Kit Builder</Link> and press Save kit.</p>
         ) : shown.length === 0 ? (
           <p className="text-center text-white/40 italic">No saved kits match those filters.</p>
         ) : (

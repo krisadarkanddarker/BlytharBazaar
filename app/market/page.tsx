@@ -843,6 +843,7 @@ export default function Home() {
                       <img
                         src={listing.icon_url}
                         alt={listing.name}
+                        loading="lazy"
                         className={`w-12 h-12 object-contain drop-shadow-lg icon-halo icon-halo-${(listing.rarity || '').toLowerCase()}`}
                       />
                     )}

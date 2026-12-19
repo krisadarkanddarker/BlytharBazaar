@@ -10,6 +10,7 @@ import {
   loadWatchedCrafts, saveWatchedCrafts, loadCraftHistory, pushCraftHistory, syncCraftWatches,
   type Recipe, type Profit, type CostMaps, type MarketInfo,
 } from '../lib/crafting';
+import { useEscape } from '../lib/useEscape';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -116,6 +117,7 @@ function CraftDetail({ cat, costs, market, infos, recipe, profit, onClose }: {
   profit: Profit | null;
   onClose: () => void;
 }) {
+  useEscape(true, onClose);
   const root = useMemo(
     () => craftTree(recipe.resultId, recipe.resultName, recipe.resultIcon, 1, cat, costs, market, 0, new Set(), true),
     [recipe, cat, costs, market],

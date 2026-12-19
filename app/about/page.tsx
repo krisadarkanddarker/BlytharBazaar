@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import Header from '../components/Header';
 
 export const metadata: Metadata = {
@@ -17,6 +18,7 @@ const FEATURES = [
   { title: 'Item Check', href: '/item-check', body: 'Price-check any roll, browse sale history and sparkline trends, and watch items with target-price alerts.' },
   { title: 'Quest Log', href: '/quests', body: 'Every quest objective and reward, filterable by merchant, with unlock chains and links into the map, compendium and market.' },
   { title: 'Kits', href: '/kits', body: 'Player-built gear loadouts you can copy, rate and share, including community kit creation tools.' },
+  { title: 'Combat Sim', href: '/sim', body: 'Run a kit against any monster or a rival build — damage per swing, hits to kill, and stat breakpoints that flip fights.' },
   { title: 'Map', href: '/map', body: 'Every room on a floor at once: spawn filters, monster and chest odds, pins you can share with friends.' },
   { title: 'Compendium', href: '/compendium', body: 'Every monster, boss, container and drop source with stats, loot tables and 3D models.' },
   { title: 'Crafting', href: '/crafting', body: 'All merchant recipes priced against live market values, profit-ranked, with craft alerts when margins flip.' },
@@ -67,12 +69,15 @@ export default function AboutPage() {
         <section className="bb-panel rounded-xl shadow-2xl p-5 sm:p-8">
           <h2 className="text-2xl font-bold text-[#e6c65a] mb-4 text-center" style={{ fontFamily: serif }}>Vital features</h2>
           <div className="grid sm:grid-cols-2 gap-3">
-            {FEATURES.map(f => (
-              <a key={f.href} href={f.href} className="group rounded-lg border border-white/10 bg-white/5 hover:border-[#e6c65a]/45 p-4 transition-colors">
-                <h3 className="text-[#f3ecd0] font-bold group-hover:text-[#e6c65a] transition-colors">{f.title}</h3>
-                <p className="text-white/70 text-sm leading-relaxed mt-1">{f.body}</p>
-              </a>
-            ))}
+            {FEATURES.map(f => {
+              const C = f.href.startsWith('/rooms') ? 'a' : Link;
+              return (
+                <C key={f.href} href={f.href} className="group rounded-lg border border-white/10 bg-white/5 hover:border-[#e6c65a]/45 p-4 transition-colors">
+                  <h3 className="text-[#f3ecd0] font-bold group-hover:text-[#e6c65a] transition-colors">{f.title}</h3>
+                  <p className="text-white/70 text-sm leading-relaxed mt-1">{f.body}</p>
+                </C>
+              );
+            })}
           </div>
           <p className="text-white/40 text-xs text-center mt-6">
             Unofficial fan project, not affiliated with Ironmace. Data via DarkerDB; prices are estimates.

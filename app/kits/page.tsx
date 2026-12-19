@@ -1,4 +1,11 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
 import Header from '../components/Header';
+
+export const metadata: Metadata = {
+  title: 'Kits - Blythar Bazaar',
+  description: 'Build Dark and Darker loadouts, browse community kits, and simulate fights in the Combat Sim.',
+};
 
 const cards = [
   {
@@ -32,7 +39,7 @@ export default function KitsHub() {
         </header>
         <div className="grid sm:grid-cols-2 gap-5">
           {cards.map(c => (
-            <a
+            <Link
               key={c.href}
               href={c.href}
               className="bb-panel bb-card group p-8 text-center"
@@ -41,7 +48,7 @@ export default function KitsHub() {
               <h2 className="text-2xl font-bold mb-3 transition-colors" style={{ color: c.accent, fontFamily: "Cinzel, serif" }}>{c.title}</h2>
               <p className="text-white/60 text-sm leading-relaxed">{c.desc}</p>
               <span className="inline-block mt-5 text-xs font-bold tracking-widest uppercase opacity-60 group-hover:opacity-100 transition-opacity" style={{ color: c.accent }}>Open →</span>
-            </a>
+            </Link>
           ))}
         </div>
       </div>

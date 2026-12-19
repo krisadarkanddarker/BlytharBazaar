@@ -198,6 +198,13 @@ table, .tabular { font-variant-numeric: tabular-nums; }
   }
 }
 
+/* Keyboard focus ring — the site suppresses default outlines on inputs via
+   focus:outline-none, but buttons/links/cards had no visible indicator. */
+:focus-visible {
+  outline: 2px solid rgba(230, 198, 90, 0.85);
+  outline-offset: 2px;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 12px;

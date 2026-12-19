@@ -1,7 +1,9 @@
 'use client';
 
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import Header from '../components/Header';
+import { useEscape } from '../lib/useEscape';
 import LoadError from '../components/LoadError';
 import { groupMaps, modeOf, prettyId, type MapRow } from '../lib/mapData';
 
@@ -86,7 +88,7 @@ function ItemLink({ id, name, icon }: { id?: string; name: string; icon?: string
   const href = id ? `/item-check?item=${encodeURIComponent(id)}` : '#';
   return (
     <a href={href} className="flex items-center gap-2 px-2 py-1 rounded hover:bg-white/5 min-w-0" title={name}>
-      {icon ? <img src={icon} alt="" className="w-6 h-6 object-contain shrink-0" /> : <span className="w-6 h-6 shrink-0" />}
+      {icon ? <img src={icon} alt="" loading="lazy" className="w-6 h-6 object-contain shrink-0" /> : <span className="w-6 h-6 shrink-0" />}
       <span className="text-xs text-[#f3ecd0] truncate">{name}</span>
     </a>
   );
@@ -152,7 +154,7 @@ function MonsterCard({ g, onOpen }: { g: MonsterGroup; onOpen: () => void }) {
     <button onClick={onOpen} className="bb-panel bb-card p-3 flex flex-col gap-2 text-left w-full hover:border-[#e6c65a]/50 transition-colors">
       <div className="flex items-center gap-3">
         {g.iconUrl
-          ? <img src={g.iconUrl} alt="" className="w-11 h-11 object-contain shrink-0" />
+          ? <img src={g.iconUrl} alt="" loading="lazy" className="w-11 h-11 object-contain shrink-0" />
           : <span className="w-11 h-11 rounded bg-white/5 shrink-0" />}
         <div className="min-w-0 flex-1">
           <p className="text-[#f3ecd0] font-bold text-sm truncate">{g.name}</p>
@@ -172,6 +174,7 @@ function MonsterCard({ g, onOpen }: { g: MonsterGroup; onOpen: () => void }) {
 }
 
 function MonsterDetail({ group, onClose }: { group: MonsterGroup; onClose: () => void }) {
+  useEscape(true, onClose);
   const [variantId, setVariantId] = useState(group.grades[group.grades.length - 1].id);
   const [detail, setDetail] = useState<any>(null);
   const [loot, setLoot] = useState<any[] | null>(null);
@@ -589,7 +592,7 @@ function LootTab() {
           <div className="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-[#e6c65a]/30 bg-[#0f2219] shadow-2xl max-h-72 overflow-auto">
             {results.map(r => (
               <button key={r.id} onClick={() => pick(r)} className="w-full text-left px-3 py-2 hover:bg-white/5 flex items-center gap-2">
-                {r.icon_url ? <img src={r.icon_url} alt="" className="w-7 h-7 object-contain shrink-0" /> : <span className="w-7 h-7 shrink-0" />}
+                {r.icon_url ? <img src={r.icon_url} alt="" loading="lazy" className="w-7 h-7 object-contain shrink-0" /> : <span className="w-7 h-7 shrink-0" />}
                 <span className="min-w-0">
                   <span className="block text-sm text-[#f3ecd0] truncate">{r.name}</span>
                   <span className="block text-[11px] text-white/45">{r.subtitle || r.rarity || 'item'}</span>
@@ -609,12 +612,12 @@ function LootTab() {
             <div className="min-w-0 flex-1">
               <h3 className="text-lg font-bold" style={{ fontFamily: 'Cinzel, serif', color: RARITY_COLOR[item.rarity] || '#f3ecd0' }}>{item.name}</h3>
               <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
-                <a href={`/item-check?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#bea8f2] font-bold hover:underline">Item Check →</a>
-                <a href={`/market?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#6cc7d4] font-bold hover:underline">Market →</a>
+                <Link href={`/item-check?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#bea8f2] font-bold hover:underline">Item Check →</Link>
+                <Link href={`/market?item=${encodeURIComponent(item.archetype || item.id)}`} className="text-[#6cc7d4] font-bold hover:underline">Market →</Link>
                 {item.rarity && <span className="font-bold" style={{ color: RARITY_COLOR[item.rarity] }}>{item.rarity}</span>}
               </div>
             </div>
-            <button onClick={() => { setItem(null); setSources(null); }} className="text-white/50 hover:text-white text-xl">×</button>
+            <button onClick={() => { setItem(null); setSources(null); }} aria-label="Close item sources" className="text-white/50 hover:text-white text-xl">×</button>
           </div>
           {err && <LoadError compact message={err} onRetry={() => pick(item)} />}
           {!sources && !err && <p className="text-white/50 text-center py-6">Tracing sources…</p>}
@@ -777,7 +780,7 @@ function LootTab() {
                       <div key={`c${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                         <span className="text-[#f3ecd0] font-semibold">{m.name || prettyId(m.merchant_id)}</span>
                         <span className="text-xs text-white/60">crafts it: {costText(m.costs || m.materials || [])}</span>
-                        <a href="/crafting" className="text-[#bea8f2] text-xs font-bold hover:underline">Crafting →</a>
+                        <Link href="/crafting" className="text-[#bea8f2] text-xs font-bold hover:underline">Crafting →</Link>
                       </div>
                     ))}
                   </div>
@@ -826,7 +829,7 @@ function ContainerCard({ c, onOpen }: { c: any; onOpen: () => void }) {
   return (
     <button onClick={onOpen} className="bb-panel bb-card p-3 flex items-center gap-3 text-left w-full hover:border-[#e6c65a]/50 transition-colors">
       {c.icon_url
-        ? <img src={c.icon_url} alt="" className="w-11 h-11 object-contain shrink-0" />
+        ? <img src={c.icon_url} alt="" loading="lazy" className="w-11 h-11 object-contain shrink-0" />
         : <span className="w-11 h-11 rounded bg-white/5 shrink-0 flex items-center justify-center text-white/25 text-lg" style={{ fontFamily: 'Cinzel, serif' }}>?</span>}
       <div className="min-w-0 flex-1">
         <p className="text-[#f3ecd0] font-bold text-sm truncate">{c.name}</p>
@@ -838,6 +841,7 @@ function ContainerCard({ c, onOpen }: { c: any; onOpen: () => void }) {
 }
 
 function ContainerDetail({ c, onClose }: { c: any; onClose: () => void }) {
+  useEscape(true, onClose);
   const [detail, setDetail] = useState<any>(null);
   const [err, setErr] = useState('');
   const [lq, setLq] = useState('');

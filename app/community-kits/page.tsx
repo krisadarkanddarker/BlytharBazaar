@@ -2,11 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Header from '../components/Header';
+import Loader from '../components/Loader';
 import LoadError from '../components/LoadError';
 import { getMe, type MeUser } from '../lib/account';
 import { decodeKitPayload, kitGearFromPayload } from '../lib/kitPayload';
 import { parseSimSide, sendKitToSim, type SimSide } from '../lib/simPick';
+import { useEscape } from '../lib/useEscape';
 
 const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), { ssr: false });
 
@@ -29,6 +33,7 @@ function timeAgo(ms: number): string {
 }
 
 export default function CommunityKits() {
+  const router = useRouter();
   const [kits, setKits] = useState<any[] | null>(null);
   const [classes, setClasses] = useState<string[]>([]);
   const [gamemodes, setGamemodes] = useState<string[]>([]);
@@ -46,6 +51,7 @@ export default function CommunityKits() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [preview, setPreview] = useState<{ id: string; name: string; cls?: string | null; skin?: string | null; poster?: string; vitals?: any[] | null; payload?: any } | null>(null);
+  useEscape(!!preview, () => setPreview(null));
   const [me, setMe] = useState<MeUser | null>(null);
   const [loadErr, setLoadErr] = useState(false);
   // ?pick=atk|def: opened from the Combat Sim to choose a kit for one side.
@@ -114,7 +120,7 @@ export default function CommunityKits() {
       const r = await fetch(`/rooms/api/kits/${id}`);
       const d = r.ok ? await r.json() : null;
       if (d?.payload && pickSide) sendKitToSim(pickSide, d.payload, name || d.name || 'Community kit', 'community');
-      else if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}`;
+      else if (d?.payload) router.push(`/kit-builder?kit=${encodeURIComponent(d.payload)}`);
       else alert('Could not load that kit — try again.');
     } catch { alert('Could not load that kit — try again.'); }
   };
@@ -132,7 +138,7 @@ export default function CommunityKits() {
     try {
       const r = await fetch(`/rooms/api/kits/${id}`);
       const d = r.ok ? await r.json() : null;
-      if (d?.payload) window.location.href = `/kit-builder?kit=${encodeURIComponent(d.payload)}&edit=${encodeURIComponent(id)}`;
+      if (d?.payload) router.push(`/kit-builder?kit=${encodeURIComponent(d.payload)}&edit=${encodeURIComponent(id)}`);
       else alert('Could not load that kit — try again.');
     } catch { alert('Could not load that kit — try again.'); }
   };
@@ -141,7 +147,7 @@ export default function CommunityKits() {
     try {
       const r = await fetch(`/rooms/api/kits/${id}`);
       const d = r.ok ? await r.json() : null;
-      if (d?.payload) window.location.href = `/sim?kit=${encodeURIComponent(d.payload)}`;
+      if (d?.payload) router.push(`/sim?kit=${encodeURIComponent(d.payload)}`);
       else alert('Could not load that kit — try again.');
     } catch { alert('Could not load that kit — try again.'); }
   };
@@ -189,8 +195,8 @@ export default function CommunityKits() {
           <h1 className="text-4xl sm:text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Community Kits</h1>
           <p className="text-[#bea8f2] italic mb-4" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>{pickSide ? `Pick a kit for the Combat Sim ${pickSide === 'atk' ? '(your build)' : '(target)'}` : 'Loadouts players built and published'}</p>
           {pickSide
-            ? <a href="/sim" className="inline-block px-5 py-2 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-sm font-bold hover:bg-[#8f9cf5]/20 transition-colors">Back to the sim</a>
-            : <a href="/kit-builder" className="inline-block px-5 py-2 rounded border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/20 transition-colors">Create a kit</a>}
+            ? <Link href="/sim" className="inline-block px-5 py-2 rounded border border-[#8f9cf5]/40 bg-[#8f9cf5]/10 text-[#b9c2ff] text-sm font-bold hover:bg-[#8f9cf5]/20 transition-colors">Back to the sim</Link>
+            : <Link href="/kit-builder" className="inline-block px-5 py-2 rounded border border-[#bea8f2]/40 bg-[#bea8f2]/10 text-[#bea8f2] text-sm font-bold hover:bg-[#bea8f2]/20 transition-colors">Create a kit</Link>}
         </header>
 
         <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
@@ -239,7 +245,7 @@ export default function CommunityKits() {
         )}
 
         {kits === null ? (
-          <p className="text-center text-white/50">Loading…</p>
+          <div className="text-center py-10"><Loader /></div>
         ) : loadErr ? (
           <LoadError compact message="The kit vault didn't answer." onRetry={() => { setKits(null); load(1); }} />
         ) : kits.length === 0 ? (
@@ -251,7 +257,7 @@ export default function CommunityKits() {
                 <div key={k.id} onClick={() => useKit(k.id, k.name)} className="bb-panel bb-card p-4 flex flex-col gap-2 cursor-pointer">
                   <div className="flex items-center gap-3">
                     {k.posterAvatar
-                      ? <img src={k.posterAvatar} className="w-9 h-9 rounded-full object-cover border border-[#bea8f2]/40" alt="" />
+                      ? <img src={k.posterAvatar} loading="lazy" className="w-9 h-9 rounded-full object-cover border border-[#bea8f2]/40" alt="" />
                       : <span className="w-9 h-9 rounded-full bg-[#1b3326] text-[#e6c65a] flex items-center justify-center text-sm font-bold">{(k.poster || '?').charAt(0)}</span>}
                     <div className="min-w-0">
                       <p className="text-[#f3ecd0] font-bold text-sm truncate">{k.name}</p>
