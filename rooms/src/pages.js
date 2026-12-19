@@ -122,7 +122,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)
 </div></span></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none">About</a><a class="acctbtn" href="${b}/account" style="text-decoration:none">Sign in</a></span>`}</div>
 <nav class="nav" aria-label="Main">
 <a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
-<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
+<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
 </nav></header>
 ${body}

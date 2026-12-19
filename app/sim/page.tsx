@@ -11,6 +11,7 @@ import {
 } from '../lib/combat';
 import { decodeKitPayload } from '../lib/kitPayload';
 import { SIM_PICK_KEY, SIM_STATE_KEY, type SimSide } from '../lib/simPick';
+import { FaceOff, HealthBar, DamagePop, BodyDiagram, gradeText } from './visuals';
 
 const serif = "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif";
 const GRADES = ['common', 'elite', 'nightmare'] as const;
@@ -113,6 +114,7 @@ function SimPage() {
   const [zone, setZone] = useState<HitZone>('body');
   const [combo, setCombo] = useState(1);
   const [copied, setCopied] = useState(false);
+  const [tick, setTick] = useState(0);
 
   // Deep links: ?kit= / ?defkit= / ?mob=. With none, pick up where this tab
   // left off (a trip to a kit picker page), then apply the kit it picked.
@@ -124,15 +126,21 @@ function SimPage() {
     let mode: 'monster' | 'kit' | null = null;
     if (k) setAtkSel({ source: 'url', encoded: k, label: 'Linked kit' });
     if (d) { setDefSel({ source: 'url', encoded: d, label: 'Linked kit' }); mode = 'kit'; }
-    if (!k && !d && !m) {
+    if (!k && !d) {
+      // No kit in the link: pick up where this tab left off. A linked monster
+      // (Compendium's Simulate fight) keeps the kit and replaces only the target.
       try {
         const st = JSON.parse(sessionStorage.getItem(SIM_STATE_KEY) || 'null');
         if (st?.atk?.encoded) setAtkSel(st.atk);
         if (st?.def?.encoded) setDefSel(st.def);
-        if (st?.defMode === 'kit' || st?.defMode === 'monster') mode = st.defMode;
-        if (typeof st?.mob === 'string') m = st.mob;
+        if (m) mode = 'monster';
+        else {
+          if (st?.defMode === 'kit' || st?.defMode === 'monster') mode = st.defMode;
+          if (typeof st?.mob === 'string') m = st.mob;
+        }
       } catch { /* ignore */ }
     }
+    const linkedMob = params.get('mob');
     try {
       const pick = JSON.parse(sessionStorage.getItem(SIM_PICK_KEY) || 'null');
       sessionStorage.removeItem(SIM_PICK_KEY);
@@ -147,7 +155,12 @@ function SimPage() {
       pendingMob.current = m;
       loadMonsters().then(list => {
         const found = list.find(x => x.id === m);
-        if (found) { setMob(found); if (!mode) setDefMode('monster'); }
+        if (found) {
+          setMob(found);
+          if (!mode) setDefMode('monster');
+          // Show the linked monster in the list, which only lists the first matches.
+          if (linkedMob) setMobQ(found.name);
+        }
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -231,7 +244,7 @@ function SimPage() {
       .filter(Boolean).map(m => {
         const mm = m as MonsterProfile;
         const o = { ...opts, projRed: weapon.projectile ? mm.projDR : 0 };
-        return { id: mm.id, grade: mm.grade, hp: mm.hp, hits: hitsToKill(mm.hp, swingDamage(atk, dmg, mm.physDR, o)) };
+        return { id: mm.id, grade: mm.grade, hp: mm.hp, icon: mm.iconUrl, hits: hitsToKill(mm.hp, swingDamage(atk, dmg, mm.physDR, o)) };
       }) : [];
 
     // Incoming damage
@@ -256,6 +269,7 @@ function SimPage() {
   };
 
   const fmtPct = (v: number) => `${Math.round(v * 10) / 10}%`;
+  const zoneMult = (z: HitZone) => (z === 'head' && atk ? Math.min(HEADSHOT_CAP, ZONE_MULT.head + atk.headshotBonus / 100) : ZONE_MULT[z]);
 
   return (
     <div className="min-h-screen p-3 sm:p-8">
@@ -265,6 +279,7 @@ function SimPage() {
           <p className="text-xs font-semibold tracking-[0.25em] text-green-400" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>BLYTHAR BAZAAR</p>
           <h1 className="mt-2 text-4xl sm:text-5xl font-bold text-[#f3ecd0] inline-block" style={{ fontFamily: serif, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
             Combat Sim
+            <span aria-label="Beta" className="inline-block ml-2 align-middle px-1.5 py-0.5 border border-[#ef4444] rounded-sm text-[#ef4444] text-[10px] font-extrabold uppercase tracking-[0.15em] leading-none select-none" style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)' }}>Beta</span>
           </h1>
           <p className="mt-2 text-[#d4b45f] italic" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Load a kit, pick a target, see the math.</p>
         </header>
@@ -301,15 +316,15 @@ function SimPage() {
                 <input value={mobQ} onChange={e => setMobQ(e.target.value)} placeholder="Search monsters…"
                   className="w-full px-2.5 py-1.5 mb-2 bg-white/5 border border-white/15 rounded-lg text-xs text-white placeholder-white/35 focus:outline-none focus:border-[#e6c65a]/50" />
                 {!monsters ? <Loader size={20} /> : (
-                  <div className="max-h-44 overflow-y-auto space-y-0.5 pr-1">
+                  <div className="max-h-56 overflow-y-auto space-y-0.5 pr-1">
                     {mobGroups.slice(0, 60).map(g => (
                       <div key={g.key}>
                         {g.grades.map(gr => (
                           <button key={gr.id} onClick={() => setMob(gr)}
                             className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-2 transition-colors ${mob?.id === gr.id ? 'bg-[#e6c65a]/15 border border-[#e6c65a]/40' : 'bg-white/[0.03] border border-white/10 hover:border-white/30'}`}>
-                            {g.iconUrl && <img src={g.iconUrl} alt="" className="w-4 h-4 object-contain" />}
+                            {(gr.iconUrl || g.iconUrl) ? <img src={gr.iconUrl || g.iconUrl} alt="" loading="lazy" className="w-7 h-7 object-contain shrink-0" /> : <span className="w-7 h-7 shrink-0" />}
                             <span className="text-white/85 font-semibold flex-1 truncate">{g.name}</span>
-                            <span className={`text-[10px] font-bold uppercase ${gr.grade === 'nightmare' ? 'text-red-300' : gr.grade === 'elite' ? 'text-[#8f9cf5]' : 'text-white/45'}`}>{GRADE_LABEL[gr.grade]}</span>
+                            <span className={`text-[10px] font-bold uppercase ${gradeText(gr.grade)}`}>{GRADE_LABEL[gr.grade]}</span>
                           </button>
                         ))}
                       </div>
@@ -323,11 +338,17 @@ function SimPage() {
           </div>
         </div>
 
+        {(atk || (defMode === 'monster' ? mob : defKit)) && (
+          <FaceOff atk={atk} mob={defMode === 'monster' ? mob : null} defKit={defMode === 'kit' ? defKit : null} tick={tick} />
+        )}
+
         {/* Attacker weapon + zone */}
         {atk && (
           <div className="bb-panel rounded-xl p-4 mb-5">
-            <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:gap-4">
+            <div className="flex flex-col sm:flex-row gap-4 sm:items-center">
+            <div className="flex-1 min-w-0 flex flex-col items-stretch gap-3">
               <div className="flex items-center gap-2 min-w-0">
+                {weapon?.icon && <img src={weapon.icon} alt="" className="w-9 h-9 object-contain shrink-0 icon-halo" />}
                 <span className="text-white/50 text-xs shrink-0">Weapon:</span>
                 {atk.weapons.length === 0 ? (
                   <span className="text-red-300/80 text-xs">This kit has no weapon — add one in the <Link href="/kit-builder" className="underline">builder</Link>.</span>
@@ -354,14 +375,10 @@ function SimPage() {
                   className="w-16 px-2 py-1 bg-white/5 border border-white/15 rounded-lg text-xs text-white tabular-nums focus:outline-none focus:border-[#e6c65a]/50" />
                 <a href={WIKI_WEAPONS} target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/40 underline hover:text-white/70">weapon combos</a>
               </div>
-              <div className="flex flex-wrap gap-1">
-                {ZONES.map(z => (
-                  <button key={z} onClick={() => setZone(z)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${zone === z ? 'bg-[#e6c65a]/15 text-[#e8c35a] border border-[#e6c65a]/40' : 'text-white/50 border border-transparent hover:text-white/80'}`}>
-                    {ZONE_LABEL[z]} <span className="opacity-60 font-normal">{z === 'head' ? `${Math.min(HEADSHOT_CAP, ZONE_MULT.head + atk.headshotBonus / 100)}×` : `${ZONE_MULT[z]}×`}</span>
-                  </button>
-                ))}
-              </div>
+            </div>
+            <div className="flex justify-center sm:justify-end shrink-0">
+              <BodyDiagram zone={zone} onPick={setZone} label={ZONE_LABEL} mult={zoneMult} />
+            </div>
             </div>
             <div className="flex flex-wrap gap-x-5 gap-y-1 mt-3 text-[11px] text-white/45">
               <span>HP <span className="text-white/80 font-semibold">{atk.hp}</span></span>
@@ -384,10 +401,16 @@ function SimPage() {
               {atk.label} <span className="text-white/40 text-base font-normal">vs</span> {result.targetName}
             </h2>
             <p className="text-white/40 text-xs mb-4">Target PDR {fmtPct(result.targetPdr)}{weapon.projectile && defMode === 'monster' && mob ? ` (+${fmtPct(mob.projDR)} vs projectiles)` : ''}{result.vsUndead ? ' · undead' : ''}{result.vsDemon ? ' · demon' : ''} · your PDR {fmtPct(atk.pdr)}</p>
+            <div className="grid sm:grid-cols-[auto_1fr] gap-4 sm:gap-6 items-center mb-4 rounded-lg border border-white/10 bg-black/20 p-3 sm:p-4">
+              <div className="text-center sm:text-left sm:min-w-[130px]">
+                <p className="text-white/55 text-[11px] uppercase tracking-wider">Per {ZONE_LABEL[zone].toLowerCase()} hit</p>
+                <p className="text-4xl sm:text-5xl font-bold leading-tight"><DamagePop value={Math.round(result.hit * 10) / 10} head={zone === 'head'} /></p>
+                <p className="text-white/40 text-[10px]">weapon roll {dmg}{combo !== 1 ? ` × combo ${combo}` : ''}</p>
+              </div>
+              <HealthBar hp={result.targetHp} hit={result.hit} hits={result.hits} onTick={() => setTick(t => t + 1)} />
+            </div>
             <div className="grid sm:grid-cols-2 gap-x-8">
               <div>
-                <ResultRow label={`Damage per ${ZONE_LABEL[zone].toLowerCase()} hit`} value={Math.round(result.hit * 10) / 10}
-                  sub={`weapon roll ${dmg}${combo !== 1 ? ` × combo ${combo}` : ''}`} />
                 <ResultRow label="Hits to kill" value={result.hits} sub={`vs ${result.targetHp} HP`} />
                 <ResultRow label="Body / head hits to kill" value={`${result.bodyHits} / ${result.headHits}`} />
                 <ResultRow label="Estimated time" value={`~${result.ttk}s`} sub={`at ${fmtPct(atk.actionSpeed)} action speed, rough`} />
@@ -403,11 +426,12 @@ function SimPage() {
                 {result.gradeRows.length > 1 && (
                   <div className="mt-3">
                     <p className="text-white/45 text-[11px] uppercase tracking-wider mb-1">Every grade, {ZONE_LABEL[zone].toLowerCase()} hits</p>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-3 gap-2">
                       {result.gradeRows.map(g => (
                         <button key={g.id} onClick={() => { const m = monsters?.find(x => x.id === g.id); if (m) setMob(m); }}
-                          className={`rounded-lg px-2 py-1.5 text-center border transition-colors ${mob?.id === g.id ? 'border-[#e6c65a]/50 bg-[#e6c65a]/10' : 'border-white/10 bg-white/[0.03] hover:border-white/30'}`}>
-                          <span className={`block text-[10px] font-bold uppercase ${g.grade === 'nightmare' ? 'text-red-300' : g.grade === 'elite' ? 'text-[#8f9cf5]' : 'text-white/45'}`}>{GRADE_LABEL[g.grade] || g.grade}</span>
+                          className={`sim-grade sim-grade-${g.grade} rounded-lg px-2 py-2 text-center border transition-colors ${mob?.id === g.id ? 'border-[#e6c65a]/60 bg-[#e6c65a]/10' : 'border-transparent bg-white/[0.03] hover:bg-white/[0.06]'}`}>
+                          {g.icon ? <img src={g.icon} alt="" loading="lazy" className="mx-auto w-10 h-10 object-contain" /> : null}
+                          <span className={`block text-[10px] font-bold uppercase ${gradeText(g.grade)}`}>{GRADE_LABEL[g.grade] || g.grade}</span>
                           <span className="block text-[#f3ecd0] font-bold text-sm tabular-nums">{g.hits}</span>
                           <span className="block text-white/35 text-[10px] tabular-nums">{g.hp} HP</span>
                         </button>
