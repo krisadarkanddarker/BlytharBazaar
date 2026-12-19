@@ -269,17 +269,58 @@ export function loadMonsters(): Promise<MonsterProfile[]> {
 }
 
 // ---------- sim math ----------
+// Follows the Damage page of the Dark and Darker wiki
+// (darkanddarker.wiki.spellsandguns.com/Damage, read 2026-12-19):
+//   (((weapon x combo x hit zone... ) + gear weapon dmg) x (1 + power bonus) + additional dmg)
+//   x hit location x (1 + race bonus) x (1 - DR x (1 - pen)) x (1 - projectile reduction) + true dmg
+// Combo and impact-zone multipliers are per weapon and not in the API data,
+// so the combo multiplier is a user input (default 1).
 
-export type HitZone = 'body' | 'head' | 'limb';
-const ZONE_MULT: Record<HitZone, number> = { body: 1, head: 1.5, limb: 0.75 };
+export type HitZone = 'head' | 'body' | 'arms' | 'hands' | 'legs' | 'feet';
+export const ZONE_MULT: Record<HitZone, number> = { head: 1.5, body: 1, arms: 0.8, hands: 0.7, legs: 0.6, feet: 0.5 };
+export const HEADSHOT_CAP = 1.8; // wiki: headshot multiplier currently capped at 1.8x
 
-// Damage of one swing vs a target's physical DR.
-export function swingDamage(att: CombatProfile, weaponDmg: number, targetPhysDR: number, zone: HitZone, vsUndead = false, vsDemon = false, projDR = 0): number {
-  const zoneBonus = zone === 'head' ? att.headshotBonus : 0;
-  const raceBonus = (vsUndead ? att.undeadBonus : 0) + (vsDemon ? att.demonBonus : 0);
-  const effDR = Math.max(-100, Math.min(85, targetPhysDR + projDR) * (1 - att.armorPen / 100));
-  const base = (weaponDmg + att.addWeapon + att.addPhys) * (1 + att.physBonus / 100) * (1 + raceBonus / 100) * (ZONE_MULT[zone] + zoneBonus / 100);
-  return Math.max(0, base * (1 - effDR / 100) + att.truePhys);
+export type SwingOpts = {
+  zone: HitZone;
+  vsUndead?: boolean;
+  vsDemon?: boolean;
+  projRed?: number;      // target projectile reduction % (projectile weapons only)
+  headshotDR?: number;   // target headshot damage reduction %
+  combo?: number;        // combo multiplier, 1 = first swing
+};
+
+export type SwingBreakdown = {
+  core: number;          // weapon x combo + gear weapon damage
+  powered: number;       // x (1 + power bonus) + additional physical
+  zoneMult: number;
+  raceMult: number;
+  drAfterPen: number;    // %
+  projMult: number;
+  trueDmg: number;
+  total: number;
+};
+
+export function hitLocationMult(att: CombatProfile, zone: HitZone, headshotDR = 0): number {
+  if (zone !== 'head') return ZONE_MULT[zone];
+  return Math.max(0, Math.min(HEADSHOT_CAP, ZONE_MULT.head + att.headshotBonus / 100) - headshotDR / 100);
+}
+
+// One physical weapon hit against a target's physical DR, with each step kept.
+export function swingBreakdown(att: CombatProfile, weaponDmg: number, targetPhysDR: number, o: SwingOpts): SwingBreakdown {
+  const core = weaponDmg * (o.combo ?? 1) + att.addWeapon;
+  const powered = core * (1 + att.physBonus / 100) + att.addPhys;
+  const zoneMult = hitLocationMult(att, o.zone, o.headshotDR ?? 0);
+  const raceMult = 1 + ((o.vsUndead ? att.undeadBonus : 0) + (o.vsDemon ? att.demonBonus : 0)) / 100;
+  // Penetration scales positive DR down but never below 0; negative DR is left as is.
+  const pen = Math.max(0, Math.min(100, att.armorPen));
+  const drAfterPen = targetPhysDR > 0 ? targetPhysDR * (1 - pen / 100) : targetPhysDR;
+  const projMult = 1 - Math.min(100, Math.max(0, o.projRed ?? 0)) / 100;
+  const total = Math.max(0, powered * zoneMult * raceMult * (1 - drAfterPen / 100) * projMult) + att.truePhys;
+  return { core, powered, zoneMult, raceMult, drAfterPen, projMult, trueDmg: att.truePhys, total };
+}
+
+export function swingDamage(att: CombatProfile, weaponDmg: number, targetPhysDR: number, o: SwingOpts): number {
+  return swingBreakdown(att, weaponDmg, targetPhysDR, o).total;
 }
 
 export function hitsToKill(targetHp: number, dmgPerHit: number): number {
@@ -294,13 +335,13 @@ export function estFightSeconds(hits: number, actionSpeedPct: number): number {
 }
 
 // Weapon damage roll that cuts the hits-to-kill by one (breakpoint hint).
-export function nextBreakpoint(att: CombatProfile, curDmg: number, targetHp: number, targetPhysDR: number, zone: HitZone, vsUndead = false, vsDemon = false, maxDmg?: number, projDR = 0): number | null {
-  const hits = hitsToKill(targetHp, swingDamage(att, curDmg, targetPhysDR, zone, vsUndead, vsDemon, projDR));
+export function nextBreakpoint(att: CombatProfile, curDmg: number, targetHp: number, targetPhysDR: number, o: SwingOpts, maxDmg?: number): number | null {
+  const hits = hitsToKill(targetHp, swingDamage(att, curDmg, targetPhysDR, o));
   if (hits <= 1) return null;
-  // brute-force the smallest roll in range that drops the count
+  // brute-force the smallest roll that drops the count
   const hi = Math.max(curDmg + 30, maxDmg ?? curDmg + 30);
   for (let d = curDmg + 1; d <= hi; d++) {
-    if (hitsToKill(targetHp, swingDamage(att, d, targetPhysDR, zone, vsUndead, vsDemon, projDR)) < hits) return d;
+    if (hitsToKill(targetHp, swingDamage(att, d, targetPhysDR, o)) < hits) return d;
   }
   return null;
 }
