@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
 import {
-  loadKitProfile, loadMonsters, swingDamage, swingBreakdown, hitsToKill, estFightSeconds,
+  loadKitProfile, loadMonsters, swingDamage, swingBreakdown, hitsToKill, estFightSeconds, hitLocationMult,
   nextBreakpoint, ZONE_MULT, HEADSHOT_CAP, type CombatProfile, type MonsterProfile, type HitZone, type SwingOpts,
 } from '../lib/combat';
 import { decodeKitPayload } from '../lib/kitPayload';
@@ -118,6 +118,8 @@ function SimPage() {
   const [tick, setTick] = useState(0);
   const [spellIdx, setSpellIdx] = useState(0);
   const [partsOff, setPartsOff] = useState<number[] | null>(null); // null = default parts
+  const [projOverride, setProjOverride] = useState<boolean | null>(null); // null = from the spell's wording
+  const [spellHead, setSpellHead] = useState(false);
 
   // Deep links: ?kit= / ?defkit= / ?mob=. With none, pick up where this tab
   // left off (a trip to a kit picker page), then apply the kit it picked.
@@ -183,7 +185,7 @@ function SimPage() {
     let cancelled = false;
     loadKitProfile(atkSel.encoded, atkSel.label).then(p => { if (!cancelled) setAtk(p); })
       .catch(() => { if (!cancelled) setLoadErr('Could not load that kit.'); });
-    setWeaponIdx(0); setDmgRoll(null); setSpellIdx(0); setPartsOff(null);
+    setWeaponIdx(0); setDmgRoll(null); setSpellIdx(0); setPartsOff(null); setProjOverride(null);
     return () => { cancelled = true; };
   }, [atkSel]);
 
@@ -265,6 +267,9 @@ function SimPage() {
   // By default count the first direct hit, or the first part if the spell only deals damage over time.
   const defaultParts = (n: { duration?: number }[]) => { const i = n.findIndex(p => !p.duration); return [i >= 0 ? i : 0]; };
   const partsOn = spell ? (partsOff ?? defaultParts(spell.parts)) : [];
+  const spellProj = spell ? (projOverride ?? spell.projectile) : false;
+  // A projectile's headshot applies to its direct hit only (the first part without a duration).
+  const headPart = spell ? spell.parts.findIndex(p => !p.duration) : -1;
   const spellResult = useMemo(() => {
     if (!atk || !spell || !spell.parts.length) return null;
     const target = defMode === 'monster' ? mob : defKit;
@@ -273,11 +278,12 @@ function SimPage() {
     const targetHp = isMob ? (target as MonsterProfile).hp : (target as CombatProfile).hp;
     const targetMdr = isMob ? (target as MonsterProfile).magDR : (target as CombatProfile).mdr;
     const o = { vsUndead: isMob && (target as MonsterProfile).isUndead, vsDemon: isMob && (target as MonsterProfile).isDemon };
-    const rows = spell.parts.map(p => ({ part: p, hit: spellHit(atk, p, targetMdr, o) }));
+    const headMult = spellProj && spellHead ? hitLocationMult(atk, 'head', isMob ? 0 : (target as CombatProfile).headshotDR) : 1;
+    const rows = spell.parts.map((p, i) => ({ part: p, hit: spellHit(atk, p, targetMdr, { ...o, locMult: i === headPart ? headMult : 1 }) }));
     const perCast = rows.reduce((n, r, i) => n + (partsOn.includes(i) ? r.hit.total : 0), 0);
     return { rows, perCast, casts: hitsToKill(targetHp, perCast), targetHp, targetMdr };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atk, spell, partsOn.join(','), defMode, mob, defKit]);
+  }, [atk, spell, partsOn.join(','), spellProj, spellHead, headPart, defMode, mob, defKit]);
 
   const canSwap = defMode === 'kit' && !!atkSel && !!defSel;
   const swap = () => { const a2 = atkSel; setAtkSel(defSel); setDefSel(a2); };
@@ -488,7 +494,7 @@ function SimPage() {
             <p className="text-white/40 text-xs mb-3">The spells on this kit&apos;s wheels{atk.spells.some(x => x.mergedFrom) ? ', plus the merged spells they unlock' : ''}. Pick one to see its damage per cast.</p>
             <div className="flex flex-wrap gap-1.5 mb-3">
               {atk.spells.map((sp, i) => (
-                <button key={`${sp.id}-${i}`} onClick={() => { setSpellIdx(i); setPartsOff(null); }}
+                <button key={`${sp.id}-${i}`} onClick={() => { setSpellIdx(i); setPartsOff(null); setProjOverride(null); }}
                   className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-xs font-bold transition-colors ${spell?.id === sp.id ? 'bg-[#e6c65a]/15 border-[#e6c65a]/50 text-[#f3dc8a]' : 'bg-white/[0.03] border-white/10 text-white/70 hover:border-white/30'}`}>
                   {sp.icon && <img src={sp.icon} alt="" className="w-6 h-6 object-contain" />}
                   {sp.name}
@@ -508,6 +514,19 @@ function SimPage() {
                   <p className="text-white/50 text-sm italic">Pick a {defMode === 'monster' ? 'monster' : 'defending kit'} above to see spell damage.</p>
                 ) : (
                   <>
+                    <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                      <button onClick={() => setProjOverride(!spellProj)} aria-pressed={spellProj}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold transition-colors ${spellProj ? 'bg-[#bea8f2]/15 border-[#bea8f2]/50 text-[#bea8f2]' : 'bg-white/[0.03] border-white/10 text-white/50 hover:border-white/30'}`}>
+                        {spellProj ? '✓ ' : ''}Projectile
+                      </button>
+                      {spellProj && headPart >= 0 && (
+                        <button onClick={() => setSpellHead(h => !h)} aria-pressed={spellHead}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-bold transition-colors ${spellHead ? 'bg-red-500/15 border-red-400/50 text-red-300' : 'bg-white/[0.03] border-white/10 text-white/50 hover:border-white/30'}`}>
+                          {spellHead ? '✓ ' : ''}Headshot (×{Math.round(hitLocationMult(atk, 'head', defMode === 'kit' && defKit ? defKit.headshotDR : 0) * 100) / 100})
+                        </button>
+                      )}
+                      <span className="text-white/35 text-[10px]">{projOverride == null ? 'projectile or not is read from the spell’s wording; tap to change' : 'set by you'}</span>
+                    </div>
                     <div className="flex flex-wrap gap-1.5 mb-3">
                       {spellResult.rows.map((r, i) => {
                         const on = partsOn.includes(i);
@@ -538,7 +557,7 @@ function SimPage() {
                             <p className="text-white/80 font-semibold">{r.part.label}</p>
                             <p>Base {r.part.base}{atk.gearMagic ? ` + gear magical damage ${atk.gearMagic}` : ''} = {Math.round(r.hit.core * 10) / 10}</p>
                             <p>× (1 + magic power bonus {fmtPct(atk.magicBonus)} × scaling {Math.round(r.part.ratio * 100)}%){atk.addMagic ? ` + additional magical ${atk.addMagic} × scaling` : ''} = {Math.round(r.hit.powered * 10) / 10}</p>
-                            <p>{r.hit.raceMult !== 1 ? `× race bonus ${Math.round(r.hit.raceMult * 100) / 100} ` : ''}× (1 − target magical DR {fmtPct(r.hit.drAfterPen)}){r.hit.trueDmg ? ` + true magical ${Math.round(r.hit.trueDmg * 10) / 10}` : ''} = <span className="text-[#f3dc8a] font-bold">{Math.round(r.hit.total * 10) / 10}</span></p>
+                            <p>{r.hit.locMult !== 1 ? `× headshot ${Math.round(r.hit.locMult * 100) / 100} ` : ''}{r.hit.raceMult !== 1 ? `× race bonus ${Math.round(r.hit.raceMult * 100) / 100} ` : ''}× (1 − target magical DR {fmtPct(r.hit.drAfterPen)}){r.hit.trueDmg ? ` + true magical ${Math.round(r.hit.trueDmg * 10) / 10}` : ''} = <span className="text-[#f3dc8a] font-bold">{Math.round(r.hit.total * 10) / 10}</span></p>
                           </div>
                         ))}
                       </div>
@@ -546,7 +565,7 @@ function SimPage() {
                   </>
                 )}
                 <p className="text-white/35 text-[11px] mt-4">
-                  Spell numbers come from DarkerDB and the order of steps from the <a href={WIKI_DAMAGE} target="_blank" rel="noopener noreferrer" className="underline hover:text-white/60">wiki damage formula</a>. Headshots aren&apos;t applied to spells, and over-time parts are shown as their listed total. Whether a spell&apos;s parts stack on one target varies, so tick the parts you expect to land.
+                  Spell numbers come from DarkerDB and the order of steps from the <a href={WIKI_DAMAGE} target="_blank" rel="noopener noreferrer" className="underline hover:text-white/60">wiki damage formula</a>. A projectile spell&apos;s headshot bonus applies to its direct hit only, not to splash or damage over time, and over-time parts are shown as their listed total. Whether a spell&apos;s parts stack on one target varies, so tick the parts you expect to land.
                 </p>
               </>
             )}

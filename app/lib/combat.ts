@@ -5,7 +5,7 @@
 
 import { decodeKitPayload, RARITY_CODES } from './kitPayload';
 import { fetchItem } from './itemCache';
-import { loadSpellCatalog, loadMergeRecipes, wheelsFromPayload, mergedFromWheels, spellParts, type SpellPart } from './spells';
+import { loadSpellCatalog, loadMergeRecipes, wheelsFromPayload, mergedFromWheels, spellParts, looksProjectile, type SpellPart } from './spells';
 import {
   feedStat, feedPerkEffect, isPercentAttr,
   physPowerBonus, physDRCurve, magicResistCurve, magicDRCurve,
@@ -32,6 +32,7 @@ export type SimSpell = {
   tier?: number;
   wheel?: 1 | 2;
   mergedFrom?: string[];   // names of the two base spells
+  projectile: boolean;     // from the spell's wording; takes the headshot bonus
   school?: string;
   castTime?: number;       // seconds
   cooldown?: number;       // seconds
@@ -219,7 +220,7 @@ export async function loadKitProfile(encoded: string, label?: string): Promise<C
       id: sp.id, name: sp.name, icon: sp.icon_url, tier: sp.tier ?? undefined, school: sp.source_type,
       castTime: typeof sp.casting_time === 'number' ? sp.casting_time : undefined,
       cooldown: typeof sp.cooldown === 'number' ? sp.cooldown : undefined,
-      description: sp.description, parts: spellParts(sp), ...extra,
+      description: sp.description, parts: spellParts(sp), projectile: looksProjectile(sp), ...extra,
     });
     wheels.forEach((w, i) => w.forEach(id => { const sp = byId(id); if (sp) spells.push(toSim(sp, { wheel: (i + 1) as 1 | 2 })); }));
     if (cls?.id && wheels[0].length && wheels[1].length) {
