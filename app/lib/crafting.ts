@@ -39,7 +39,6 @@ const rowsOf = (j: any): any[] => {
 };
 
 const GOLD = 'id.item.gold_coins';
-const SILVER = 'id.item.silver_coin';
 
 // Smelt/exchange recipes DarkerDB doesn't list: ingots are made by handing
 // ore to the Armourer or Weaponsmith (silver coins for silver ingots).
@@ -100,12 +99,22 @@ export function loadCraftCatalog() {
         for (const b of m.buy || []) {
           const p = goldPerUnit(b.cost, b.item_count);
           consider(buy, buyAt, b.item_id, p.gold, m.name || m.id);
+          // Gold-producing entries (15 silver -> 5 gold) set the cost
+          // item's sell-back floor: the merchant converts it to coin.
+          if (b.item_id === GOLD) {
+            for (const x of b.cost || []) {
+              if (x.item_id && x.item_id !== GOLD && (x.amount || 0) > 0) {
+                consider(sell, sellAt, x.item_id, (b.item_count || 1) / x.amount, `${m.name || m.id} (exchange)`);
+              }
+            }
+            continue;
+          }
           // Item-for-item exchanges (Treasurer: diamond -> emerald/ruby/
           // sapphire, gold -> coin purse/pouch) carry non-gold costs that
           // goldPerUnit ignores. Model them as recipes so cost resolution
           // sees "emerald = 1 diamond" instead of dropping the exchange.
           const mats = (b.cost || []).filter((x: any) => x.item_id && x.item_id !== GOLD);
-          if (b.item_id && b.item_id !== GOLD && mats.length) {
+          if (b.item_id && mats.length) {
             recipes.push({
               key: `exch:${m.id}:${b.item_id}`,
               resultId: b.item_id,
@@ -395,10 +404,6 @@ export function craftCosts(
   // Gold coins are a craft material but have no market listing — 1 coin = 1g.
   unit.set(GOLD, 1);
   src.set(GOLD, 'gold');
-  // Silver coins also have no market listing; the Treasurer exchanges
-  // 15 silver -> 5 gold, so a silver coin's floor value is 1/3 gold.
-  unit.set(SILVER, 1 / 3);
-  src.set(SILVER, 'exchange');
 
   const cost = (id: string, depth: number): number | null => {
     if (unit.has(id)) return unit.get(id)!;

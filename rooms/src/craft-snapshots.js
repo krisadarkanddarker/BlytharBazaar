@@ -69,11 +69,21 @@ async function loadCatalog(env) {
     if (!m) continue;
     for (const b of m.buy || []) {
       consider(buy, b.item_id, goldPerUnit(b.cost, b.item_count));
+      // Gold-producing entries (15 silver -> 5 gold) set the cost item's
+      // sell-back floor: the merchant converts it to coin.
+      if (b.item_id === GOLD) {
+        for (const x of b.cost || []) {
+          if (x.item_id && x.item_id !== GOLD && (x.amount || 0) > 0) {
+            consider(sell, x.item_id, (b.item_count || 1) / x.amount);
+          }
+        }
+        continue;
+      }
       // Item-for-item exchanges (Treasurer gem trades, coin pouches) carry
       // non-gold costs goldPerUnit ignores — model them as recipes so the
       // resolver sees "emerald = 1 diamond". Mirrors app/lib/crafting.ts.
       const mats = (b.cost || []).filter(x => x.item_id && x.item_id !== GOLD);
-      if (b.item_id && b.item_id !== GOLD && mats.length) {
+      if (b.item_id && mats.length) {
         recipes.push({
           resultId: b.item_id, merchantId: m.id, merchantName: m.name || m.id,
           yield: b.item_count || 1,

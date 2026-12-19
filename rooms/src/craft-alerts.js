@@ -8,7 +8,6 @@ import { getCraftCatalog } from './craft-snapshots.js';
 
 const EVERY = 30 * 60 * 1000;
 const GOLD = 'id.item.gold_coins';
-const SILVER = 'id.item.silver_coin';
 const SPIKE = 1.2;
 const SPIKE_COOLDOWN = 24 * 3600 * 1000;
 const MAX_ITEMS = 20;
@@ -34,8 +33,6 @@ function craftCosts(cat, market) {
   const unit = new Map();
   const unknown = new Set();
   unit.set(GOLD, 1);
-  // Treasurer exchanges 15 silver -> 5 gold, so a silver coin's floor is 1/3g.
-  unit.set(SILVER, 1 / 3);
   const cost = (id, depth) => {
     if (unit.has(id)) return unit.get(id);
     if (depth > 6 || unknown.has(id)) return null;

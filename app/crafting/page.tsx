@@ -16,7 +16,7 @@ import {
 const inputCls = 'px-3 py-2 bg-[#0a1610] border border-[#e8c35a]/40 rounded-lg text-sm text-[#f3ead2] placeholder-white/30 focus:outline-none focus:border-[#e8c35a]';
 const chip = (active: boolean) =>
   `px-3 py-1 rounded-full text-xs font-bold border transition-colors ${active ? 'bg-[#e8c35a] text-[#14110a] border-[#e8c35a]' : 'bg-white/5 border-white/15 text-white/70 hover:border-white/30'}`;
-const SRC_LABEL: Record<string, string> = { market: 'market', merchant: 'merchant', craft: 'craftable', exchange: 'coin exchange', gold: 'currency' };
+const SRC_LABEL: Record<string, string> = { market: 'market', merchant: 'merchant', craft: 'craftable', gold: 'currency' };
 const RARITY_TEXT: Record<string, string> = {
   poor: '#6b7280', common: '#d1d5db', uncommon: '#86efac', rare: '#7dd3fc',
   epic: '#c4b5fd', legendary: '#fdba74', unique: '#fde047', artifact: '#f87171',
