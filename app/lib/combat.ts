@@ -8,7 +8,7 @@ import { fetchItem } from './itemCache';
 import { loadSpellCatalog, loadMergeRecipes, wheelsFromPayload, mergedFromWheels, spellParts, looksProjectile, type SpellPart } from './spells';
 import {
   feedStat, feedPerkEffect, isPercentAttr,
-  physPowerBonus, physDRCurve, magicResistCurve, magicDRCurve,
+  physPowerBonus, magicPowerBonus, physDRCurve, magicResistCurve, magicDRCurve,
   baseHealthCurve, actionSpeedCurve, moveSpeedFromAgi, type Attrs,
 } from './stats';
 
@@ -260,7 +260,7 @@ export async function loadKitProfile(encoded: string, label?: string): Promise<C
     pdr: Math.min(65, physDRCurve(armorRating) + (ench.physical_damage_reduction_bonus ?? 0) + (ench.physical_damage_reduction ?? 0)),
     mdr: Math.min(65, magicDRCurve(magicResist) + (ench.magical_damage_reduction_bonus ?? 0) + (ench.magical_damage_reduction ?? 0)),
     physBonus: physPowerBonus(physPower) + (ench.physical_power_bonus ?? 0) + (ench.physical_damage_bonus ?? 0),
-    magicBonus: physPowerBonus(magicPower) + (ench.magic_power_bonus ?? 0) + (ench.magical_power_bonus ?? 0) + (ench.magical_damage_bonus ?? 0),
+    magicBonus: magicPowerBonus(magicPower) + (ench.magic_power_bonus ?? 0) + (ench.magical_power_bonus ?? 0) + (ench.magical_damage_bonus ?? 0),
     undeadBonus: ench.undead_damage_bonus ?? 0,
     demonBonus: ench.demon_damage_bonus ?? 0,
     headshotBonus: ench.headshot_damage_bonus ?? 0,
