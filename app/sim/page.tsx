@@ -6,8 +6,8 @@ import { useSearchParams } from 'next/navigation';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
 import {
-  loadKitProfile, loadMonsters, swingDamage, hitsToKill, estFightSeconds,
-  nextBreakpoint, type CombatProfile, type MonsterProfile, type HitZone,
+  loadKitProfile, loadMonsters, swingDamage, swingBreakdown, hitsToKill, estFightSeconds,
+  nextBreakpoint, ZONE_MULT, HEADSHOT_CAP, type CombatProfile, type MonsterProfile, type HitZone, type SwingOpts,
 } from '../lib/combat';
 import { decodeKitPayload } from '../lib/kitPayload';
 import { SIM_PICK_KEY, SIM_STATE_KEY, type SimSide } from '../lib/simPick';
@@ -15,7 +15,10 @@ import { SIM_PICK_KEY, SIM_STATE_KEY, type SimSide } from '../lib/simPick';
 const serif = "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif";
 const GRADES = ['common', 'elite', 'nightmare'] as const;
 const GRADE_LABEL: Record<string, string> = { common: 'Common', elite: 'Elite', nightmare: 'Nightmare' };
-const ZONE_LABEL: Record<HitZone, string> = { body: 'Body', head: 'Head', limb: 'Limb' };
+const ZONES: HitZone[] = ['head', 'body', 'arms', 'hands', 'legs', 'feet'];
+const ZONE_LABEL: Record<HitZone, string> = { head: 'Head', body: 'Body', arms: 'Arms', hands: 'Hands', legs: 'Legs', feet: 'Feet' };
+const WIKI_DAMAGE = 'https://darkanddarker.wiki.spellsandguns.com/Damage';
+const WIKI_WEAPONS = 'https://darkanddarker.wiki.spellsandguns.com/Weapons';
 
 type KitSel = { source: 'url' | 'builder' | 'community'; encoded: string; label: string } | null;
 
@@ -108,6 +111,8 @@ function SimPage() {
   const [weaponIdx, setWeaponIdx] = useState(0);
   const [dmgRoll, setDmgRoll] = useState<number | null>(null);
   const [zone, setZone] = useState<HitZone>('body');
+  const [combo, setCombo] = useState(1);
+  const [copied, setCopied] = useState(false);
 
   // Deep links: ?kit= / ?defkit= / ?mob=. With none, pick up where this tab
   // left off (a trip to a kit picker page), then apply the kit it picked.
@@ -206,21 +211,49 @@ function SimPage() {
     const targetName = isMob ? `${(target as MonsterProfile).name} (${GRADE_LABEL[(target as MonsterProfile).grade] || (target as MonsterProfile).grade})` : (target as CombatProfile).label;
     const vsUndead = isMob && (target as MonsterProfile).isUndead;
     const vsDemon = isMob && (target as MonsterProfile).isDemon;
-    const projDR = isMob
-      ? (weapon.projectile ? (target as MonsterProfile).projDR : 0)
-      : ((weapon.projectile ? (target as CombatProfile).projDR : 0) + (zone === 'head' ? (target as CombatProfile).headshotDR : 0));
+    const opts: SwingOpts = {
+      zone, vsUndead, vsDemon, combo,
+      projRed: weapon.projectile ? (isMob ? (target as MonsterProfile).projDR : (target as CombatProfile).projDR) : 0,
+      headshotDR: isMob ? 0 : (target as CombatProfile).headshotDR,
+    };
 
-    const hit = swingDamage(atk, dmg, targetPdr, zone, vsUndead, vsDemon, projDR);
+    const br = swingBreakdown(atk, dmg, targetPdr, opts);
+    const hit = br.total;
     const hits = hitsToKill(targetHp, hit);
     const ttk = estFightSeconds(hits, atk.actionSpeed);
-    const bp = nextBreakpoint(atk, Math.ceil(dmg), targetHp, targetPdr, zone, vsUndead, vsDemon, weapon.dmgMax, projDR);
+    const bp = nextBreakpoint(atk, Math.ceil(dmg), targetHp, targetPdr, opts, weapon.dmgMax);
+    // Same hit vs body and head, for a quick side-by-side.
+    const bodyHits = hitsToKill(targetHp, swingDamage(atk, dmg, targetPdr, { ...opts, zone: 'body' }));
+    const headHits = hitsToKill(targetHp, swingDamage(atk, dmg, targetPdr, { ...opts, zone: 'head' }));
+
+    // Every grade of the picked monster, so Common/Elite/Nightmare compare at a glance.
+    const gradeRows = isMob ? GRADES.map(gr => (monsters || []).find(x => x.archetype && x.archetype === (target as MonsterProfile).archetype && x.grade === gr))
+      .filter(Boolean).map(m => {
+        const mm = m as MonsterProfile;
+        const o = { ...opts, projRed: weapon.projectile ? mm.projDR : 0 };
+        return { id: mm.id, grade: mm.grade, hp: mm.hp, hits: hitsToKill(mm.hp, swingDamage(atk, dmg, mm.physDR, o)) };
+      }) : [];
 
     // Incoming damage
-    const incDmg = isMob ? (target as MonsterProfile).physDmg * (1 - atk.pdr / 100) : swingDamage(defKit!, defKit!.weapons[0]?.dmgMax ?? 0, atk.pdr, 'body', false, false);
+    const defW = !isMob ? (target as CombatProfile).weapons[0] : undefined;
+    const incDmg = isMob
+      ? (target as MonsterProfile).physDmg * (1 - atk.pdr / 100)
+      : swingDamage(target as CombatProfile, defW?.dmgMax ?? 0, atk.pdr, { zone: 'body', projRed: defW?.projectile ? atk.projDR : 0 });
     const incHits = hitsToKill(atk.hp, incDmg);
 
-    return { hit, hits, ttk, bp, targetName, targetPdr, incDmg, incHits, vsUndead, vsDemon };
-  }, [atk, weapon, dmg, zone, defMode, mob, defKit]);
+    return { hit, br, hits, ttk, bp, bodyHits, headHits, gradeRows, targetName, targetPdr, targetHp, incDmg, incHits, vsUndead, vsDemon, defW };
+  }, [atk, weapon, dmg, zone, combo, defMode, mob, defKit, monsters]);
+
+  const canSwap = defMode === 'kit' && !!atkSel && !!defSel;
+  const swap = () => { const a2 = atkSel; setAtkSel(defSel); setDefSel(a2); };
+
+  const copyLink = async () => {
+    const u = new URL(window.location.origin + '/sim');
+    if (atkSel) u.searchParams.set('kit', atkSel.encoded);
+    if (defMode === 'kit' && defSel) u.searchParams.set('defkit', defSel.encoded);
+    if (defMode === 'monster' && mob) u.searchParams.set('mob', mob.id);
+    try { await navigator.clipboard.writeText(u.toString()); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
+  };
 
   const fmtPct = (v: number) => `${Math.round(v * 10) / 10}%`;
 
@@ -232,12 +265,22 @@ function SimPage() {
           <p className="text-xs font-semibold tracking-[0.25em] text-green-400" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>BLYTHAR BAZAAR</p>
           <h1 className="mt-2 text-4xl sm:text-5xl font-bold text-[#f3ecd0] inline-block" style={{ fontFamily: serif, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
             Combat Sim
-            <span aria-label="Beta" className="inline-block ml-2 align-middle px-1.5 py-0.5 border border-[#ef4444] rounded-sm text-[#ef4444] text-[10px] font-extrabold uppercase tracking-[0.15em] leading-none select-none" style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)' }}>Beta</span>
           </h1>
           <p className="mt-2 text-[#d4b45f] italic" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>Load a kit, pick a target, see the math.</p>
         </header>
 
         {loadErr && <p className="text-red-300 text-sm text-center mb-3">{loadErr}</p>}
+
+        {(canSwap || atkSel) && (
+          <div className="flex flex-wrap justify-center gap-2 mb-4">
+            {canSwap && (
+              <button onClick={swap} className="px-3 py-1.5 rounded-lg border border-white/15 bg-white/5 text-white/75 text-xs font-bold hover:bg-white/10 transition-colors">Swap sides</button>
+            )}
+            {atkSel && (
+              <button onClick={copyLink} className="px-3 py-1.5 rounded-lg border border-[#e6c65a]/30 bg-[#e6c65a]/[0.06] text-[#f3dc8a] text-xs font-bold hover:bg-[#e6c65a]/15 transition-colors">{copied ? 'Link copied' : 'Copy link to this matchup'}</button>
+            )}
+          </div>
+        )}
 
         <div className="grid md:grid-cols-2 gap-4 mb-5">
           <KitLoader side="Your build" pickSide="atk" sel={atkSel} onPick={setAtkSel} />
@@ -284,19 +327,19 @@ function SimPage() {
         {atk && (
           <div className="bb-panel rounded-xl p-4 mb-5">
             <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2">
-                <span className="text-white/50 text-xs">Weapon:</span>
+              <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+                <span className="text-white/50 text-xs shrink-0">Weapon:</span>
                 {atk.weapons.length === 0 ? (
                   <span className="text-red-300/80 text-xs">This kit has no weapon — add one in the <Link href="/kit-builder" className="underline">builder</Link>.</span>
                 ) : (
                   <select value={weaponIdx} onChange={e => { setWeaponIdx(Number(e.target.value)); setDmgRoll(null); }}
-                    className="px-2 py-1.5 bg-[#14181f] border border-white/15 rounded-lg text-xs text-white/85">
+                    className="flex-1 sm:flex-none min-w-0 px-2 py-1.5 bg-[#14181f] border border-white/15 rounded-lg text-xs text-white/85">
                     {atk.weapons.map((w, i) => <option key={w.slot} value={i}>{w.name} ({w.dmgMin}–{w.dmgMax})</option>)}
                   </select>
                 )}
               </div>
               {weapon && (
-                <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+                <div className="flex items-center gap-2 flex-1 min-w-[200px] w-full sm:w-auto">
                   <span className="text-white/50 text-xs shrink-0">Weapon dmg roll:</span>
                   <input type="range" min={weapon.dmgMin} max={Math.max(weapon.dmgMax, weapon.dmgMin + 1)} value={dmg} step={1}
                     onChange={e => setDmgRoll(Number(e.target.value))} className="flex-1 accent-[#e6c65a]" />
@@ -304,11 +347,18 @@ function SimPage() {
                   <span className="text-white/40 text-[10px]">({weapon.dmgMin}–{weapon.dmgMax})</span>
                 </div>
               )}
-              <div className="flex gap-1">
-                {(['body', 'head', 'limb'] as HitZone[]).map(z => (
+              <div className="flex items-center gap-2">
+                <label htmlFor="sim-combo" className="text-white/50 text-xs shrink-0" title="Per-weapon combo multiplier from the wiki's Weapons page. 1 = first swing.">Combo ×</label>
+                <input id="sim-combo" type="number" min={0.1} max={3} step={0.05} value={combo}
+                  onChange={e => { const v = Number(e.target.value); setCombo(isFinite(v) && v > 0 ? v : 1); }}
+                  className="w-16 px-2 py-1 bg-white/5 border border-white/15 rounded-lg text-xs text-white tabular-nums focus:outline-none focus:border-[#e6c65a]/50" />
+                <a href={WIKI_WEAPONS} target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/40 underline hover:text-white/70">weapon combos</a>
+              </div>
+              <div className="flex flex-wrap gap-1 w-full lg:w-auto">
+                {ZONES.map(z => (
                   <button key={z} onClick={() => setZone(z)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${zone === z ? 'bg-[#e6c65a]/15 text-[#e8c35a] border border-[#e6c65a]/40' : 'text-white/50 border border-transparent hover:text-white/80'}`}>
-                    {ZONE_LABEL[z]}
+                    {ZONE_LABEL[z]} <span className="opacity-60 font-normal">{z === 'head' ? `${Math.min(HEADSHOT_CAP, ZONE_MULT.head + atk.headshotBonus / 100)}×` : `${ZONE_MULT[z]}×`}</span>
                   </button>
                 ))}
               </div>
@@ -336,23 +386,52 @@ function SimPage() {
             <p className="text-white/40 text-xs mb-4">Target PDR {fmtPct(result.targetPdr)}{weapon.projectile && defMode === 'monster' && mob ? ` (+${fmtPct(mob.projDR)} vs projectiles)` : ''}{result.vsUndead ? ' · undead' : ''}{result.vsDemon ? ' · demon' : ''} · your PDR {fmtPct(atk.pdr)}</p>
             <div className="grid sm:grid-cols-2 gap-x-8">
               <div>
-                <ResultRow label={`Damage per ${ZONE_LABEL[zone].toLowerCase()} swing`} value={Math.round(result.hit * 10) / 10}
-                  sub={`weapon ${dmg} + bonus ${fmtPct(atk.physBonus)}`} />
-                <ResultRow label="Swings to kill" value={result.hits} sub={`vs ${defMode === 'monster' && mob ? mob.hp : defKit?.hp} HP`} />
-                <ResultRow label="Estimated time" value={`~${result.ttk}s`} sub={`at ${fmtPct(atk.actionSpeed)} action speed — rough`} />
+                <ResultRow label={`Damage per ${ZONE_LABEL[zone].toLowerCase()} hit`} value={Math.round(result.hit * 10) / 10}
+                  sub={`weapon roll ${dmg}${combo !== 1 ? ` × combo ${combo}` : ''}`} />
+                <ResultRow label="Hits to kill" value={result.hits} sub={`vs ${result.targetHp} HP`} />
+                <ResultRow label="Body / head hits to kill" value={`${result.bodyHits} / ${result.headHits}`} />
+                <ResultRow label="Estimated time" value={`~${result.ttk}s`} sub={`at ${fmtPct(atk.actionSpeed)} action speed, rough`} />
                 {result.bp && (
                   <ResultRow label="Next breakpoint" value={`${result.bp} dmg`}
-                    sub={`+${result.bp - Math.ceil(dmg)} weapon damage cuts one swing`} />
+                    sub={`+${result.bp - Math.ceil(dmg)} weapon damage cuts one hit`} />
                 )}
               </div>
               <div>
-                <ResultRow label={defMode === 'monster' ? 'Incoming damage per hit' : 'Incoming swing (their max)'} value={Math.round(result.incDmg * 10) / 10}
+                <ResultRow label={defMode === 'monster' ? 'Incoming damage per hit' : `Incoming hit (${result.defW?.name || 'their weapon'}, max roll)`} value={Math.round(result.incDmg * 10) / 10}
                   sub={`after your ${fmtPct(atk.pdr)} PDR`} />
                 <ResultRow label="Hits you survive" value={result.incHits} sub={`of your ${atk.hp} HP`} />
+                {result.gradeRows.length > 1 && (
+                  <div className="mt-3">
+                    <p className="text-white/45 text-[11px] uppercase tracking-wider mb-1">Every grade, {ZONE_LABEL[zone].toLowerCase()} hits</p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {result.gradeRows.map(g => (
+                        <button key={g.id} onClick={() => { const m = monsters?.find(x => x.id === g.id); if (m) setMob(m); }}
+                          className={`rounded-lg px-2 py-1.5 text-center border transition-colors ${mob?.id === g.id ? 'border-[#e6c65a]/50 bg-[#e6c65a]/10' : 'border-white/10 bg-white/[0.03] hover:border-white/30'}`}>
+                          <span className={`block text-[10px] font-bold uppercase ${g.grade === 'nightmare' ? 'text-red-300' : g.grade === 'elite' ? 'text-[#8f9cf5]' : 'text-white/45'}`}>{GRADE_LABEL[g.grade] || g.grade}</span>
+                          <span className="block text-[#f3ecd0] font-bold text-sm tabular-nums">{g.hits}</span>
+                          <span className="block text-white/35 text-[10px] tabular-nums">{g.hp} HP</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
+
+            <details className="mt-4 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
+              <summary className="cursor-pointer text-xs font-bold text-[#e6c65a]">How this hit was worked out</summary>
+              <div className="mt-2 text-[11px] text-white/60 space-y-1 tabular-nums">
+                <p>Weapon {dmg}{combo !== 1 ? ` × combo ${combo}` : ''}{atk.addWeapon ? ` + gear weapon damage ${atk.addWeapon}` : ''} = <span className="text-white/85">{Math.round(result.br.core * 10) / 10}</span></p>
+                <p>× (1 + power bonus {fmtPct(atk.physBonus)}){atk.addPhys ? ` + additional physical ${atk.addPhys}` : ''} = <span className="text-white/85">{Math.round(result.br.powered * 10) / 10}</span></p>
+                <p>× hit location {Math.round(result.br.zoneMult * 100) / 100}{result.br.raceMult !== 1 ? ` × race bonus ${Math.round(result.br.raceMult * 100) / 100}` : ''}</p>
+                <p>× (1 − target DR {fmtPct(result.br.drAfterPen)}{atk.armorPen ? ` after ${fmtPct(atk.armorPen)} armor pen` : ''}){result.br.projMult !== 1 ? ` × (1 − projectile reduction ${fmtPct((1 - result.br.projMult) * 100)})` : ''}</p>
+                {result.br.trueDmg ? <p>+ true physical {result.br.trueDmg}</p> : null}
+                <p>= <span className="text-[#f3dc8a] font-bold">{Math.round(result.hit * 10) / 10}</span> per hit</p>
+              </div>
+            </details>
+
             <p className="text-white/35 text-[11px] mt-4">
-              Weapon combos and per-swing timing vary — treat the estimate as a guide, not gospel. Community-derived curves, not official formulas.
+              Physical weapon hits only, using the <a href={WIKI_DAMAGE} target="_blank" rel="noopener noreferrer" className="underline hover:text-white/60">wiki damage formula</a>. Combo and impact-zone multipliers differ per weapon, so set the combo yourself. Spells, buffs and projectile falloff aren&apos;t included, and monster attacks are their listed base damage.
             </p>
           </div>
         )}

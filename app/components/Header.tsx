@@ -13,7 +13,7 @@ const NAV: { path: string; label: string; beta?: boolean }[] = [
   { path: '/item-check', label: 'Item Check' },
   { path: '/quests', label: 'Quest Log', beta: true },
   { path: '/kits', label: 'Kits' },
-  { path: '/sim', label: 'Sim', beta: true },
+  { path: '/sim', label: 'Sim' },
   { path: '/map', label: 'Map' },
   { path: '/compendium', label: 'Compendium' },
   { path: '/crafting', label: 'Crafting', beta: true },
