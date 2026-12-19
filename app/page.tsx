@@ -378,6 +378,8 @@ export default function Home() {
             <div className="mt-6 flex flex-wrap gap-3">
               <Link href="/market" className="px-5 py-3 rounded-lg bg-[#e6c65a] text-[#1a1505] font-bold text-sm">Browse the market</Link>
               <Link href="/item-check" className="px-5 py-3 rounded-lg border border-[#e6c65a]/45 text-[#e6c65a] font-semibold text-sm">Check an item</Link>
+              <a href="/rooms/post" className="px-5 py-3 rounded-lg border border-[#e6c65a]/45 text-[#e6c65a] font-semibold text-sm">Add a Custom Room</a>
+              <Link href="/kit-builder" className="px-5 py-3 rounded-lg border border-[#e6c65a]/45 text-[#e6c65a] font-semibold text-sm">Create a Kit</Link>
             </div>
             {marketTotal != null && (
               <p className="text-white/60 text-sm mt-5" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
