@@ -10,6 +10,7 @@ import {
   nextBreakpoint, ZONE_MULT, HEADSHOT_CAP, type CombatProfile, type MonsterProfile, type HitZone, type SwingOpts,
 } from '../lib/combat';
 import { decodeKitPayload } from '../lib/kitPayload';
+import { spellHit } from '../lib/spells';
 import { SIM_PICK_KEY, SIM_STATE_KEY, type SimSide } from '../lib/simPick';
 import { FaceOff, HealthBar, DamagePop, BodyDiagram, gradeText } from './visuals';
 
@@ -115,6 +116,8 @@ function SimPage() {
   const [combo, setCombo] = useState(1);
   const [copied, setCopied] = useState(false);
   const [tick, setTick] = useState(0);
+  const [spellIdx, setSpellIdx] = useState(0);
+  const [partsOff, setPartsOff] = useState<number[] | null>(null); // null = default parts
 
   // Deep links: ?kit= / ?defkit= / ?mob=. With none, pick up where this tab
   // left off (a trip to a kit picker page), then apply the kit it picked.
@@ -180,7 +183,7 @@ function SimPage() {
     let cancelled = false;
     loadKitProfile(atkSel.encoded, atkSel.label).then(p => { if (!cancelled) setAtk(p); })
       .catch(() => { if (!cancelled) setLoadErr('Could not load that kit.'); });
-    setWeaponIdx(0); setDmgRoll(null);
+    setWeaponIdx(0); setDmgRoll(null); setSpellIdx(0); setPartsOff(null);
     return () => { cancelled = true; };
   }, [atkSel]);
 
@@ -256,6 +259,25 @@ function SimPage() {
 
     return { hit, br, hits, ttk, bp, bodyHits, headHits, gradeRows, targetName, targetPdr, targetHp, incDmg, incHits, vsUndead, vsDemon, defW };
   }, [atk, weapon, dmg, zone, combo, defMode, mob, defKit, monsters]);
+
+  // Spells: per-cast magical damage against the same target.
+  const spell = atk?.spells[Math.min(spellIdx, Math.max(0, (atk?.spells.length ?? 1) - 1))] || null;
+  // By default count the first direct hit, or the first part if the spell only deals damage over time.
+  const defaultParts = (n: { duration?: number }[]) => { const i = n.findIndex(p => !p.duration); return [i >= 0 ? i : 0]; };
+  const partsOn = spell ? (partsOff ?? defaultParts(spell.parts)) : [];
+  const spellResult = useMemo(() => {
+    if (!atk || !spell || !spell.parts.length) return null;
+    const target = defMode === 'monster' ? mob : defKit;
+    if (!target) return null;
+    const isMob = defMode === 'monster';
+    const targetHp = isMob ? (target as MonsterProfile).hp : (target as CombatProfile).hp;
+    const targetMdr = isMob ? (target as MonsterProfile).magDR : (target as CombatProfile).mdr;
+    const o = { vsUndead: isMob && (target as MonsterProfile).isUndead, vsDemon: isMob && (target as MonsterProfile).isDemon };
+    const rows = spell.parts.map(p => ({ part: p, hit: spellHit(atk, p, targetMdr, o) }));
+    const perCast = rows.reduce((n, r, i) => n + (partsOn.includes(i) ? r.hit.total : 0), 0);
+    return { rows, perCast, casts: hitsToKill(targetHp, perCast), targetHp, targetMdr };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [atk, spell, partsOn.join(','), defMode, mob, defKit]);
 
   const canSwap = defMode === 'kit' && !!atkSel && !!defSel;
   const swap = () => { const a2 = atkSel; setAtkSel(defSel); setDefSel(a2); };
@@ -455,13 +477,84 @@ function SimPage() {
             </details>
 
             <p className="text-white/35 text-[11px] mt-4">
-              Physical weapon hits only, using the <a href={WIKI_DAMAGE} target="_blank" rel="noopener noreferrer" className="underline hover:text-white/60">wiki damage formula</a>. Combo and impact-zone multipliers differ per weapon, so set the combo yourself. Spells, buffs and projectile falloff aren&apos;t included, and monster attacks are their listed base damage.
+              Physical weapon hits, using the <a href={WIKI_DAMAGE} target="_blank" rel="noopener noreferrer" className="underline hover:text-white/60">wiki damage formula</a>. Combo and impact-zone multipliers differ per weapon, so set the combo yourself. Spells are worked out in their own section below. Buffs and projectile falloff aren&apos;t included, and monster attacks are their listed base damage.
             </p>
           </div>
         )}
 
+        {atk && atk.spells.length > 0 && (
+          <div className="bb-panel rounded-xl shadow-2xl p-5 sm:p-7 mt-5">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#e6c65a] mb-1" style={{ fontFamily: serif }}>Spells</h2>
+            <p className="text-white/40 text-xs mb-3">The spells on this kit&apos;s wheels{atk.spells.some(x => x.mergedFrom) ? ', plus the merged spells they unlock' : ''}. Pick one to see its damage per cast.</p>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {atk.spells.map((sp, i) => (
+                <button key={`${sp.id}-${i}`} onClick={() => { setSpellIdx(i); setPartsOff(null); }}
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-xs font-bold transition-colors ${spell?.id === sp.id ? 'bg-[#e6c65a]/15 border-[#e6c65a]/50 text-[#f3dc8a]' : 'bg-white/[0.03] border-white/10 text-white/70 hover:border-white/30'}`}>
+                  {sp.icon && <img src={sp.icon} alt="" className="w-6 h-6 object-contain" />}
+                  {sp.name}
+                  {sp.mergedFrom && <span className="text-[9px] uppercase tracking-wider text-[#bea8f2]">merged</span>}
+                </button>
+              ))}
+            </div>
+            {spell && (
+              <>
+                <p className="text-white/50 text-[11px] mb-2">
+                  {[spell.school && spell.school[0].toUpperCase() + spell.school.slice(1), spell.tier != null && `Tier ${spell.tier}`, spell.wheel && `Wheel ${spell.wheel === 1 ? 'I' : 'II'}`, spell.mergedFrom && `Merged from ${spell.mergedFrom.join(' + ')}`, spell.castTime != null && `${spell.castTime}s cast`, spell.cooldown != null && `${spell.cooldown}s cooldown`].filter(Boolean).join(' · ')}
+                </p>
+                {spell.description && <p className="text-white/45 text-[11px] italic mb-3 whitespace-pre-line">{spell.description}</p>}
+                {spell.parts.length === 0 ? (
+                  <p className="text-white/50 text-sm italic">DarkerDB lists no magical damage for {spell.name}, so there&apos;s nothing to simulate.</p>
+                ) : !spellResult ? (
+                  <p className="text-white/50 text-sm italic">Pick a {defMode === 'monster' ? 'monster' : 'defending kit'} above to see spell damage.</p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap gap-1.5 mb-3">
+                      {spellResult.rows.map((r, i) => {
+                        const on = partsOn.includes(i);
+                        return (
+                          <button key={i} onClick={() => setPartsOff(on ? partsOn.filter(x => x !== i) : [...partsOn, i])} aria-pressed={on}
+                            className={`px-2 py-1 rounded-lg border text-[11px] font-bold tabular-nums transition-colors ${on ? 'bg-[#e6c65a]/15 border-[#e6c65a]/50 text-[#f3dc8a]' : 'bg-white/[0.03] border-white/10 text-white/50 hover:border-white/30'}`}>
+                            {on ? '✓ ' : ''}{r.part.label}: {r.part.base}{r.part.duration ? ` over ${r.part.duration}s` : ''} ({Math.round(r.part.ratio * 100)}%) → {Math.round(r.hit.total * 10) / 10}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="grid sm:grid-cols-[auto_1fr] gap-4 sm:gap-6 items-center rounded-lg border border-white/10 bg-black/20 p-3 sm:p-4">
+                      <div className="text-center sm:text-left sm:min-w-[130px]">
+                        <p className="text-white/55 text-[11px] uppercase tracking-wider">Per cast</p>
+                        <p className="text-4xl sm:text-5xl font-bold leading-tight text-[#f3dc8a] tabular-nums">{Math.round(spellResult.perCast * 10) / 10}</p>
+                        <p className="text-white/40 text-[10px]">parts ticked above</p>
+                      </div>
+                      <div>
+                        <ResultRow label="Casts to kill" value={spellResult.perCast > 0 ? spellResult.casts : '—'} sub={`vs ${spellResult.targetHp} HP`} />
+                        <ResultRow label="Target magical DR" value={fmtPct(spellResult.targetMdr)} sub={atk.magicPen ? `your ${fmtPct(atk.magicPen)} magic penetration lowers it` : undefined} />
+                      </div>
+                    </div>
+                    <details className="mt-4 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2">
+                      <summary className="cursor-pointer text-xs font-bold text-[#e6c65a]">How each part was worked out</summary>
+                      <div className="mt-2 text-[11px] text-white/60 space-y-2 tabular-nums">
+                        {spellResult.rows.map((r, i) => (
+                          <div key={i}>
+                            <p className="text-white/80 font-semibold">{r.part.label}</p>
+                            <p>Base {r.part.base}{atk.gearMagic ? ` + gear magical damage ${atk.gearMagic}` : ''} = {Math.round(r.hit.core * 10) / 10}</p>
+                            <p>× (1 + magic power bonus {fmtPct(atk.magicBonus)} × scaling {Math.round(r.part.ratio * 100)}%){atk.addMagic ? ` + additional magical ${atk.addMagic} × scaling` : ''} = {Math.round(r.hit.powered * 10) / 10}</p>
+                            <p>{r.hit.raceMult !== 1 ? `× race bonus ${Math.round(r.hit.raceMult * 100) / 100} ` : ''}× (1 − target magical DR {fmtPct(r.hit.drAfterPen)}){r.hit.trueDmg ? ` + true magical ${Math.round(r.hit.trueDmg * 10) / 10}` : ''} = <span className="text-[#f3dc8a] font-bold">{Math.round(r.hit.total * 10) / 10}</span></p>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </>
+                )}
+                <p className="text-white/35 text-[11px] mt-4">
+                  Spell numbers come from DarkerDB and the order of steps from the <a href={WIKI_DAMAGE} target="_blank" rel="noopener noreferrer" className="underline hover:text-white/60">wiki damage formula</a>. Headshots aren&apos;t applied to spells, and over-time parts are shown as their listed total. Whether a spell&apos;s parts stack on one target varies, so tick the parts you expect to land.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
         {atk && !weapon && (
-          <p className="text-center text-white/50 italic text-sm">This kit has no weapon equipped — pick a kit with a main-hand weapon.</p>
+          <p className="text-center text-white/50 italic text-sm mt-4">This kit has no weapon equipped, so weapon hits can&apos;t be worked out{atk.spells.length ? '. Spells are above.' : '. Pick a kit with a main-hand weapon.'}</p>
         )}
         {atk && weapon && !result && (
           <p className="text-center text-white/50 italic text-sm">Pick a {defMode === 'monster' ? 'monster' : 'defending kit'} above to run the sim.</p>

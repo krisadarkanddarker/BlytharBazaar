@@ -15,6 +15,7 @@ import { getAccountData, putAccountData } from '../lib/accountData';
 import { loadWatch, saveWatch } from '../lib/watchlist';
 import { RARITY_CODES, encodeKitPayload, decodeKitPayload } from '../lib/kitPayload';
 import { useEscape } from '../lib/useEscape';
+import { loadSpellCatalog, loadMergeRecipes, spellForClass, memorySkills, wheelsFromPayload, mergedFromWheels, sameWheelMerges, type Wheels, type MergeRecipe } from '../lib/spells';
 
 const RARITY_COLORS: Record<string, string> = {
   poor: 'text-gray-500', common: 'text-gray-300', uncommon: 'text-green-300',
@@ -145,6 +146,34 @@ function MemoryBar({ capacity, spells }: { capacity: number; spells: { name: str
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// Collapsible picker so long perk, skill and spell lists stay out of the way until opened
+function Drawer({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <details className="group rounded-lg border border-white/10 bg-white/[0.02]">
+      <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-2 px-3 py-2 text-xs font-bold text-[#e6c65a] hover:bg-white/[0.03] rounded-lg">
+        <span>{title}</span>
+        <span className="flex items-center gap-2 text-white/40 font-normal">{hint}<span aria-hidden className="inline-block transition-transform group-open:rotate-180">▾</span></span>
+      </summary>
+      <div className="px-2 pb-2">{children}</div>
+    </details>
+  );
+}
+
+// Spells on one wheel, laid out in a ring like the in-game spell wheel
+function WheelRing({ label, children, count }: { label: string; count: number; children: React.ReactNode[] }) {
+  const size = 150, tile = count > 8 ? 32 : 38, r = (size - tile) / 2 - 2;
+  return (
+    <div className="relative mx-auto" style={{ width: size, height: size }}>
+      <div className="absolute inset-[16px] rounded-full border border-dashed border-[#e6c65a]/20" />
+      <div className="absolute inset-0 flex items-center justify-center text-[#e6c65a]/50 text-sm font-bold" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>{count ? label : 'Empty'}</div>
+      {children.map((c, i) => {
+        const a = (2 * Math.PI * i) / Math.max(1, count) - Math.PI / 2;
+        return <div key={i} className="absolute" style={{ left: size / 2 + r * Math.cos(a) - tile / 2, top: size / 2 + r * Math.sin(a) - tile / 2, width: tile, height: tile }}>{c}</div>;
+      })}
     </div>
   );
 }
@@ -281,7 +310,9 @@ export default function KitBuilder() {
   const [perks, setPerks] = useState<any[]>([]);
   const [pickedPerks, setPickedPerks] = useState<string[]>([]);
   const [pickedSkills, setPickedSkills] = useState<string[]>([]);
-  const [pickedSpells, setPickedSpells] = useState<string[]>([]);
+  const [wheels, setWheels] = useState<Wheels>([[], []]);
+  const pickedSpells = [...wheels[0], ...wheels[1]];
+  const [recipes, setRecipes] = useState<MergeRecipe[]>([]);
   const [spells, setSpells] = useState<any[]>([]);
   const [bag, setBag] = useState<BagEntry[]>([]);
   const pickedSkin = skins.find(s => s.id === skin);
@@ -358,7 +389,7 @@ export default function KitBuilder() {
     if (data.s) setSkin(data.s);
     if (Array.isArray(data.p)) setPickedPerks(data.p);
     if (Array.isArray(data.sk)) setPickedSkills(data.sk);
-    if (Array.isArray(data.sp)) setPickedSpells(data.sp);
+    if (Array.isArray(data.sp) || Array.isArray(data.sw)) setWheels(wheelsFromPayload(data.sp, data.sw));
     if (data.k) {
       const restored: Record<string, Piece> = {};
       for (const [slot, p] of Object.entries(data.k)) {
@@ -398,12 +429,12 @@ export default function KitBuilder() {
   // the build locally so a closed tab can be picked back up.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const encoded = encodeKitPayload(cls, skin, pickedPerks, kit, pickedSkills, pickedSpells, bag);
+    const encoded = encodeKitPayload(cls, skin, pickedPerks, kit, pickedSkills, pickedSpells, bag, wheels);
     try { localStorage.setItem('kb_last_kit', encoded); } catch { /* ignore */ }
     const url = new URL(window.location.href);
     url.searchParams.set('kit', encoded);
     window.history.replaceState({}, '', url.toString());
-  }, [kit, pickedPerks, cls, skin, pickedSkills, pickedSpells, bag]);
+  }, [kit, pickedPerks, cls, skin, pickedSkills, wheels, bag]);
   const [, forceRender] = useState(0);
   useEffect(() => subscribeCache(() => forceRender(n => n + 1)), []);
 
@@ -434,23 +465,15 @@ export default function KitBuilder() {
   }, []);
 
   // All spells (filtered per class below)
+  useEffect(() => { loadSpellCatalog().then(setSpells); }, []);
+  // Merge recipes for the picked class (Sorcerer has them; others get none)
   useEffect(() => {
-    (async () => {
-      try {
-        const all: any[] = [];
-        let cursor = '';
-        for (let i = 0; i < 10; i++) {
-          const r = await fetch(`/api/ddb/v2/spells?locale=en&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-          const d = r.ok ? await r.json() : null;
-          if (!d?.body?.length) break;
-          all.push(...d.body);
-          cursor = d.pagination?.next || '';
-          if (!cursor) break;
-        }
-        setSpells(all);
-      } catch { /* ignore */ }
-    })();
-  }, []);
+    setRecipes([]);
+    if (!cls) return;
+    let live = true;
+    loadMergeRecipes(cls).then(r => { if (live) setRecipes(r); });
+    return () => { live = false; };
+  }, [cls]);
 
   // All item archetypes with slot info (shared, cached catalog)
   useEffect(() => {
@@ -645,12 +668,26 @@ export default function KitBuilder() {
   })();
 
   const classSkills: any[] = selectedClass?.skills || [];
+  const classPerks = selectedClass ? perks.filter(p => (p.classes || []).some((c: any) => c.id === selectedClass.id) || (p.allowed_classes || []).includes(selectedClass.id) || (p.allowed_classes || []).includes(selectedClass.id.replace(/^id\.class\./, ''))) : [];
+  // Merged spells (Sorcerer) can't be picked; they come from one base spell on each wheel.
   const classSpells = spells
-    .filter(sp => selectedClass && (sp.allowed_classes || []).includes(selectedClass.id))
+    .filter(sp => selectedClass && !sp.is_composite && spellForClass(sp, selectedClass.id))
     .sort((a, b) => (a.tier ?? 99) - (b.tier ?? 99) || String(a.name).localeCompare(String(b.name)));
   // Memory use: each memorised spell costs its tier (wiki; not yet checked in game)
   const memoryUsed = pickedSpells.reduce((n, id) => n + (spells.find(sp => sp.id === id)?.tier ?? 0), 0);
   const memoryCapacity = Number(statSections.flatMap(sec => sec.rows).find(r => r.label === 'Memory Capacity')?.value ?? 0);
+  // One wheel per memory skill (Spell Memory I/II, Sorcery I/II)
+  const memSkills = memorySkills(classSkills);
+  const wheelCount = Math.max(1, memSkills.length);
+  const mergesReady = mergedFromWheels(wheels, recipes);
+  const mergesBlocked = sameWheelMerges(wheels, recipes);
+  const spellById = (id: string) => spells.find(sp => sp.id === id);
+  const toggleWheelSpell = (w: 0 | 1, id: string) => setWheels(prev => {
+    const here = prev[w].includes(id);
+    const next: Wheels = [prev[0].filter(x => x !== id), prev[1].filter(x => x !== id)];
+    if (!here) next[w] = [...next[w], id];
+    return next;
+  });
 
   const addToBag = async () => {
     const { archetype, rarity, qty } = bagDraft;
@@ -728,7 +765,7 @@ export default function KitBuilder() {
     const alreadySaved = savedKits.some(k => k.kit === payload);
     if (me && !alreadySaved && confirm('This kit has not been saved. Save it before clearing?')) await saveKit();
     if (!confirm('Clear the current kit?')) return;
-    setCls(''); setSkin(''); setPickedPerks([]); setPickedSkills([]); setPickedSpells([]);
+    setCls(''); setSkin(''); setPickedPerks([]); setPickedSkills([]); setWheels([[], []]);
     setKit({}); setBag([]); setEditing(null); setDraft(null);
     setBagDraft({ archetype: '', rarity: '', qty: 1 });
   };
@@ -982,7 +1019,7 @@ export default function KitBuilder() {
             <h3 className="text-[#f3ecd0] font-bold mb-2 text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Class</h3>
             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {classes.map(c => (
-                <button key={c.id} onClick={() => { setCls(cls === c.id ? '' : c.id); setSkin(''); setPickedPerks([]); setPickedSkills([]); setPickedSpells([]); }}
+                <button key={c.id} onClick={() => { setCls(cls === c.id ? '' : c.id); setSkin(''); setPickedPerks([]); setPickedSkills([]); setWheels([[], []]); }}
                   className={`flex flex-col items-center gap-1 px-2 py-2.5 rounded-lg border text-xs font-bold transition-all ${cls === c.id ? 'bg-[#e6c65a]/15 border-[#e6c65a] text-[#f3d77a] shadow-[0_0_14px_rgba(230,198,90,0.25)]' : 'bg-[#07110c]/70 border-white/10 text-white/70 hover:border-[#e6c65a]/40 hover:text-white'}`}
                   title={c.flavor}
                 >
@@ -1033,23 +1070,23 @@ export default function KitBuilder() {
                   );
                 })}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {perks
-                  .filter(p => (p.classes || []).some((c: any) => c.id === selectedClass.id) || (p.allowed_classes || []).includes(selectedClass.id) || (p.allowed_classes || []).includes(selectedClass.id.replace(/^id\.class\./, '')))
-                  .map(p => {
-                    const picked = pickedPerks.includes(p.id);
-                    return (
-                      <button key={p.id}
-                        onClick={() => setPickedPerks(prev => picked ? prev.filter(id => id !== p.id) : prev.length < 4 ? [...prev, p.id] : prev)}
-                        className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-bold text-left transition-colors ${picked ? 'bg-green-500/20 border-green-400/60 text-green-300' : pickedPerks.length >= 4 ? 'bg-white/5 border-white/10 text-white/30 cursor-not-allowed' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
-                        onMouseEnter={e => showInfo(e, { title: p.name, sub: 'Perk', desc: p.description, color: '#4ade80' })} onMouseLeave={hideInfo}
-                      >
-                        {p.icon_url && <img src={p.icon_url} className="w-7 h-7 object-contain shrink-0" alt="" />}
-                        {p.name}
-                      </button>
-                    );
-                  })}
-              </div>
+              <Drawer title="Choose perks" hint={`${classPerks.length} for ${selectedClass.name}`}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {classPerks.map(p => {
+                      const picked = pickedPerks.includes(p.id);
+                      return (
+                        <button key={p.id}
+                          onClick={() => setPickedPerks(prev => picked ? prev.filter(id => id !== p.id) : prev.length < 4 ? [...prev, p.id] : prev)}
+                          className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-bold text-left transition-colors ${picked ? 'bg-green-500/20 border-green-400/60 text-green-300' : pickedPerks.length >= 4 ? 'bg-white/5 border-white/10 text-white/30 cursor-not-allowed' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
+                          onMouseEnter={e => showInfo(e, { title: p.name, sub: 'Perk', desc: p.description, color: '#4ade80' })} onMouseLeave={hideInfo}
+                        >
+                          {p.icon_url && <img src={p.icon_url} className="w-7 h-7 object-contain shrink-0" alt="" />}
+                          {p.name}
+                        </button>
+                      );
+                    })}
+                </div>
+              </Drawer>
             </div>
           )}
         </div>
@@ -1073,6 +1110,7 @@ export default function KitBuilder() {
                     );
                   })}
                 </div>
+                <Drawer title="Choose skills" hint={`${classSkills.length} for ${selectedClass.name}`}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {classSkills.map((sk: any) => {
                     const picked = pickedSkills.includes(sk.id);
@@ -1089,43 +1127,115 @@ export default function KitBuilder() {
                     );
                   })}
                 </div>
+                </Drawer>
               </div>
             )}
             {classSpells.length > 0 && (
               <div className={classSkills.length > 0 ? 'mt-4 pt-4 border-t border-white/10' : ''}>
-                <div className="flex items-center gap-3 mb-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
                   <h3 className="text-[#f3ecd0] font-bold text-lg" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', serif" }}>Spells</h3>
                   <span className="text-white/40 text-xs">
-                    memory {memoryUsed}{memoryCapacity ? ` / ${memoryCapacity}` : ''} · each spell costs its tier
+                    memory {memoryUsed}{memoryCapacity ? ` / ${memoryCapacity}` : ''} · each spell costs its tier, shared by both wheels
                   </span>
                   {memoryCapacity > 0 && memoryUsed > memoryCapacity && <span className="text-red-400 text-xs font-bold">over capacity</span>}
                 </div>
-                <MemoryBar capacity={memoryCapacity} spells={pickedSpells.map(id => spells.find(sp => sp.id === id)).filter(Boolean).map((sp: any) => ({ name: sp.name, tier: sp.tier ?? 0, type: sp.source_type }))} />
-                <div className="flex flex-wrap gap-3 my-3">
-                  {pickedSpells.length === 0 && <SlotTile color="#a78bfa" empty label="No spell memorised" />}
-                  {pickedSpells.map(id => spells.find(sp => sp.id === id)).filter(Boolean).map((sp: any) => (
-                    <SlotTile key={sp.id} color={spellColor(sp.source_type)} icon={sp.icon_url} label={`${sp.name} (click to remove)`}
-                      onClick={() => setPickedSpells(prev => prev.filter(x => x !== sp.id))}
-                      onEnter={e => showInfo(e, { title: sp.name, sub: `${sp.source_type ? sp.source_type[0].toUpperCase() + sp.source_type.slice(1) + ' · ' : ''}Tier ${sp.tier ?? '?'}`, desc: sp.description, color: spellColor(sp.source_type) })} onLeave={hideInfo} />
-                  ))}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {classSpells.map((sp: any) => {
-                    const picked = pickedSpells.includes(sp.id);
+                <MemoryBar capacity={memoryCapacity} spells={pickedSpells.map(spellById).filter(Boolean).map((sp: any) => ({ name: sp.name, tier: sp.tier ?? 0, type: sp.source_type }))} />
+                <div className={`grid gap-3 mt-3 ${wheelCount > 1 ? 'sm:grid-cols-2' : ''}`}>
+                  {Array.from({ length: wheelCount }).map((_, wi) => {
+                    const w = wi as 0 | 1;
+                    const memSk = memSkills[w];
+                    const active = !memSk || pickedSkills.includes(memSk.id);
+                    const roman = w === 0 ? 'I' : 'II';
+                    const onWheel = wheels[w].map(spellById).filter(Boolean) as any[];
                     return (
-                      <button key={sp.id}
-                        onClick={() => setPickedSpells(prev => picked ? prev.filter(id => id !== sp.id) : [...prev, sp.id])}
-                        className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-bold text-left transition-colors ${picked ? '' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
-                        onMouseEnter={e => showInfo(e, { title: sp.name, sub: `${sp.source_type ? sp.source_type[0].toUpperCase() + sp.source_type.slice(1) + ' · ' : ''}Tier ${sp.tier ?? '?'}`, desc: sp.description, color: spellColor(sp.source_type) })} onMouseLeave={hideInfo}
-                        style={picked ? { borderColor: `${spellColor(sp.source_type)}99`, background: `${spellColor(sp.source_type)}22`, color: spellColor(sp.source_type) } : undefined}
-                      >
-                        {sp.icon_url && <img src={sp.icon_url} className="w-7 h-7 object-contain shrink-0" alt="" />}
-                        {sp.name}
-                        {sp.tier != null && <span className="ml-auto text-white/40 font-normal">T{sp.tier}</span>}
-                      </button>
+                      <div key={w} className={`rounded-lg border p-2.5 ${active ? 'border-[#e6c65a]/25 bg-[#07110c]/40' : 'border-white/10 bg-white/[0.02]'}`}>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-[#f3dc8a] text-xs font-bold uppercase tracking-wider">Wheel {roman}{memSk ? ` · ${memSk.name}` : ''}</p>
+                          {memSk && (active
+                            ? <span className="text-[10px] text-green-300/80">equipped</span>
+                            : pickedSkills.length < MAX_SKILLS
+                              ? <button onClick={() => setPickedSkills(prev => [...prev, memSk.id])} className="text-[10px] font-bold text-[#e6c65a] underline hover:text-[#f3dc8a]">Equip skill</button>
+                              : <span className="text-[10px] text-amber-300/80">skill not equipped</span>)}
+                        </div>
+                        {!active && <p className="text-amber-200/70 text-[11px] mb-1">Equip {memSk?.name} as a skill to use this wheel in game.</p>}
+                        <div className={active ? '' : 'opacity-50'}>
+                          <WheelRing label={roman} count={onWheel.length}>
+                            {onWheel.map((sp: any) => (
+                              <SlotTile key={sp.id} size={onWheel.length > 8 ? 32 : 38} color={spellColor(sp.source_type)} icon={sp.icon_url} label={`${sp.name} (click to remove)`}
+                                onClick={() => toggleWheelSpell(w, sp.id)}
+                                onEnter={e => showInfo(e, { title: sp.name, sub: `Wheel ${roman} · ${sp.source_type ? sp.source_type[0].toUpperCase() + sp.source_type.slice(1) + ' · ' : ''}Tier ${sp.tier ?? '?'}`, desc: sp.description, color: spellColor(sp.source_type) })} onLeave={hideInfo} />
+                            ))}
+                          </WheelRing>
+                        </div>
+                        <Drawer title={`Add spells to wheel ${roman}`} hint={`${wheels[w].length} on it`}>
+                          <div className="grid grid-cols-1 gap-1.5">
+                            {classSpells.map((sp: any) => {
+                              const here = wheels[w].includes(sp.id);
+                              const other = !here && wheels[w === 0 ? 1 : 0].includes(sp.id);
+                              return (
+                                <button key={sp.id} onClick={() => toggleWheelSpell(w, sp.id)}
+                                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-bold text-left transition-colors ${here ? '' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
+                                  onMouseEnter={e => showInfo(e, { title: sp.name, sub: `${sp.source_type ? sp.source_type[0].toUpperCase() + sp.source_type.slice(1) + ' · ' : ''}Tier ${sp.tier ?? '?'}`, desc: sp.description, color: spellColor(sp.source_type) })} onMouseLeave={hideInfo}
+                                  style={here ? { borderColor: `${spellColor(sp.source_type)}99`, background: `${spellColor(sp.source_type)}22`, color: spellColor(sp.source_type) } : undefined}
+                                >
+                                  {sp.icon_url && <img src={sp.icon_url} className="w-6 h-6 object-contain shrink-0" alt="" />}
+                                  <span className="truncate">{sp.name}</span>
+                                  <span className="ml-auto shrink-0 text-white/40 font-normal">{other ? `on wheel ${w === 0 ? 'II' : 'I'} · ` : ''}{sp.tier != null ? `T${sp.tier}` : ''}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </Drawer>
+                      </div>
                     );
                   })}
                 </div>
+                {recipes.length > 0 && (
+                  <div className="mt-3">
+                    <p className="text-[#f3dc8a] text-xs font-bold uppercase tracking-wider mb-1">Merged spells</p>
+                    <p className="text-white/45 text-[11px] mb-2">Merged spells can&apos;t be picked. You get one when its two base spells sit on different wheels.</p>
+                    <div className="flex flex-wrap gap-2 mb-2">
+                      {mergesReady.length === 0 && <SlotTile color="#a78bfa" empty label="No merged spell yet" size={42} />}
+                      {mergesReady.map(r => {
+                        const sp = spellById(r.id);
+                        const names = r.from.map(id => spellById(id)?.name || id).join(' + ');
+                        return sp ? (
+                          <SlotTile key={r.id} size={42} color={spellColor(sp.source_type)} icon={sp.icon_url} label={`${sp.name}, merged from ${names}`}
+                            onEnter={e => showInfo(e, { title: sp.name, sub: `Merged from ${names}`, desc: sp.description, color: spellColor(sp.source_type) })} onLeave={hideInfo} />
+                        ) : null;
+                      })}
+                    </div>
+                    {mergesBlocked.map(r => (
+                      <p key={r.id} className="text-amber-200/75 text-[11px]">
+                        {r.from.map(id => spellById(id)?.name || id).join(' and ')} are on the same wheel, so {spellById(r.id)?.name || 'their merge'} won&apos;t form. Move one to the other wheel.
+                      </p>
+                    ))}
+                    <div className="mt-2">
+                      <Drawer title="All merges" hint={`${mergesReady.length} of ${recipes.length} ready`}>
+                        <div className="grid grid-cols-1 gap-1">
+                          {recipes.map(r => {
+                            const sp = spellById(r.id);
+                            const ready = mergesReady.includes(r);
+                            return (
+                              <div key={r.id} className={`flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-md ${ready ? 'bg-[#e6c65a]/10 text-[#f3dc8a]' : 'text-white/55'}`}>
+                                {r.from.map((id, i) => (
+                                  <React.Fragment key={id}>
+                                    {i > 0 && <span className="text-white/30">+</span>}
+                                    {spellById(id)?.icon_url && <img src={spellById(id).icon_url} alt="" className="w-5 h-5 object-contain" />}
+                                    <span>{spellById(id)?.name || id}</span>
+                                  </React.Fragment>
+                                ))}
+                                <span className="text-white/30">=</span>
+                                {sp?.icon_url && <img src={sp.icon_url} alt="" className="w-5 h-5 object-contain" />}
+                                <span className="font-bold">{sp?.name || r.id}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </Drawer>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

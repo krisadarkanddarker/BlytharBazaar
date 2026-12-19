@@ -5,6 +5,7 @@
 
 import { decodeKitPayload, RARITY_CODES } from './kitPayload';
 import { fetchItem } from './itemCache';
+import { loadSpellCatalog, loadMergeRecipes, wheelsFromPayload, mergedFromWheels, spellParts, type SpellPart } from './spells';
 import {
   feedStat, feedPerkEffect, isPercentAttr,
   physPowerBonus, physDRCurve, magicResistCurve, magicDRCurve,
@@ -22,6 +23,20 @@ export type WeaponSlot = {
   dmgMax: number;
   twoHanded?: boolean;
   projectile?: boolean;
+};
+
+export type SimSpell = {
+  id: string;
+  name: string;
+  icon?: string;
+  tier?: number;
+  wheel?: 1 | 2;
+  mergedFrom?: string[];   // names of the two base spells
+  school?: string;
+  castTime?: number;       // seconds
+  cooldown?: number;       // seconds
+  description?: string;
+  parts: SpellPart[];
 };
 
 export type CombatProfile = {
@@ -44,6 +59,9 @@ export type CombatProfile = {
   addWeapon: number;
   trueMagic: number;
   addMagic: number;
+  gearMagic: number;   // "Magical Damage" on staves, spellbooks, crystal balls
+  magicPen: number;    // %
+  spells: SimSpell[];  // memorised spells, then merged spells the wheels unlock
   projDR: number;      // projectile damage reduction % (gear)
   headshotDR: number;  // headshot damage reduction % (gear)
   actionSpeed: number;
@@ -191,6 +209,27 @@ export async function loadKitProfile(encoded: string, label?: string): Promise<C
     }
   }
 
+  // Spells on the kit's wheels, plus any merged spells they unlock
+  const spells: SimSpell[] = [];
+  const wheels = wheelsFromPayload(payload.sp, payload.sw);
+  if (wheels[0].length || wheels[1].length) {
+    const catalog = await loadSpellCatalog();
+    const byId = (id: string) => catalog.find(sp => sp.id === id);
+    const toSim = (sp: any, extra: Partial<SimSpell>): SimSpell => ({
+      id: sp.id, name: sp.name, icon: sp.icon_url, tier: sp.tier ?? undefined, school: sp.source_type,
+      castTime: typeof sp.casting_time === 'number' ? sp.casting_time : undefined,
+      cooldown: typeof sp.cooldown === 'number' ? sp.cooldown : undefined,
+      description: sp.description, parts: spellParts(sp), ...extra,
+    });
+    wheels.forEach((w, i) => w.forEach(id => { const sp = byId(id); if (sp) spells.push(toSim(sp, { wheel: (i + 1) as 1 | 2 })); }));
+    if (cls?.id && wheels[0].length && wheels[1].length) {
+      for (const r of mergedFromWheels(wheels, await loadMergeRecipes(cls.id))) {
+        const sp = byId(r.id);
+        if (sp) spells.push(toSim(sp, { mergedFrom: r.from.map(id => byId(id)?.name || id) }));
+      }
+    }
+  }
+
   // --- derive raw combat numbers (mirrors computeStats without formatting) ---
   const ench = a.enchant;
   const attrPct = (k: string) => 1 + (ench[`attr_${k}_pct`] ?? 0) / 100;
@@ -230,6 +269,10 @@ export async function loadKitProfile(encoded: string, label?: string): Promise<C
     addWeapon: ench.additional_weapon_damage ?? 0,
     trueMagic: ench.true_magical_damage ?? 0,
     addMagic: ench.additional_magical_damage ?? 0,
+    gearMagic: ench.magical_damage ?? 0,
+    // weapon_magic_penetration is stored x10 like other item percentages (Spellbook 50 = 5%)
+    magicPen: (ench.magic_penetration ?? 0) + (ench.magical_penetration ?? 0) + (ench.weapon_magic_penetration ?? 0) / 10,
+    spells,
     projDR: ench.projectile_damage_reduction ?? 0,
     headshotDR: ench.headshot_damage_reduction ?? 0,
     actionSpeed: actionSpeedCurve(actionRating) + (ench.action_speed ?? 0),
