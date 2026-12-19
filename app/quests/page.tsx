@@ -230,7 +230,6 @@ export default function QuestsPage() {
           <p className="text-xs font-semibold tracking-[0.25em] text-green-400" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>BLYTHAR BAZAAR</p>
           <h1 className="mt-2 text-4xl sm:text-5xl font-bold text-[#f3ecd0] inline-block" style={{ fontFamily: serif, textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>
             Quest Log
-            <span aria-label="Beta" className="inline-block ml-2 align-middle px-1.5 py-0.5 border border-[#ef4444] rounded-sm text-[#ef4444] text-[10px] font-extrabold uppercase tracking-[0.15em] leading-none select-none" style={{ transform: 'rotate(-12deg)', fontFamily: 'Inter, system-ui, sans-serif', textShadow: 'none', background: 'rgba(0,0,0,0.35)' }}>Beta</span>
           </h1>
           <p className="mt-2 text-[#d4b45f] italic" style={{ textShadow: '1px 1px 4px rgba(0,0,0,0.8)' }}>
             Every quest, objective and reward, in the order they unlock{quests ? ` · ${doneCount} done` : ''}

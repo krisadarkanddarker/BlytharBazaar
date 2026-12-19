@@ -27,6 +27,9 @@ export type WeaponSlot = {
 export type CombatProfile = {
   label: string;
   classId?: string;
+  classIcon?: string;
+  skinId?: string;
+  gear: Record<string, string>; // armor slot -> full item id, for the 3D model
   hp: number;
   pdr: number;      // physical damage reduction %
   mdr: number;      // magical damage reduction %
@@ -54,6 +57,7 @@ export type MonsterProfile = {
   name: string;
   grade: string;
   iconUrl?: string;
+  modelUrl?: string;
   hp: number;
   physDmg: number;
   mResist: number;
@@ -68,6 +72,7 @@ export type MonsterProfile = {
 
 const WEAPON_SLOTS = ['w1main', 'w1off', 'w2main', 'w2off'] as const;
 const MAIN_SLOTS = new Set(['w1main', 'w2main']);
+const ARMOR_SLOTS = new Set(['head', 'chest', 'hands', 'legs', 'feet', 'back']);
 
 function emptyAttrs(): Attrs {
   return { strength: 0, vigor: 0, agility: 0, dexterity: 0, will: 0, knowledge: 0, resourcefulness: 0, moveSpeedFlat: 0, moveSpeedPenalty: 0, moveSpeedPct: 0, enchant: {} };
@@ -208,6 +213,9 @@ export async function loadKitProfile(encoded: string, label?: string): Promise<C
   return {
     label: label || cls?.name || 'Kit',
     classId: cls?.id,
+    classIcon: cls?.icon_url,
+    skinId: skin?.id,
+    gear: Object.fromEntries(details.filter(d => d.info?.id && ARMOR_SLOTS.has(d.slot)).map(d => [d.slot, d.info.id as string])),
     hp,
     pdr: Math.min(65, physDRCurve(armorRating) + (ench.physical_damage_reduction_bonus ?? 0) + (ench.physical_damage_reduction ?? 0)),
     mdr: Math.min(65, magicDRCurve(magicResist) + (ench.magical_damage_reduction_bonus ?? 0) + (ench.magical_damage_reduction ?? 0)),
@@ -247,6 +255,7 @@ export function loadMonsters(): Promise<MonsterProfile[]> {
           all.push({
             id: m.id, archetype: m.archetype || '', name: m.name || m.id, grade: m.grade_type || 'common',
             iconUrl: m.icon_url,
+            modelUrl: m.model_url || undefined,
             hp: Number(m.max_health) || 0,
             physDmg: Number(m.physical_damage) || 0,
             mResist: Number(m.magic_resistance) || 0,

@@ -267,3 +267,41 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{f
   color: transparent;
   font-weight: 700;
 }
+
+/* Combat Sim visuals: damage pop, hit shake, VS glow, grade cards, body diagram */
+@keyframes simPop {
+  0%   { transform: scale(0.7); opacity: 0.2; }
+  60%  { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.sim-pop { display: inline-block; animation: simPop 0.45s ease-out both; }
+.sim-pop-head { color: #fca5a5; text-shadow: 0 0 14px rgba(239, 68, 68, 0.6); }
+@keyframes simShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+@keyframes simFlash {
+  from { box-shadow: inset 0 0 0 999px rgba(239, 68, 68, 0.22); }
+  to   { box-shadow: inset 0 0 0 999px rgba(239, 68, 68, 0); }
+}
+.sim-hit { animation: simShake 0.3s ease, simFlash 0.35s ease-out; }
+@keyframes simVs {
+  0%, 100% { text-shadow: 0 0 8px rgba(232, 195, 90, 0.45); }
+  50%      { text-shadow: 0 0 20px rgba(232, 195, 90, 0.95); }
+}
+.sim-vs { animation: simVs 2.4s ease-in-out infinite; }
+.sim-notch { transition: opacity 0.18s ease, background 0.18s ease; }
+.sim-grade-common    { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 0 10px rgba(255, 255, 255, 0.05); }
+.sim-grade-elite     { box-shadow: 0 0 0 1px rgba(143, 156, 245, 0.5), 0 0 14px rgba(143, 156, 245, 0.3); }
+.sim-grade-nightmare { box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.55), 0 0 16px rgba(239, 68, 68, 0.35); }
+.sim-zone { cursor: pointer; outline: none; }
+.sim-zone > * { fill: rgba(255, 255, 255, 0.07); stroke: rgba(255, 255, 255, 0.28); stroke-width: 1.2; transition: fill 0.15s ease; }
+.sim-zone:hover > *, .sim-zone:focus-visible > * { fill: rgba(230, 198, 90, 0.3); }
+.sim-zone-on > *, .sim-zone-on:hover > * { fill: #e6c65a; stroke: #f3dc8a; }
+@media (prefers-reduced-motion: reduce) {
+  .sim-pop, .sim-hit, .sim-vs { animation: none; }
+  .sim-notch, .sim-zone > * { transition: none; }
+}
