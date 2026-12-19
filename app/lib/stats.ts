@@ -13,7 +13,8 @@ const curve = (pts: [number, number][]) => (x: number): number => {
 };
 
 // Attribute-driven curves
-export const physPowerBonus = curve([[0, -80], [5, -30], [7, -20], [11, -8], [15, 0], [50, 35], [60, 40], [100, 50]]);
+// Physical Power Bonus (wiki Stats chart from game data, Patch 6.13 Hotfix 135): 0.5% per point from 50 to 100
+export const physPowerBonus = curve([[0, -80], [5, -30], [7, -20], [11, -8], [15, 0], [50, 35], [100, 60]]);
 // Magic Power Bonus has its own curve (wiki Stats, Magic Power Bonus chart from game data, Patch 6.13 Hotfix 135)
 export const magicPowerBonus = curve([[0, -90], [1, -90], [5, -50], [15, 0], [25, 30], [40, 60], [50, 70], [100, 95]]);
 export const moveSpeedFromAgi = curve([[0, -10], [10, -5], [15, 0], [75, 36], [100, 43.5]]);
