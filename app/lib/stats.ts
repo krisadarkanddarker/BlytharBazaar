@@ -14,13 +14,16 @@ const curve = (pts: [number, number][]) => (x: number): number => {
 
 // Attribute-driven curves
 export const physPowerBonus = curve([[0, -80], [5, -30], [7, -20], [11, -8], [15, 0], [50, 35], [60, 40], [100, 50]]);
-export const magicPowerBonus = physPowerBonus; // same curve off Magical Power
+// Magic Power Bonus has its own curve (wiki Stats, Magic Power Bonus chart from game data, Patch 6.13 Hotfix 135)
+export const magicPowerBonus = curve([[0, -90], [1, -90], [5, -50], [15, 0], [25, 30], [40, 60], [50, 70], [100, 95]]);
 export const moveSpeedFromAgi = curve([[0, -10], [10, -5], [15, 0], [75, 36], [100, 43.5]]);
 export const baseHealthCurve = curve([[0, 70], [15, 100], [21, 110.5], [44, 145], [48, 150], [64, 166], [100, 184]]);
 export const actionSpeedCurve = curve([[0, -38], [10, -8], [13, -2], [15, 0], [33, 22.5], [45, 34.5], [49, 37.5], [100, 63]]);
 export const regInteractCurve = curve([[0, -26], [7, -12], [15, 0], [20, 28], [25, 52], [30, 72], [35, 88], [40, 100], [45, 108], [100, 152]]);
 export const spellCastCurve = curve([[0, -60], [5, -35], [10, -15], [15, 0], [25, 21], [40, 51], [100, 111]]);
-export const memoryCapCurve = curve([[0, 0], [6, 0], [100, 94]]);
+// Memory Capacity = Knowledge, one for one (wiki Stats chart from game data, Patch 6.13 Hotfix 135).
+// The old Knowledge - 6 rule only survives in the wiki's worked example and bonus table.
+export const memoryCapCurve = curve([[0, 0], [100, 100]]);
 export const memoryRecoveryCurve = curve([[0, 43], [28, 85], [35, 120], [84, 218], [85, 219], [86, 222], [100, 250]]);
 export const magicResistCurve = curve([[0, -20], [5, 0], [15, 30], [33, 102], [48, 147], [58, 167], [100, 209]]);
 export const magicDRCurve = curve([[-300, -595], [-15, -25], [8, -2], [18, 3], [33, 9], [53, 15], [85, 23], [280, 62], [340, 71], [430, 80], [500, 83.5]]);
@@ -236,7 +239,7 @@ export function computeStats(a: Attrs): { title: string; rows: StatRow[] }[] {
     {
       title: 'Memory & Casting',
       rows: [
-        { label: 'Memory Capacity', value: `${Math.ceil(memoryCapCurve(kno) * (1 + memCapBonus / 100) + memCapAdd)}` },
+        { label: 'Memory Capacity', value: `${Math.ceil(memoryCapCurve(kno) * (1 + memCapBonus / 100)) + memCapAdd}` },
         { label: 'Memory Spell Payload', value: `${ench.memory_spell_payload ?? ench.spell_payload ?? 0}` },
         { label: 'Memory Music Payload', value: `${ench.memory_music_payload ?? ench.song_payload ?? 0}` },
         { label: 'Max Spell Count', value: `${ench.max_spell_count ?? 0}` },
