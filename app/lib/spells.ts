@@ -141,24 +141,32 @@ export type SpellCaster = {
 export type SpellHit = {
   core: number;
   powered: number;
+  locMult: number;
   raceMult: number;
   drAfterPen: number;
   trueDmg: number;
   total: number;
 };
 
+// Projectile spells take the headshot bonus. DarkerDB has no projectile flag,
+// so this reads the spell's own wording; the sim lets you change it.
+export function looksProjectile(sp: any): boolean {
+  return /\b(launch|launches|shoot|shoots|hurl|hurls|projectile|projectiles)\b/i.test(String(sp?.description || ''));
+}
+
 // Wiki Damage page, magical terms in order: (base + gear magical damage)
-// x (1 + power bonus x scaling) + additional magical x scaling, x race bonus,
-// x (1 - target magical DR after penetration), + true magical x scaling.
-// Hit location is left out: area and over-time damage ignore it, and the
-// wiki gives no general rule for spell projectiles.
-export function spellHit(c: SpellCaster, part: SpellPart, targetMdr: number, o: { vsUndead?: boolean; vsDemon?: boolean }): SpellHit {
+// x (1 + power bonus x scaling) + additional magical x scaling, x hit
+// location, x race bonus, x (1 - target magical DR after penetration),
+// + true magical x scaling. Hit location (locMult) is only passed for a
+// projectile spell's direct hit: area and over-time damage ignore it.
+export function spellHit(c: SpellCaster, part: SpellPart, targetMdr: number, o: { vsUndead?: boolean; vsDemon?: boolean; locMult?: number }): SpellHit {
   const core = part.base + c.gearMagic;
   const powered = core * (1 + (c.magicBonus / 100) * part.ratio) + c.addMagic * part.ratio;
+  const locMult = o.locMult ?? 1;
   const raceMult = 1 + ((o.vsUndead ? c.undeadBonus : 0) + (o.vsDemon ? c.demonBonus : 0)) / 100;
   const pen = Math.max(0, Math.min(100, c.magicPen));
   const drAfterPen = targetMdr > 0 ? targetMdr * (1 - pen / 100) : targetMdr;
   const trueDmg = c.trueMagic * part.ratio;
-  const total = Math.max(0, powered * raceMult * (1 - drAfterPen / 100)) + trueDmg;
-  return { core, powered, raceMult, drAfterPen, trueDmg, total };
+  const total = Math.max(0, powered * locMult * raceMult * (1 - drAfterPen / 100)) + trueDmg;
+  return { core, powered, locMult, raceMult, drAfterPen, trueDmg, total };
 }
