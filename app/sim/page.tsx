@@ -326,25 +326,25 @@ function SimPage() {
         {/* Attacker weapon + zone */}
         {atk && (
           <div className="bb-panel rounded-xl p-4 mb-5">
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+            <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:gap-4">
+              <div className="flex items-center gap-2 min-w-0">
                 <span className="text-white/50 text-xs shrink-0">Weapon:</span>
                 {atk.weapons.length === 0 ? (
                   <span className="text-red-300/80 text-xs">This kit has no weapon — add one in the <Link href="/kit-builder" className="underline">builder</Link>.</span>
                 ) : (
                   <select value={weaponIdx} onChange={e => { setWeaponIdx(Number(e.target.value)); setDmgRoll(null); }}
-                    className="flex-1 sm:flex-none min-w-0 px-2 py-1.5 bg-[#14181f] border border-white/15 rounded-lg text-xs text-white/85">
+                    className="flex-1 lg:flex-none min-w-0 px-2 py-1.5 bg-[#14181f] border border-white/15 rounded-lg text-xs text-white/85">
                     {atk.weapons.map((w, i) => <option key={w.slot} value={i}>{w.name} ({w.dmgMin}–{w.dmgMax})</option>)}
                   </select>
                 )}
               </div>
               {weapon && (
-                <div className="flex items-center gap-2 flex-1 min-w-[200px] w-full sm:w-auto">
+                <div className="flex items-center gap-2 min-w-0 lg:flex-1 lg:min-w-[220px]">
                   <span className="text-white/50 text-xs shrink-0">Weapon dmg roll:</span>
                   <input type="range" min={weapon.dmgMin} max={Math.max(weapon.dmgMax, weapon.dmgMin + 1)} value={dmg} step={1}
-                    onChange={e => setDmgRoll(Number(e.target.value))} className="flex-1 accent-[#e6c65a]" />
+                    onChange={e => setDmgRoll(Number(e.target.value))} className="flex-1 min-w-0 accent-[#e6c65a]" />
                   <span className="text-[#f3dc8a] font-bold text-sm tabular-nums w-8 text-right">{dmg}</span>
-                  <span className="text-white/40 text-[10px]">({weapon.dmgMin}–{weapon.dmgMax})</span>
+                  <span className="text-white/40 text-[10px] shrink-0 whitespace-nowrap">({weapon.dmgMin}–{weapon.dmgMax})</span>
                 </div>
               )}
               <div className="flex items-center gap-2">
@@ -354,7 +354,7 @@ function SimPage() {
                   className="w-16 px-2 py-1 bg-white/5 border border-white/15 rounded-lg text-xs text-white tabular-nums focus:outline-none focus:border-[#e6c65a]/50" />
                 <a href={WIKI_WEAPONS} target="_blank" rel="noopener noreferrer" className="text-[10px] text-white/40 underline hover:text-white/70">weapon combos</a>
               </div>
-              <div className="flex flex-wrap gap-1 w-full lg:w-auto">
+              <div className="flex flex-wrap gap-1">
                 {ZONES.map(z => (
                   <button key={z} onClick={() => setZone(z)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${zone === z ? 'bg-[#e6c65a]/15 text-[#e8c35a] border border-[#e6c65a]/40' : 'text-white/50 border border-transparent hover:text-white/80'}`}>
