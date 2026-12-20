@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Header from '../components/Header';
 import Loader from '../components/Loader';
 import LoadError from '../components/LoadError';
@@ -168,6 +168,7 @@ export default function MapPage() {
 
   // Change zoom and keep the point under (cx, cy) in place; defaults to the box centre.
   const zoomTo = useCallback((next: number, cx?: number, cy?: number) => {
+    commitLive();
     const el = boardRef.current;
     const prev = zoomRef.current;
     const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(next * 100) / 100));
@@ -184,9 +185,77 @@ export default function MapPage() {
 
   // The rooms grid inside the board, measured to zoom so every room fits.
   const gridRef = useRef<HTMLDivElement | null>(null);
+  // The box around the grid that sets its width from the zoom.
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const pctRef = useRef<HTMLSpanElement | null>(null);
+
+  // Pinch and ctrl + scroll zoom smoothly: while the gesture runs, the grid is only
+  // scaled on screen (no re-layout), and the real zoom is applied once it settles.
+  const live = useRef<{ s: number; tx: number; ty: number; timer: number } | null>(null);
+  // Where to scroll after a gesture's zoom is applied, so nothing jumps.
+  const settle = useRef<{ sl: number; st: number; tx: number; ty: number; offL: number; offT: number } | null>(null);
+  // Update the zoom label's own text node, so React keeps owning it.
+  const setPct = (z: number) => { const t = pctRef.current?.firstChild; if (t) t.nodeValue = `${Math.round(z * 100)}%`; };
+  const clearLive = () => {
+    setPct(zoomRef.current);
+    const g = gridRef.current, w = wrapRef.current;
+    if (g) { g.style.transform = ''; g.style.willChange = ''; }
+    if (w) w.style.height = '';
+  };
+  const commitLive = useCallback(() => {
+    const l = live.current, el = boardRef.current, w = wrapRef.current;
+    live.current = null;
+    if (!l) return;
+    clearTimeout(l.timer);
+    if (!el || !w) { clearLive(); return; }
+    const z0 = zoomRef.current;
+    const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z0 * l.s));
+    settle.current = { sl: el.scrollLeft, st: el.scrollTop, tx: l.tx, ty: l.ty, offL: w.offsetLeft, offT: w.offsetTop };
+    if (z === z0) { settle.current = null; clearLive(); return; }
+    zoomRef.current = z;
+    setZoom(z);
+  }, []);
+  // Once the new zoom is laid out, drop the on-screen scale and scroll so the
+  // rooms stay exactly where the gesture left them.
+  useLayoutEffect(() => {
+    const p = settle.current, el = boardRef.current, w = wrapRef.current;
+    if (!p) return;
+    settle.current = null;
+    clearLive();
+    if (!el || !w) return;
+    el.scrollLeft = p.sl - p.tx + w.offsetLeft - p.offL;
+    el.scrollTop = p.st - p.ty + w.offsetTop - p.offT;
+  }, [zoom]);
+  // Scale the grid on screen towards `next`, keeping the point under (cx, cy) in place.
+  const previewZoom = useCallback((next: number, cx: number, cy: number, settleMs: number) => {
+    const el = boardRef.current, w = wrapRef.current, g = gridRef.current;
+    if (!el || !w || !g) return;
+    let l = live.current;
+    if (!l) {
+      l = live.current = { s: 1, tx: 0, ty: 0, timer: 0 };
+      // Hold the box's size so the scroll area doesn't shrink mid-gesture.
+      w.style.height = `${w.offsetHeight}px`;
+      g.style.transformOrigin = '0 0';
+      g.style.willChange = 'transform';
+    }
+    const z0 = zoomRef.current;
+    const s2 = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next)) / z0;
+    const r = el.getBoundingClientRect();
+    const ax = cx - r.left - el.clientLeft - w.offsetLeft + el.scrollLeft;
+    const ay = cy - r.top - el.clientTop - w.offsetTop + el.scrollTop;
+    l.tx = ax - (ax - l.tx) * s2 / l.s;
+    l.ty = ay - (ay - l.ty) * s2 / l.s;
+    l.s = s2;
+    g.style.transform = `translate(${l.tx}px, ${l.ty}px) scale(${l.s})`;
+    setPct(z0 * s2);
+    clearTimeout(l.timer);
+    if (settleMs > 0) l.timer = window.setTimeout(commitLive, settleMs);
+  }, [commitLive]);
+  const curZoom = () => zoomRef.current * (live.current?.s ?? 1);
   // Zoom so the whole grid of rooms fits in the board box (at most 100%, which
   // already fits the width), then go back to the top-left.
   const fitAll = useCallback(() => {
+    commitLive();
     const el = boardRef.current, g = gridRef.current;
     if (!el || !g) return;
     // The grid's width scales with zoom but its gaps don't, so solve for the
@@ -203,7 +272,7 @@ export default function MapPage() {
     zoomRef.current = z;
     setZoom(z);
     requestAnimationFrame(() => { el.scrollLeft = 0; el.scrollTop = 0; });
-  }, []);
+  }, [commitLive]);
 
   // Ctrl + scroll (and trackpad pinch, which arrives as ctrl + wheel) zooms the board;
   // two-finger pinch zooms it on touch screens. Listeners are non-passive so the page
@@ -215,29 +284,32 @@ export default function MapPage() {
       if (!e.ctrlKey) return;
       e.preventDefault();
       // One mouse-wheel notch is about 20%; small trackpad pinch steps stay smooth.
-      zoomTo(zoomRef.current * Math.exp(-Math.max(-20, Math.min(20, e.deltaY)) * 0.01), e.clientX, e.clientY);
+      previewZoom(curZoom() * Math.exp(-Math.max(-20, Math.min(20, e.deltaY)) * 0.01), e.clientX, e.clientY, 150);
     };
     let pinch: { d: number; z: number } | null = null;
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const onStart = (e: TouchEvent) => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoomRef.current }; };
+    const onStart = (e: TouchEvent) => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z: curZoom() }; };
     const onMove = (e: TouchEvent) => {
       if (e.touches.length !== 2 || !pinch) return;
       e.preventDefault();
       const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-      zoomTo(pinch.z * dist(e.touches) / pinch.d, cx, cy);
+      // Applied when the fingers lift, so the pinch itself never waits on a re-layout.
+      previewZoom(pinch.z * dist(e.touches) / pinch.d, cx, cy, 0);
     };
-    const onEnd = (e: TouchEvent) => { if (e.touches.length < 2) pinch = null; };
+    const onEnd = (e: TouchEvent) => { if (e.touches.length < 2 && pinch) { pinch = null; commitLive(); } };
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
     el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
     return () => {
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('touchstart', onStart);
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
     };
-  }, [zoomTo, boardEl]);
+  }, [previewZoom, commitLive, boardEl]);
 
   // search
   const [q, setQ] = useState('');
@@ -1091,7 +1163,7 @@ export default function MapPage() {
                 <div className="flex flex-wrap items-center gap-1.5 mb-2 text-xs">
                   <h2 className="text-lg font-bold text-[#f3ecd0] mr-auto" style={{ fontFamily: HEADING }}>All rooms on this floor</h2>
                   <SmallBtn onClick={() => zoomTo(zoom / 1.25)} label="Zoom out">−</SmallBtn>
-                  <span className="w-12 text-center text-[#f3ecd0]">{Math.round(zoom * 100)}%</span>
+                  <span ref={pctRef} className="w-12 text-center text-[#f3ecd0]">{`${Math.round(zoom * 100)}%`}</span>
                   <SmallBtn onClick={() => zoomTo(zoom * 1.25)} label="Zoom in">+</SmallBtn>
                   <SmallBtn onClick={fitAll}>Fit</SmallBtn>
                   <label className="flex items-center gap-1.5 ml-2 text-[#f3ecd0]">
@@ -1116,13 +1188,14 @@ export default function MapPage() {
                     className={`relative overflow-auto rounded-xl border border-[#e6c65a]/25 bg-black/30 p-1.5 h-[75vh] lg:h-[calc(100vh-4rem)] select-none ${pinMode ? 'cursor-crosshair' : 'cursor-grab'}`}
                     style={{ touchAction: 'pan-x pan-y' }}
                   >
-                  <div style={{ containerType: 'inline-size', width: `${zoom * 100}%`, margin: zoom < 1 ? '0 auto' : undefined }}>
+                  <div ref={wrapRef} style={{ containerType: 'inline-size', width: `${zoom * 100}%`, margin: zoom < 1 ? '0 auto' : undefined }}>
+                    {/* Rooms sit flush against each other, with no gap between them. */}
                     <div
                       ref={gridRef}
-                      className="grid gap-1.5"
+                      className="grid isolate"
                       style={{
                         gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                        gridAutoRows: `calc((100cqw - ${cols - 1} * 0.375rem) / ${cols})`,
+                        gridAutoRows: `calc(100cqw / ${cols})`,
                         gridAutoFlow: 'dense',
                       }}
                     >
@@ -1145,7 +1218,7 @@ export default function MapPage() {
                               openRoom(m.id);
                             }}
                             title={m.name || prettyId(m.id)}
-                            className={`relative text-left rounded-md overflow-hidden border bg-black/50 hover:border-[#e6c65a]/70 transition-colors ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/80' : 'border-white/10'}`}
+                            className="group/room relative text-left overflow-hidden bg-black/50"
                             style={{ gridColumn: `span ${Math.min(sx, cols)}`, gridRow: `span ${sy}` }}
                           >
                             {m.has_image !== false && m.image_url
@@ -1191,8 +1264,11 @@ export default function MapPage() {
                                 <PinIcon color={pinState.catById.get(p.categoryId)?.color || '#999'} size={Math.round((editPin === p.id ? 28 : 22) * pinScale)} ring={editPin === p.id} />
                               </span>
                             ))}
+                            {/* Outline drawn on top of the picture, so rooms keep touching. */}
+                            <span className={`pointer-events-none absolute inset-0 z-[2] border ${m.id === roomId ? 'border-[#e6c65a]' : h ? 'border-[#facc15]/80' : 'border-transparent group-hover/room:border-[#e6c65a]/70'}`} />
+                            {/* Room names are drawn over the symbols and pins. */}
                             {showNames && (
-                              <span className="absolute inset-0 flex flex-col items-center justify-center text-center px-1 pointer-events-none"
+                              <span className="absolute inset-0 z-30 flex flex-col items-center justify-center text-center px-1 pointer-events-none"
                                 style={{ textShadow: '0 0 2px #000, 0 0 5px #000, 0 1px 3px #000' }}>
                                 <span className="font-semibold leading-tight text-[#f3ecd0]" style={{ fontSize: nameSize }}>{m.name || prettyId(m.id)}</span>
                                 {(sx > 1 || sy > 1) && (
