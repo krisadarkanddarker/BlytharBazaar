@@ -337,5 +337,12 @@ $('#reactions').addEventListener('click',async(e)=>{const b=e.target.closest('[d
 try{await api('/api/users/'+PID+'/reactions',{method:'POST',body:{emoji:b.dataset.e}});loadReactions();}catch(x){alert(x.message);}});
 document.addEventListener('click',(e)=>{const b=e.target.closest('[data-more]');if(!b)return;const ex=document.querySelector('[data-extra="'+b.dataset.more+'"]');if(!ex)return;ex.hidden=!ex.hidden;if(!b.dataset.full)b.dataset.full=b.textContent;b.textContent=ex.hidden?b.dataset.full:'Show less';});
 loadComments();loadKits();loadReactions();`;
-  return layout(env, ctx, { title: `${u.display_name || 'Player'} · Profile`, nonce, body, script, active: 'account' });
+  const who = u.display_name || 'Player';
+  const facts = [u.region, `on Blythar Bazaar since ${since}`].filter(Boolean).join(' · ');
+  const description = (u.about ? String(u.about).replace(/\s+/g, ' ').trim().slice(0, 200) + ' · ' : '') + `${who}'s Dark and Darker profile: ${facts}.`;
+  return layout(env, ctx, {
+    title: `${who} · Profile`, nonce, body, script, active: 'account', description,
+    image: u.avatar_updated ? `${ctx.base}/api/avatar/${u.id}?v=${u.avatar_updated}` : null,
+    url: `${env.SITE_URL || ''}${ctx.base}/u/${u.id}`,
+  });
 }

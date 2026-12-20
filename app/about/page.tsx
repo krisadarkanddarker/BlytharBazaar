@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
+import { pageMeta } from '../lib/seo';
 import Link from 'next/link';
 import Header from '../components/Header';
 
-export const metadata: Metadata = {
-  title: 'About - Blythar Bazaar',
-  description: 'About Krisa and Blythar Bazaar, a free fan companion for Dark and Darker.',
-};
+export const metadata: Metadata = pageMeta('About - Blythar Bazaar', 'About Krisa and Blythar Bazaar, a free fan companion for Dark and Darker.');
 
 const serif = "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif";
 const KRISA_PROFILE = '/rooms/u/HYmOt8cegF881vI3';
