@@ -126,14 +126,14 @@ function MemoryBar({ capacity, spells }: { capacity: number; spells: { name: str
   for (const sp of spells) legend.set(sp.type || 'other', (legend.get(sp.type || 'other') || 0) + sp.tier);
   return (
     <div className="w-full">
-      <div className="flex items-stretch gap-[3px]" role="img" aria-label={`Memory ${cells.length}${capacity ? ` of ${capacity}` : ''}`}>
+      <div className="flex items-stretch gap-[2px] sm:gap-[3px]" role="img" aria-label={`Memory ${cells.length}${capacity ? ` of ${capacity}` : ''}`}>
         {Array.from({ length: total }).map((_, i) => {
           const c = cells[i];
           const over = capacity > 0 && i >= capacity;
           return (
             <div key={i} title={c ? c.label : 'Free memory slot'}
               style={c ? { background: `linear-gradient(180deg, ${c.color}, ${c.color}99)`, borderColor: over ? '#ef4444' : `${c.color}`, boxShadow: `0 0 8px ${c.color}55`, marginLeft: c.first && i > 0 ? 5 : 0 } : undefined}
-              className={`h-6 flex-1 min-w-[8px] max-w-[26px] rounded-[3px] border ${c ? '' : 'bg-[#07110c]/80 border-[#e6c65a]/20'} ${over ? 'ring-1 ring-red-500' : ''}`} />
+              className={`h-6 flex-1 min-w-0 max-w-[26px] rounded-[3px] border ${c ? '' : 'bg-[#07110c]/80 border-[#e6c65a]/20'} ${over ? 'ring-1 ring-red-500' : ''}`} />
           );
         })}
       </div>
@@ -183,6 +183,7 @@ const BAG_COLS = 10;
 const BAG_ROWS = 5;
 const BAG_CELL = 34; // px
 const MAX_SKILLS = 2; // skill slots, from the wiki; not yet checked in game
+const MAX_WHEEL_SPELLS = 5; // spells per wheel (Krisa, 2026-12-20)
 
 const ALL_SLOTS = SECTIONS.flatMap(s => s.slots);
 // Off-hand keys that can be occupied by a two-handed main-hand weapon
@@ -685,7 +686,10 @@ export default function KitBuilder() {
   const toggleWheelSpell = (w: 0 | 1, id: string) => setWheels(prev => {
     const here = prev[w].includes(id);
     const next: Wheels = [prev[0].filter(x => x !== id), prev[1].filter(x => x !== id)];
-    if (!here) next[w] = [...next[w], id];
+    if (!here) {
+      if (next[w].length >= MAX_WHEEL_SPELLS) return prev;
+      next[w] = [...next[w], id];
+    }
     return next;
   });
 
@@ -1011,7 +1015,7 @@ export default function KitBuilder() {
         )}
 
         {/* Book: left page = class, perks, skills, spells; right page = gear */}
-        <div className="bb-panel rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)] grid lg:grid-cols-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] overflow-hidden">
+        <div className="bb-panel rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.05)] grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] overflow-hidden">
         <div className="p-3 sm:p-5 space-y-5 border-b lg:border-b-0 lg:border-r border-[#e6c65a]/20">
         {/* Class + Skin selectors */}
         <div>
@@ -1140,13 +1144,14 @@ export default function KitBuilder() {
                   {memoryCapacity > 0 && memoryUsed > memoryCapacity && <span className="text-red-400 text-xs font-bold">over capacity</span>}
                 </div>
                 <MemoryBar capacity={memoryCapacity} spells={pickedSpells.map(spellById).filter(Boolean).map((sp: any) => ({ name: sp.name, tier: sp.tier ?? 0, type: sp.source_type }))} />
-                <div className={`grid gap-3 mt-3 ${wheelCount > 1 ? 'sm:grid-cols-2' : ''}`}>
+                <div className={`grid grid-cols-1 gap-3 mt-3 ${wheelCount > 1 ? 'sm:grid-cols-2' : ''}`}>
                   {Array.from({ length: wheelCount }).map((_, wi) => {
                     const w = wi as 0 | 1;
                     const memSk = memSkills[w];
                     const active = !memSk || pickedSkills.includes(memSk.id);
                     const roman = w === 0 ? 'I' : 'II';
                     const onWheel = wheels[w].map(spellById).filter(Boolean) as any[];
+                    const wheelFull = wheels[w].length >= MAX_WHEEL_SPELLS;
                     return (
                       <div key={w} className={`rounded-lg border p-2.5 ${active ? 'border-[#e6c65a]/25 bg-[#07110c]/40' : 'border-white/10 bg-white/[0.02]'}`}>
                         <div className="flex items-center justify-between gap-2 mb-1">
@@ -1167,19 +1172,22 @@ export default function KitBuilder() {
                             ))}
                           </WheelRing>
                         </div>
-                        <Drawer title={`Add spells to wheel ${roman}`} hint={`${wheels[w].length} on it`}>
+                        {wheels[w].length > MAX_WHEEL_SPELLS && <p className="text-red-400 text-[11px] mt-1">This wheel holds {wheels[w].length} spells. A wheel takes {MAX_WHEEL_SPELLS} at most, so remove {wheels[w].length - MAX_WHEEL_SPELLS}.</p>}
+                        <Drawer title={`Add spells to wheel ${roman}`} hint={`${wheels[w].length}/${MAX_WHEEL_SPELLS}`}>
+                          {wheelFull && <p className="text-white/45 text-[11px] px-1 pb-1.5">Wheel {roman} is full. Tap a spell on it to take it off first.</p>}
                           <div className="grid grid-cols-1 gap-1.5">
                             {classSpells.map((sp: any) => {
                               const here = wheels[w].includes(sp.id);
                               const other = !here && wheels[w === 0 ? 1 : 0].includes(sp.id);
+                              const blocked = !here && wheelFull;
                               return (
-                                <button key={sp.id} onClick={() => toggleWheelSpell(w, sp.id)}
-                                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-bold text-left transition-colors ${here ? '' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
+                                <button key={sp.id} onClick={() => toggleWheelSpell(w, sp.id)} aria-disabled={blocked}
+                                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-bold text-left transition-colors ${here ? '' : blocked ? 'bg-white/5 border-white/10 text-white/30 cursor-not-allowed' : 'bg-white/5 border-white/20 text-white/70 hover:bg-white/10'}`}
                                   onMouseEnter={e => showInfo(e, { title: sp.name, sub: `${sp.source_type ? sp.source_type[0].toUpperCase() + sp.source_type.slice(1) + ' · ' : ''}Tier ${sp.tier ?? '?'}`, desc: sp.description, color: spellColor(sp.source_type) })} onMouseLeave={hideInfo}
                                   style={here ? { borderColor: `${spellColor(sp.source_type)}99`, background: `${spellColor(sp.source_type)}22`, color: spellColor(sp.source_type) } : undefined}
                                 >
                                   {sp.icon_url && <img src={sp.icon_url} className="w-6 h-6 object-contain shrink-0" alt="" />}
-                                  <span className="truncate">{sp.name}</span>
+                                  <span className="truncate min-w-0">{sp.name}</span>
                                   <span className="ml-auto shrink-0 text-white/40 font-normal">{other ? `on wheel ${w === 0 ? 'II' : 'I'} · ` : ''}{sp.tier != null ? `T${sp.tier}` : ''}</span>
                                 </button>
                               );
