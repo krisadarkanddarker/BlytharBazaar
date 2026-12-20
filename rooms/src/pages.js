@@ -122,7 +122,7 @@ function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', t
   const b = ctx.base;
   const user = ctx.user;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · Blythar Bazaar</title>${metaTags(site, { title, description, image, url })}<style>${CSS.split('__SITE__').join(site)}</style>
+<title>${esc(title)} · Blythar Bazaar</title><link rel="icon" href="/logo.png"><link rel="apple-touch-icon" href="/logo.png">${metaTags(site, { title, description, image, url })}<style>${CSS.split('__SITE__').join(site)}</style>
 ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>' : ''}
 </head><body><div class="wrap">
 <header class="top">
