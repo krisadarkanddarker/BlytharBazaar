@@ -312,6 +312,7 @@ export async function authRoutes(req, env, ctx, url, path) {
     await env.DB.prepare('DELETE FROM notifications WHERE user_id = ?').bind(uid).run();
     await env.DB.prepare('DELETE FROM profile_comments WHERE author_user_id = ? OR profile_user_id = ?').bind(uid, uid).run();
     await env.DB.prepare('DELETE FROM ratings WHERE rater_user_id = ? OR target_user_id = ?').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM kit_likes WHERE user_id = ? OR kit_id IN (SELECT id FROM published_kits WHERE user_id = ?)').bind(uid, uid).run();
     await env.DB.prepare('DELETE FROM published_kits WHERE user_id = ?').bind(uid).run();
     await env.DB.prepare('DELETE FROM characters WHERE user_id = ?').bind(uid).run();
     try { await env.SHOTS.delete(`avatar:${uid}`); } catch { /* ignore */ }
