@@ -236,7 +236,7 @@ async function apiKitsList(env, ctx, url) {
   const creator = cleanText(url.searchParams.get('creator') || '', { max: 40, field: 'Creator', allowEmpty: true });
   const author = cleanText(url.searchParams.get('author') || '', { max: 40, field: 'Author', allowEmpty: true });
   const sort = url.searchParams.get('sort') || 'new';
-  const order = { new: 'k.created_at DESC', old: 'k.created_at ASC', cost: 'k.cost ASC', costdesc: 'k.cost DESC', gs: 'k.gear_score DESC' }[sort] || 'k.created_at DESC';
+  const order = { new: 'k.created_at DESC', old: 'k.created_at ASC', cost: 'k.cost ASC', costdesc: 'k.cost DESC', gs: 'k.gear_score DESC', top: 'likes DESC, k.created_at DESC' }[sort] || 'k.created_at DESC';
   const where = [];
   const args = [];
   // Search matches the kit name or any of its tags.
@@ -249,10 +249,12 @@ async function apiKitsList(env, ctx, url) {
   if (ctx.user) { where.push(`NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id = ? AND b.blocked_id = u.id) OR (b.user_id = u.id AND b.blocked_id = ?))`); args.push(ctx.user.id, ctx.user.id); }
   const { results: kits } = await env.DB.prepare(`SELECT k.id, k.name, k.description, k.cls, k.skin, k.gear_score, k.cost, k.created_at, k.tags, k.patch, k.gamemode, k.vitals,
       u.display_name AS poster, u.avatar_updated, u.id AS poster_id,
+      (SELECT COUNT(*) FROM kit_likes l WHERE l.kit_id = k.id) AS likes,
+      EXISTS(SELECT 1 FROM kit_likes l WHERE l.kit_id = k.id AND l.user_id = ?) AS liked,
       EXISTS(SELECT 1 FROM characters c WHERE c.user_id = u.id AND c.status = 'verified' AND c.season = ${sNow}) AS poster_verified
     FROM published_kits k JOIN users u ON u.id = k.user_id${where.length ? ' WHERE ' + where.join(' AND ') : ''}
     ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .bind(...args, per, (page - 1) * per).all();
+    .bind(ctx.user?.id || '', ...args, per, (page - 1) * per).all();
   const { results: classRows } = await env.DB.prepare(`SELECT DISTINCT cls FROM published_kits WHERE cls IS NOT NULL AND cls != '' ORDER BY cls`).all();
   const { results: tagRows } = await env.DB.prepare(`SELECT je.value AS tag, COUNT(*) AS n FROM published_kits k, json_each(k.tags) je GROUP BY je.value`).all();
   const { results: gmRows } = await env.DB.prepare(`SELECT DISTINCT gamemode FROM published_kits WHERE gamemode IS NOT NULL AND gamemode != '' ORDER BY gamemode`).all();
@@ -261,6 +263,7 @@ async function apiKitsList(env, ctx, url) {
     kits: kits.map((k) => ({
       id: k.id, name: k.name, description: k.description, cls: k.cls, skin: k.skin, gamemode: k.gamemode,
       gearScore: k.gear_score, cost: k.cost, createdAt: k.created_at, patch: k.patch, tags: kitTags(k), vitals: kitVitals(k.vitals),
+      likes: k.likes || 0, liked: !!k.liked,
       poster: k.poster, posterId: k.poster_id, posterVerified: !!k.poster_verified,
       posterAvatar: k.avatar_updated ? `${env.BASE_PATH}/api/avatar/${k.poster_id}?v=${k.avatar_updated}` : null
     })),
@@ -318,10 +321,27 @@ async function apiKitPublish(req, env, ctx) {
   return json({ ok: true, id }, 201);
 }
 
+// Likes: one per account per kit; liking again takes it back. Not on your own kit.
+async function apiKitLike(req, env, ctx, id) {
+  needUser(ctx);
+  const ip = await ipHash(req, env);
+  if (await rateLimited(env, ip, 'kitlike', 300, 60 * 60 * 1000)) throw new UserError('Slow down a little.', 429);
+  const k = await env.DB.prepare('SELECT user_id FROM published_kits WHERE id = ?').bind(id).first();
+  if (!k) throw new UserError('Kit not found.', 404);
+  if (k.user_id === ctx.user.id) throw new UserError("You can't like your own kit.");
+  if (await isBlocked(env, ctx.user.id, k.user_id)) throw new UserError("You can't like this kit.");
+  const del = await env.DB.prepare('DELETE FROM kit_likes WHERE kit_id = ? AND user_id = ?').bind(id, ctx.user.id).run();
+  const liked = !(del.meta?.changes > 0);
+  if (liked) await env.DB.prepare('INSERT OR IGNORE INTO kit_likes (kit_id, user_id, created_at) VALUES (?,?,?)').bind(id, ctx.user.id, Date.now()).run();
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM kit_likes WHERE kit_id = ?').bind(id).first();
+  return json({ ok: true, liked, likes: n?.n || 0 });
+}
+
 async function apiKitDelete(env, ctx, id) {
   needUser(ctx);
   const r = await env.DB.prepare('DELETE FROM published_kits WHERE id = ? AND user_id = ?').bind(id, ctx.user.id).run();
   if (!r.meta.changes) return fail('Kit not found.', 404);
+  await env.DB.prepare('DELETE FROM kit_likes WHERE kit_id = ?').bind(id).run();
   return json({ ok: true });
 }
 
@@ -394,6 +414,7 @@ export async function communityRoutes(req, env, ctx, url, path) {
   if (path === '/api/kits/tags' && m === 'GET') return apiKitTags(env, ctx);
   if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'GET') return apiKitGet(env, ctx, p[1]);
   if (path === '/api/kits' && m === 'POST') return apiKitPublish(req, env, ctx);
+  if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})\/like$/)) && m === 'POST') return apiKitLike(req, env, ctx, p[1]);
   if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'DELETE') return apiKitDelete(env, ctx, p[1]);
   if ((p = path.match(/^\/api\/kits\/([\w-]{8,40})$/)) && m === 'PUT') return apiKitUpdate(req, env, ctx, p[1]);
   return null;

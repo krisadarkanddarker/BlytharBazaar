@@ -16,6 +16,7 @@ const CharacterViewer = dynamic(() => import('../components/CharacterViewer'), {
 
 const SORTS = [
   { v: 'new', label: 'Newest' },
+  { v: 'top', label: 'Most liked' },
   { v: 'old', label: 'Oldest' },
   { v: 'cost', label: 'Cheapest' },
   { v: 'costdesc', label: 'Priciest' },
@@ -152,6 +153,20 @@ export default function CommunityKits() {
     } catch { alert('Could not load that kit — try again.'); }
   };
 
+  // Like or unlike a kit (one per account; not your own).
+  const [liking, setLiking] = useState<string | null>(null);
+  const likeKit = async (k: any) => {
+    if (!me) { if (confirm('Sign in to like kits. Go to sign in?')) window.location.href = '/rooms/account'; return; }
+    if (k.posterId === me.id || liking) return;
+    setLiking(k.id);
+    try {
+      const r = await fetch(`/rooms/api/kits/${k.id}/like`, { method: 'POST', credentials: 'include' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Could not like that kit.');
+      setKits(prev => (prev || []).map(x => x.id === k.id ? { ...x, liked: d.liked, likes: d.likes } : x));
+    } catch (x: any) { alert(x.message); } finally { setLiking(null); }
+  };
+
   const deleteKit = async (k: any) => {
     if (!confirm(`Delete "${k.name}"? This removes it from Community Kits for everyone.`)) return;
     try {
@@ -259,13 +274,30 @@ export default function CommunityKits() {
                     {k.posterAvatar
                       ? <img src={k.posterAvatar} loading="lazy" className="w-9 h-9 rounded-full object-cover border border-[#bea8f2]/40" alt="" />
                       : <span className="w-9 h-9 rounded-full bg-[#1b3326] text-[#e6c65a] flex items-center justify-center text-sm font-bold">{(k.poster || '?').charAt(0)}</span>}
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-[#f3ecd0] font-bold text-sm truncate">{k.name}</p>
                       <p className="text-white/50 text-xs truncate">
                         by <a className="text-white/70 hover:text-[#e6c65a]" href={`/rooms/u/${k.posterId}`} onClick={e => e.stopPropagation()}>{k.poster}</a>
                         {k.posterVerified ? <span className="text-green-400 ml-1">✓</span> : null}
                       </p>
                     </div>
+                    {(() => {
+                      const own = !!me && k.posterId === me.id;
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); likeKit(k); }}
+                          disabled={own || liking === k.id}
+                          aria-pressed={!!k.liked}
+                          aria-label={own ? `${k.likes || 0} likes on your kit` : k.liked ? 'Unlike this kit' : 'Like this kit'}
+                          title={own ? 'Likes on your kit' : k.liked ? 'Unlike' : 'Like'}
+                          className={`shrink-0 min-w-[44px] h-9 px-2.5 rounded-full border flex items-center justify-center gap-1 text-xs font-bold transition-colors ${k.liked ? 'bg-[#e6c65a]/15 border-[#e6c65a] text-[#e6c65a]' : 'bg-white/5 border-white/15 text-white/60'} ${own ? 'cursor-default opacity-70' : 'hover:border-[#e6c65a]/70 hover:text-[#e6c65a]'}`}
+                        >
+                          <span aria-hidden className="text-sm leading-none">{k.liked ? '♥' : '♡'}</span>
+                          <span>{k.likes || 0}</span>
+                        </button>
+                      );
+                    })()}
                   </div>
                   <p className="text-white/60 text-xs">{[k.gamemode, k.cls, k.gearScore != null ? `GS ${k.gearScore}` : null, k.cost != null ? `${k.cost.toLocaleString()}g` : null].filter(Boolean).join(' · ')}</p>
                   {vitalChips(k.vitals).length > 0 && (
