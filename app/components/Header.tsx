@@ -125,7 +125,7 @@ export default function Header() {
         {/* Top row: brand + friends + account — wraps/squishes on small screens */}
         <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1 px-4 sm:px-5 py-2 min-h-[60px]">
           <Link href="/" className={`flex items-center gap-3 text-[#e6c65a] font-bold text-2xl sm:text-3xl tracking-wide ${hasAlert ? 'watch-hit rounded px-1' : ''}`} style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }} title={hasAlert ? 'A watchlist target was hit' : undefined}>
-            <img src="/Blythar.png" alt="" className="w-12 h-12 object-contain" />
+            <img src="/logo.png" alt="" className="w-12 h-12 object-contain" />
             Blythar Bazaar{hasAlert ? ' !' : ''}
           </Link>
 

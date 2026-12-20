@@ -395,7 +395,7 @@ export default function Home() {
             )}
           </div>
           <div className="flex-1 min-w-[240px] flex justify-center">
-            <img src="/Blythar.png" alt="Blythar's symbol, the Veil of Serpents" className="w-64 h-64 object-contain" />
+            <img src="/logo.png" alt="Blythar's symbol, the Veil of Serpents" className="w-64 h-64 object-contain" />
           </div>
         </header>
 
