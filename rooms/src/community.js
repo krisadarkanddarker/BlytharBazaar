@@ -204,7 +204,7 @@ async function apiMessagesPost(req, env, ctx, otherId) {
 // Tags players can apply to published kits. The first few are pre-seeded so
 // they show up in suggestions before anyone uses them; the rest are the
 // in-game classes.
-const PRESET_TAGS = ['Normals', 'High Roller', 'Arena', 'Bard', 'Cleric', 'Fighter', 'Rogue', 'Ranger', 'Warlock', 'Wizard'];
+const PRESET_TAGS = ['Squire', 'Normals', 'High Roller', 'Arena', 'Bard', 'Cleric', 'Fighter', 'Rogue', 'Ranger', 'Warlock', 'Wizard'];
 const PRESET_GAMEMODES = ['Normals', 'High Roller', 'Arena'];
 
 function cleanTags(input) {
