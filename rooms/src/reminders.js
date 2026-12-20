@@ -1,11 +1,11 @@
 // Cron job: email hosts when their room is about to expire off the board,
-// and email users when a watchlist item drops to its target price.
+// and alert users when a watchlist item drops to its target price.
 // Runs every 5 minutes; each room gets at most one ~30-minute and one
 // ~10-minute reminder (flags on the rooms row, reset if the host bumps).
-import { sendMail, emailPref, notify } from './util.js';
+import { sendMail, emailPref, notify, discordPing } from './util.js';
 
 const ALERT_EVERY_MS = 15 * 60 * 1000; // price alerts check at most this often
-const ALERT_MAX_FETCHES = 80; // market lookups per run, to stay polite to the API
+const ALERT_MAX_FETCHES = 40; // distinct items looked up per run; the API key allows 60 calls a minute
 
 export async function sendRoomReminders(env) {
   const now = Date.now();
@@ -61,52 +61,82 @@ async function notifyPlayersRoomEnding(env, now) {
   }
 }
 
-// Watchlist price alerts: read every account's saved watchlist from KV, ask
-// the market API for the cheapest matching ask, and email once per new low.
+// Watchlist price alerts: read every account's saved watchlist from KV, look
+// up the cheapest live listing that matches each entry's rolled stats, and
+// alert once per new low (site bell, email, and the account's Discord webhook;
+// the Discord bot also DMs linked accounts from the bell feed).
+// One market lookup per distinct item covers every entry for that item.
+const prettyItem = (w) => String(w.archetype || w.itemId).replace(/^id\.item\./, '').replace(/_\d+$/, '').replace(/_/g, ' ');
+
+// Same rule as the watchlist panel on the home page: a listing matches when
+// it has at least each rolled stat the entry was saved with.
+function matchesRolls(listing, wanted) {
+  const attrs = listing.attributes || {};
+  return wanted.every(([slug, val]) =>
+    Object.keys(attrs).some((k) => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
+}
+
+async function marketListings(env, itemId) {
+  const params = new URLSearchParams({ item_id: itemId, limit: '50', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
+  // Call DarkerDB directly when this worker has the key; otherwise go through the site's proxy.
+  const r = env.DARKERDB_API_KEY
+    ? await fetch(`https://api.darkerdb.com/v2/market?${params}`, { headers: { 'X-API-Key': env.DARKERDB_API_KEY, 'X-API-Version': '2026-08-21' } })
+    : await fetch(`${env.SITE_URL}/api/ddb/v2/market?${params}`);
+  if (!r.ok) throw new Error(`market ${r.status}`);
+  const d = await r.json();
+  return Array.isArray(d.body) ? d.body : [];
+}
+
 async function checkPriceAlerts(env) {
   const last = Number(await env.SHOTS.get('alerts:last') || 0);
   if (Date.now() - last < ALERT_EVERY_MS) return;
   await env.SHOTS.put('alerts:last', String(Date.now()));
-  let keys;
-  try { keys = await env.SHOTS.list({ prefix: 'data:' }); } catch (e) { console.error('alerts list failed', e); return; }
-  const watchKeys = (keys.keys || []).map((k) => k.name).filter((n) => n.endsWith(':watchlist'));
+  const watchKeys = [];
+  try {
+    let cursor;
+    do {
+      const page = await env.SHOTS.list({ prefix: 'data:', cursor, limit: 1000 });
+      for (const k of page.keys || []) if (k.name.endsWith(':watchlist')) watchKeys.push(k.name);
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor && watchKeys.length < 5000);
+  } catch (e) { console.error('alerts list failed', e); return; }
+  const listings = new Map(); // itemId -> listings (null when the lookup failed)
   let fetches = 0;
   for (const k of watchKeys) {
-    if (fetches >= ALERT_MAX_FETCHES) break;
     const uid = k.slice('data:'.length, k.length - ':watchlist'.length);
     let list;
     try { list = JSON.parse((await env.SHOTS.get(k)) || '[]'); } catch { continue; }
     if (!Array.isArray(list)) continue;
-    const targets = list.filter((w) => w && w.target != null && w.itemId);
+    const targets = list.filter((w) => w && w.itemId && typeof w.target === 'number' && w.target > 0);
     if (!targets.length) continue;
     const user = await env.DB.prepare('SELECT email, display_name, email_prefs FROM users WHERE id = ?').bind(uid).first();
     if (!user) continue;
     let state = {};
     try { state = JSON.parse((await env.SHOTS.get(`alerts:${uid}`)) || '{}') || {}; } catch { state = {}; }
+    const next = {};
     const hits = [];
     for (const w of targets) {
-      if (fetches >= ALERT_MAX_FETCHES) break;
-      fetches++;
       const key = `${w.itemId}|${JSON.stringify(w.attrs || {})}`;
-      try {
-        const params = new URLSearchParams({ item_id: w.itemId, limit: '1', sort: 'price:asc', locale: 'en', has_expired: 'false', listing_state: 'active' });
-        for (const [slug, val] of Object.entries(w.attrs || {})) params.set(`secondary[${slug}]`, `${val}:9999`);
-        const r = await fetch(`${env.SITE_URL}/api/ddb/v2/market?${params}`);
-        const d = r.ok ? await r.json() : { body: [] };
-        const price = d.body?.[0]?.price;
-        if (price == null) continue;
-        const lastHit = state[key];
-        if (price <= w.target && (lastHit == null || price < lastHit)) {
-          hits.push({ name: String(w.archetype || w.itemId).replace(/^id\.item\./, '').replace(/_\d+$/, '').replace(/_/g, ' '), price, target: w.target });
-        }
-        state[key] = price <= w.target ? price : null;
-      } catch { /* skip this entry */ }
+      if (!listings.has(w.itemId)) {
+        if (fetches >= ALERT_MAX_FETCHES) { if (key in state) next[key] = state[key]; continue; }
+        fetches++;
+        try { listings.set(w.itemId, await marketListings(env, w.itemId)); } catch (e) { console.error('alert lookup failed', w.itemId, e); listings.set(w.itemId, null); }
+      }
+      const rows = listings.get(w.itemId);
+      if (rows == null) { if (key in state) next[key] = state[key]; continue; }
+      const match = rows.find((l) => matchesRolls(l, Object.entries(w.attrs || {})));
+      const price = match?.price;
+      if (price == null || price > w.target) { next[key] = null; continue; }
+      const lastHit = state[key];
+      if (lastHit == null || price < lastHit) hits.push({ name: prettyItem(w), rolls: Object.entries(w.attrs || {}).map(([a, v]) => `+${v} ${a.replace(/_/g, ' ')}`).join(', '), rarity: w.rarity, price, target: w.target });
+      next[key] = lastHit == null ? price : Math.min(price, lastHit);
     }
-    try { await env.SHOTS.put(`alerts:${uid}`, JSON.stringify(state)); } catch { /* ignore */ }
+    try { await env.SHOTS.put(`alerts:${uid}`, JSON.stringify(next)); } catch { /* ignore */ }
     if (!hits.length) continue;
-    const lines = hits.map((h) => `- ${h.name}: ${h.price.toLocaleString()}g (target ${h.target.toLocaleString()}g)`).join('\n');
+    const lines = hits.map((h) => `- ${h.name}${h.rarity ? ` (${h.rarity})` : ''}${h.rolls ? ` with ${h.rolls}` : ''}: ${h.price.toLocaleString()}g (target ${h.target.toLocaleString()}g)`).join('\n');
     const summary = `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit — best: ${hits[0].name} at ${hits[0].price.toLocaleString()}g.`;
     try { await notify(env, uid, 'watch', summary, `${env.SITE_URL}/`); } catch (e) { console.error('watchlist notify failed', uid, e); }
+    await discordPing(env, uid, `🔔 **Price alert** — ${hits.length === 1 ? 'a watched item is' : `${hits.length} watched items are`} at or under your target:\n${lines}\n${env.SITE_URL}/`);
     if (user.email && emailPref(user.email_prefs, 'alerts')) {
       try {
         await sendMail(env, user.email, `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit`,

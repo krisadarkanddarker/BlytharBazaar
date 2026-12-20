@@ -193,7 +193,16 @@ export default function Home() {
             Object.keys(attrs).some(k => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
         });
         const p = match?.price;
-        if (p != null) setWatchPrices(prev => ({ ...prev, [key]: p }));
+        // Only a successful lookup changes the shown ask; when nothing matches
+        // any more, clear it so a sold-out item stops showing an old price.
+        if (!r.ok) return;
+        setWatchPrices(prev => {
+          if (p != null) return { ...prev, [key]: p };
+          if (!(key in prev)) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
       } catch { /* ignore */ }
     }));
   };
@@ -493,7 +502,7 @@ export default function Home() {
                 Watchlist
                 <span className="relative group cursor-help text-white/40 hover:text-white text-xs border border-white/30 rounded-full w-4 h-4 inline-flex items-center justify-center">?
                   <span className="absolute left-1/2 -translate-x-1/2 top-full mt-2 hidden group-hover:block bg-[#14181f] border border-white/20 rounded px-3 py-2 text-[11px] text-white/80 font-normal normal-case w-56 z-50 pointer-events-none">
-                    Track items from Item Check. The Watch button saves the item, rarity, and your rolled stats — the ask shown is the cheapest live listing matching at least those rolls. Set a target price; when a matching listing drops to it, the row flashes.
+                    Track items from Item Check. The Watch button saves the item, rarity, and your rolled stats — the ask shown is the cheapest live listing matching at least those rolls. Set a target price; when a matching listing drops to it, the row flashes. Signed in, you also get an alert in the bell, by email and on Discord while you're away.
                   </span>
                 </span>
               </h3>
@@ -536,12 +545,20 @@ export default function Home() {
                         <p className="text-white/50 text-xs capitalize flex items-center gap-1">
                           {w.rarity} ·
                           <input
+                            key={`${key}:${w.target ?? ''}`}
                             type="number"
+                            inputMode="numeric"
+                            min={1}
                             placeholder="target"
+                            aria-label="Target price in gold"
                             defaultValue={w.target ?? ''}
+                            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                             onBlur={(e) => {
-                              const v = e.target.value === '' ? null : parseFloat(e.target.value);
-                              const next = watch.map(x => watchKey(x) === key ? { ...x, target: isNaN(v as any) ? null : v } : x);
+                              const raw = e.target.value.trim();
+                              const v = raw === '' ? null : Math.round(Number(raw));
+                              const target = v != null && Number.isFinite(v) && v > 0 ? v : null;
+                              if (target === (w.target ?? null)) return;
+                              const next = watch.map(x => watchKey(x) === key ? { ...x, target } : x);
                               saveWatch(next); setWatch(next);
                             }}
                             className="w-20 px-1 py-0 bg-white/10 border border-white/20 rounded text-white text-xs focus:outline-none focus:border-white/40"
@@ -557,6 +574,13 @@ export default function Home() {
                   );
                 })}
               </div>
+            )}
+            {watch.length > 0 && (
+              <p className="mt-2 text-white/40 text-[11px] leading-snug">
+                {me
+                  ? <>Target hits also reach your bell and email. For Discord pings, link Discord or add a webhook on <a href="/rooms/account" className="underline hover:text-white/70">your account page</a>.</>
+                  : <><a href="/rooms/account" className="underline hover:text-white/70">Sign in</a> to get target hits by email and on Discord, even with this page closed.</>}
+              </p>
             )}
           </div>
         </div>
