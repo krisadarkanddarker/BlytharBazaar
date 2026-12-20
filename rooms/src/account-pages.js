@@ -100,7 +100,7 @@ ${u.email ? `<label class="inline"><input type="checkbox" id="pref-rooms" style=
 <p class="muted small" style="margin:0">Sent to ${esc(u.email)}. Turn either off anytime.</p>` : '<p class="muted small" style="margin:0">Email alerts need an email on your account — sign in with Google or an email link.</p>'}</div>
 <div class="panel" style="display:flex;flex-direction:column;gap:10px">
 <h2 style="font-size:20px">Discord notifications</h2>
-<p class="muted small" style="margin:0">Get seat requests, room starts and endings pinged in a Discord channel. In Discord: channel settings → Integrations → Webhooks → Copy Webhook URL.</p>
+<p class="muted small" style="margin:0">Get watchlist price alerts, seat requests and room starts pinged in a Discord channel. In Discord: channel settings → Integrations → Webhooks → Copy Webhook URL.</p>
 <div class="row" style="gap:8px"><input type="url" id="hook" placeholder="https://discord.com/api/webhooks/…" style="flex:1;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid rgba(232,195,90,.3);background:#0a1610;color:#f3ead2"><button class="btn ghost" id="hooksave" type="button">Save</button></div>
 <p class="err" id="hookerr" role="alert"></p><p class="ok" id="hooksok" role="status"></p></div>
 <div class="panel" style="display:flex;flex-direction:column;gap:10px">
