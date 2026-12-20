@@ -80,7 +80,7 @@ function dedupe(list: Marker[]): Marker[] {
 const spawnsPath = (id: string) => `v2/modules/${encodeURIComponent(id)}/spawns?limit=200`;
 
 const ZOOM_MIN = 0.25;
-const ZOOM_MAX = 4;
+const ZOOM_MAX = 10;
 
 
 function useWide() {
@@ -1344,7 +1344,7 @@ function RoomView(props: {
   const ratio = aspect || boundsAspect;
   const mismatch = aspect != null && Math.abs(aspect - boundsAspect) > 0.05;
 
-  const clampScale = (s: number) => Math.min(6, Math.max(1, s));
+  const clampScale = (s: number) => Math.min(12, Math.max(1, s));
   // Keep the image covering the box, so it can't be dragged off screen.
   const clampView = (v: { s: number; x: number; y: number }) => {
     const el = viewRef.current;
