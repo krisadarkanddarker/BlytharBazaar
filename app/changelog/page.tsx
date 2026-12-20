@@ -1,12 +1,10 @@
 import type { Metadata } from 'next';
+import { pageMeta } from '../lib/seo';
 import Header from '../components/Header';
 import { RELEASES, formatNoteDate } from '../lib/changelog';
 import AllPosts from './AllPosts';
 
-export const metadata: Metadata = {
-  title: 'Patch Notes - Blythar Bazaar',
-  description: 'Every Blythar Bazaar update, newest first.',
-};
+export const metadata: Metadata = pageMeta('Patch Notes - Blythar Bazaar', 'Every Blythar Bazaar update, newest first.');
 
 const serif = "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif";
 

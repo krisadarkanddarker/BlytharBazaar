@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
+import { pageMeta } from '../lib/seo';
 import Link from 'next/link';
 import Header from '../components/Header';
 
-export const metadata: Metadata = {
-  title: 'Kits - Blythar Bazaar',
-  description: 'Build Dark and Darker loadouts, browse community kits, and simulate fights in the Combat Sim.',
-};
+export const metadata: Metadata = pageMeta('Kits - Blythar Bazaar', 'Build Dark and Darker loadouts, browse community kits, and simulate fights in the Combat Sim.');
 
 const cards = [
   {

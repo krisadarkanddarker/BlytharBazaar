@@ -103,12 +103,26 @@ select,input,textarea{max-width:100%;min-width:0}
 @media (max-width:760px){select,input[type=text],input[type=number],input[type=email],input[type=url],input[type=search],textarea{font-size:16px}}
 `;
 
-function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', turnstile = false }) {
+const DEFAULT_DESC = 'Find a Dark and Darker Custom Play party: host a room or join one by code on the Blythar Bazaar room board.';
+
+// Link-preview tags (Discord, Slack, X...). These pages are rendered here, so
+// the tags go straight into the HTML for every visitor.
+function metaTags(site, { title, description, image, url }) {
+  const img = image ? (/^https?:/.test(image) ? image : site + image) : site + '/logo.png';
+  const t = esc(`${title} · Blythar Bazaar`);
+  const d = esc(description);
+  return `<meta name="description" content="${d}"><meta name="theme-color" content="#e6c65a">
+<meta property="og:site_name" content="Blythar Bazaar"><meta property="og:type" content="website">${url ? `<meta property="og:url" content="${esc(url)}">` : ''}
+<meta property="og:title" content="${t}"><meta property="og:description" content="${d}"><meta property="og:image" content="${esc(img)}">
+<meta name="twitter:card" content="summary"><meta name="twitter:title" content="${t}"><meta name="twitter:description" content="${d}"><meta name="twitter:image" content="${esc(img)}">`;
+}
+
+function layout(env, ctx, { title, nonce, body, script = '', active = 'rooms', turnstile = false, description = DEFAULT_DESC, image = null, url = null }) {
   const site = env.SITE_URL || '';
   const b = ctx.base;
   const user = ctx.user;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · Blythar Bazaar</title><style>${CSS.split('__SITE__').join(site)}</style>
+<title>${esc(title)} · Blythar Bazaar</title>${metaTags(site, { title, description, image, url })}<style>${CSS.split('__SITE__').join(site)}</style>
 ${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>' : ''}
 </head><body><div class="wrap">
 <header class="top">
