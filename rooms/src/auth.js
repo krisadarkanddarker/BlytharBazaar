@@ -256,8 +256,10 @@ export async function authRoutes(req, env, ctx, url, path) {
     if (!ctx.user) return fail('Sign in first.', 401);
     const b = await readJson(req);
     const p = b.emailPrefs && typeof b.emailPrefs === 'object' ? b.emailPrefs : {};
-    const prefs = {};
-    for (const k of ['rooms', 'alerts']) prefs[k] = p[k] !== false;
+    // Merge: a form that sends only some switches leaves the others as they were.
+    let prefs = {};
+    try { prefs = JSON.parse(ctx.user.email_prefs || '{}') || {}; } catch { prefs = {}; }
+    for (const k of ['rooms', 'alerts', 'discord']) if (k in p) prefs[k] = p[k] !== false;
     await env.DB.prepare('UPDATE users SET email_prefs = ? WHERE id = ?').bind(JSON.stringify(prefs), ctx.user.id).run();
     return json({ ok: true });
   }

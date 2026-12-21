@@ -126,21 +126,22 @@ async function checkPriceAlerts(env) {
       if (rows == null) { if (key in state) next[key] = state[key]; continue; }
       const match = rows.find((l) => matchesRolls(l, Object.entries(w.attrs || {})));
       const price = match?.price;
-      if (price == null || price > w.target) { next[key] = null; continue; }
+      const over = w.dir === 'over';
+      if (price == null || (over ? price < w.target : price > w.target)) { next[key] = null; continue; }
       const lastHit = state[key];
-      if (lastHit == null || price < lastHit) hits.push({ name: prettyItem(w), rolls: Object.entries(w.attrs || {}).map(([a, v]) => `+${v} ${a.replace(/_/g, ' ')}`).join(', '), rarity: w.rarity, price, target: w.target });
-      next[key] = lastHit == null ? price : Math.min(price, lastHit);
+      if (lastHit == null || (over ? price > lastHit : price < lastHit)) hits.push({ over, name: prettyItem(w), rolls: Object.entries(w.attrs || {}).map(([a, v]) => `+${v} ${a.replace(/_/g, ' ')}`).join(', '), rarity: w.rarity, price, target: w.target });
+      next[key] = lastHit == null ? price : (over ? Math.max(price, lastHit) : Math.min(price, lastHit));
     }
     try { await env.SHOTS.put(`alerts:${uid}`, JSON.stringify(next)); } catch { /* ignore */ }
     if (!hits.length) continue;
-    const lines = hits.map((h) => `- ${h.name}${h.rarity ? ` (${h.rarity})` : ''}${h.rolls ? ` with ${h.rolls}` : ''}: ${h.price.toLocaleString()}g (target ${h.target.toLocaleString()}g)`).join('\n');
+    const lines = hits.map((h) => `- ${h.name}${h.rarity ? ` (${h.rarity})` : ''}${h.rolls ? ` with ${h.rolls}` : ''}: ${h.price.toLocaleString()}g (${h.over ? 'over' : 'under'} ${h.target.toLocaleString()}g)`).join('\n');
     const summary = `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit — best: ${hits[0].name} at ${hits[0].price.toLocaleString()}g.`;
     try { await notify(env, uid, 'watch', summary, `${env.SITE_URL}/`); } catch (e) { console.error('watchlist notify failed', uid, e); }
-    await discordPing(env, uid, `🔔 **Price alert** — ${hits.length === 1 ? 'a watched item is' : `${hits.length} watched items are`} at or under your target:\n${lines}\n${env.SITE_URL}/`);
+    if (emailPref(user.email_prefs, 'discord')) await discordPing(env, uid, `🔔 **Price alert** — ${hits.length === 1 ? 'a watched item hit' : `${hits.length} watched items hit`} your target:\n${lines}\n${env.SITE_URL}/`);
     if (user.email && emailPref(user.email_prefs, 'alerts')) {
       try {
         await sendMail(env, user.email, `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit`,
-          `Hi${user.display_name ? ` ${user.display_name}` : ''}, these watched items just dropped to your target price:\n\n${lines}\n\nSee your watchlist at ${env.SITE_URL}/\n\nYou're getting this because you set a target price on the Blythar Bazaar watchlist.`);
+          `Hi${user.display_name ? ` ${user.display_name}` : ''}, these watched items just hit your target price:\n\n${lines}\n\nSee your watchlist at ${env.SITE_URL}/\n\nYou're getting this because you set a target price on the Blythar Bazaar watchlist.`);
       } catch (e) { console.error('price alert email failed', uid, e); }
     }
   }
