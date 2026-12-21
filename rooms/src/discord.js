@@ -1,7 +1,7 @@
 // Discord bot integration ("Skeleton Merchant"). The bot polls a feed of
 // personal notifications (watchlist hits, craft alerts) and links Discord
 // accounts via short codes so it can DM users on the site.
-import { json, fail, readJson, randomId, rateLimited, ipHash } from './util.js';
+import { json, fail, readJson, randomId, rateLimited, ipHash, emailPref } from './util.js';
 
 const CODE_TTL = 15 * 60 * 1000;
 const FEED_KINDS = ['watch', 'craft'];
@@ -182,12 +182,16 @@ async function apiDiscordFeed(env, url) {
   if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
   const since = Date.now() - FEED_WINDOW;
   const { results } = await env.DB.prepare(
-    `SELECT n.id, n.kind, n.text, n.link, n.created_at, u.discord_id, u.display_name
+    `SELECT n.id, n.kind, n.text, n.link, n.created_at, u.discord_id, u.display_name, u.email_prefs
      FROM notifications n JOIN users u ON u.id = n.user_id
      WHERE n.kind IN (${FEED_KINDS.map(() => '?').join(',')}) AND n.created_at > ? AND u.discord_id IS NOT NULL
      ORDER BY n.created_at ASC LIMIT 50`
   ).bind(...FEED_KINDS, since).all();
-  return json({ events: results || [] });
+  // Watchlist alerts honor the player's Discord switch on /watchlist/settings.
+  const events = (results || [])
+    .filter((e) => e.kind !== 'watch' || emailPref(e.email_prefs, 'discord'))
+    .map(({ email_prefs, ...e }) => e);
+  return json({ events });
 }
 
 export async function discordRoutes(req, env, ctx, url, path) {

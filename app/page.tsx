@@ -7,8 +7,7 @@ import Loader from './components/Loader';
 import LoadError from './components/LoadError';
 import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
-import { loadWatch, saveWatch, syncWatchlist, type WatchEntry } from './lib/watchlist';
-import { playWatchDing, primeAudio } from './lib/ding';
+import { loadWatch, saveWatch, syncWatchlist, ackWatch, type WatchEntry } from './lib/watchlist';
 import { nameClass } from './lib/names';
 import { getVerifiedNames } from './lib/verifiedNames';
 import { getMe } from './lib/account';
@@ -78,9 +77,6 @@ export default function Home() {
   const [patchList, setPatchList] = useState<any[]>([]);
   const [watch, setWatch] = useState<WatchEntry[]>([]);
   const [watchPrices, setWatchPrices] = useState<Record<string, number>>({});
-  const [soundOn, setSoundOn] = useState(() => {
-    try { return localStorage.getItem('krisa_watch_sound') !== '0'; } catch { return true; }
-  });
   const [verified, setVerified] = useState<{ names: Set<string>; users: Map<string, string> }>({ names: new Set(), users: new Map() });
   useEffect(() => { getVerifiedNames().then(setVerified); }, []);
   const [, forceRender] = useState(0);
@@ -212,22 +208,6 @@ export default function Home() {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watch]);
-
-  // Chime once when a watched item newly drops to its target price.
-  const hitKeys = watch
-    .filter(w => {
-      const ask = watchPrices[watchKey(w)];
-      return w.target != null && ask != null && ask <= w.target;
-    })
-    .map(watchKey)
-    .join('|');
-  const hitRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const cur = new Set(hitKeys ? hitKeys.split('|') : []);
-    const fresh = [...cur].filter(k => !hitRef.current.has(k));
-    hitRef.current = cur;
-    if (fresh.length && soundOn) playWatchDing();
-  }, [hitKeys, soundOn]);
 
   const removeWatch = (key: string) => {
     const next = watch.filter(w => watchKey(w) !== key);
@@ -502,23 +482,12 @@ export default function Home() {
                 Watchlist
                 <span className="relative group cursor-help text-white/40 hover:text-white text-xs border border-white/30 rounded-full w-4 h-4 inline-flex items-center justify-center">?
                   <span className="absolute left-1/2 -translate-x-1/2 top-full mt-2 hidden group-hover:block bg-[#14181f] border border-white/20 rounded px-3 py-2 text-[11px] text-white/80 font-normal normal-case w-56 z-50 pointer-events-none">
-                    Track items from Item Check. The Watch button saves the item, rarity, and your rolled stats — the ask shown is the cheapest live listing matching at least those rolls. Set a target price; when a matching listing drops to it, the row flashes. Signed in, you also get an alert in the bell, by email and on Discord while you're away.
+                    Track items from Item Check. The Watch button saves the item, rarity, and your rolled stats — the ask shown is the cheapest live listing matching at least those rolls. Set a target price; when a matching listing drops to it, the row and the Home button flash and a soft bell repeats until you click the row. Signed in, you also get an alert in the bell, by email and on Discord while you're away.
                   </span>
                 </span>
               </h3>
               <span className="flex items-center gap-3">
-                <button
-                  onClick={() => {
-                    setSoundOn(v => {
-                      const nv = !v;
-                      try { localStorage.setItem('krisa_watch_sound', nv ? '1' : '0'); } catch { /* ignore */ }
-                      if (nv) primeAudio();
-                      return nv;
-                    });
-                  }}
-                  className={`text-xs px-2 py-1 rounded border ${soundOn ? 'border-yellow-400/50 text-yellow-300' : 'border-white/20 text-white/50'}`}
-                  title="Play a chime when a watched item hits its target price"
-                >{soundOn ? 'Sound on' : 'Sound off'}</button>
+                <Link href="/watchlist/settings" className="text-xs px-2 py-1 rounded border border-yellow-400/50 text-yellow-300 hover:bg-yellow-400/10" title="Email, Discord and sound alerts">Alert settings</Link>
                 <span className="text-white/40 text-xs">Add items from Item Check</span>
               </span>
             </div>
@@ -532,7 +501,7 @@ export default function Home() {
                   const ask = watchPrices[key];
                   const under = w.target != null && ask != null && ask <= w.target;
                   return (
-                    <div key={key} className={`flex items-center gap-3 rounded border px-3 py-2 ${under ? 'border-yellow-400/60 watch-hit' : 'bg-white/5 border-white/10'}`}>
+                    <div key={key} onClick={() => { if (under) ackWatch(key, ask); }} className={`flex items-center gap-3 rounded border px-3 py-2 ${under ? 'border-yellow-400/60 watch-hit cursor-pointer' : 'bg-white/5 border-white/10'}`} title={under ? 'Click to stop the alert sound for this price' : undefined}>
                       {under && <span className="text-yellow-300 font-black text-lg shrink-0" title="Target reached">!</span>}
                       {info?.icon_url && <img src={info.icon_url} className={`w-8 h-8 object-contain icon-halo icon-halo-${w.rarity}`} alt="" />}
                       <div className="min-w-0 flex-1">

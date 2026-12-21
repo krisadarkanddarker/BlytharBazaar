@@ -136,7 +136,7 @@ async function checkPriceAlerts(env) {
     const lines = hits.map((h) => `- ${h.name}${h.rarity ? ` (${h.rarity})` : ''}${h.rolls ? ` with ${h.rolls}` : ''}: ${h.price.toLocaleString()}g (target ${h.target.toLocaleString()}g)`).join('\n');
     const summary = `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit — best: ${hits[0].name} at ${hits[0].price.toLocaleString()}g.`;
     try { await notify(env, uid, 'watch', summary, `${env.SITE_URL}/`); } catch (e) { console.error('watchlist notify failed', uid, e); }
-    await discordPing(env, uid, `🔔 **Price alert** — ${hits.length === 1 ? 'a watched item is' : `${hits.length} watched items are`} at or under your target:\n${lines}\n${env.SITE_URL}/`);
+    if (emailPref(user.email_prefs, 'discord')) await discordPing(env, uid, `🔔 **Price alert** — ${hits.length === 1 ? 'a watched item is' : `${hits.length} watched items are`} at or under your target:\n${lines}\n${env.SITE_URL}/`);
     if (user.email && emailPref(user.email_prefs, 'alerts')) {
       try {
         await sendMail(env, user.email, `${hits.length} watchlist target${hits.length === 1 ? '' : 's'} hit`,

@@ -56,3 +56,48 @@ export function saveWatch(list: WatchEntry[]) {
   window.dispatchEvent(new Event('watchlist-changed'));
   getMe().then(me => { if (me) pushWatchlist(list); });
 }
+
+// ---- Alert state shared by the header, the watchlist panel and the rooms pages ----
+
+export const SOUND_KEY = 'krisa_watch_sound'; // '0' = sound off, anything else = on
+const ACK_KEY = 'krisa_watch_acked'; // watchKey -> price the player already clicked on
+export const HITS_KEY = 'krisa_watch_hits'; // latest hits, read by the rooms pages' Home link
+
+export const watchKey = (w: Pick<WatchEntry, 'itemId' | 'attrs'>) => `${w.itemId}|${JSON.stringify(w.attrs || {})}`;
+
+export function soundEnabled(): boolean {
+  try { return localStorage.getItem(SOUND_KEY) !== '0'; } catch { return true; }
+}
+
+export function setSoundEnabled(on: boolean) {
+  try { localStorage.setItem(SOUND_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+  window.dispatchEvent(new Event('watch-alerts-changed'));
+}
+
+function loadAcked(): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(ACK_KEY) || '{}') || {}; } catch { return {}; }
+}
+
+// A hit counts as seen once its row is clicked at that price; a lower price rings again.
+export function isAcked(key: string, price: number): boolean {
+  const p = loadAcked()[key];
+  return p != null && price >= p;
+}
+
+export function ackWatch(key: string, price: number | undefined) {
+  if (price == null) return;
+  const a = loadAcked();
+  if (a[key] != null && a[key] <= price) return;
+  a[key] = price;
+  try { localStorage.setItem(ACK_KEY, JSON.stringify(a)); } catch { /* ignore */ }
+  window.dispatchEvent(new Event('watch-alerts-changed'));
+}
+
+// Drop acknowledgements for entries whose price went back above target, so a
+// later drop rings again.
+export function pruneAcked(hitKeys: string[]) {
+  const a = loadAcked();
+  const keep: Record<string, number> = {};
+  for (const k of hitKeys) if (a[k] != null) keep[k] = a[k];
+  try { localStorage.setItem(ACK_KEY, JSON.stringify(keep)); } catch { /* ignore */ }
+}
