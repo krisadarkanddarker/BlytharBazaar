@@ -229,7 +229,7 @@ export function PinDetails({ marker, mode, family, floor, actions, onClose, onSh
               <li key={`${d.item_id || d.name}-${i}`} className="flex items-center gap-2 px-1.5 py-1">
                 {full && (d.icon_url ? <img src={d.icon_url} alt="" className="w-6 h-6 object-contain shrink-0" /> : <span className="w-6 h-6 shrink-0" />)}
                 {full && id ? (
-                  <a href={`/item-check?item=${encodeURIComponent(id)}`} className="flex-1 min-w-0 break-words hover:underline" style={{ color }}>{nm}</a>
+                  <a href={`/item-check?item=${encodeURIComponent(id)}${d.rarity ? `&rarity=${encodeURIComponent(d.rarity.toLowerCase())}` : ''}`} className="flex-1 min-w-0 break-words hover:underline" style={{ color }}>{nm}</a>
                 ) : (
                   <span className="flex-1 min-w-0 break-words" style={{ color }}>{nm}</span>
                 )}

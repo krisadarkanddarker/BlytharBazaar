@@ -246,6 +246,7 @@ export default function ItemCheck() {
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [noEstimate, setNoEstimate] = useState(false);
   const restored = useRef(false);
 
   // Load item archetypes (shared, cached catalog)
@@ -258,10 +259,21 @@ export default function ItemCheck() {
   useEffect(() => {
     if (restored.current || !itemOptions.length) return;
     const sp = new URLSearchParams(window.location.search);
-    const item = sp.get('item'), rar = sp.get('rarity');
-    if (item && itemOptions.some(o => o.value === item)) {
-      setSelected(item);
-      if (rar) setRarity(rar);
+    const rawItem = sp.get('item'), rar = sp.get('rarity');
+    let opt = rawItem ? itemOptions.find(o => o.value === rawItem) : undefined;
+    let resolvedRar = rar ? rar.toLowerCase() : rar;
+    if (!opt && rawItem) {
+      // Links may carry a full item_id with a rarity suffix (e.g. id.item.foo_4001) — retry on the archetype
+      const stripped = rawItem.replace(/_\d+$/, '');
+      opt = itemOptions.find(o => o.value === stripped);
+      if (opt && !resolvedRar) {
+        const suffix = rawItem.slice(stripped.length + 1);
+        resolvedRar = Object.keys(RARITY_CODES).find(k => String(RARITY_CODES[k]) === suffix) || null;
+      }
+    }
+    if (opt) {
+      setSelected(opt.value);
+      if (resolvedRar) setRarity(resolvedRar);
       for (const [k, v] of sp.entries()) {
         if (k === 'item' || k === 'rarity') continue;
         const n = parseFloat(v);
@@ -329,7 +341,7 @@ export default function ItemCheck() {
 
   // Load everything when item+rarity chosen
   useEffect(() => {
-    setVariants([]); setAvailAttrs([]); setHistory([]); setListings([]); setSources(null); setPriceCheck(null); setRolled([]); setChatMsgs([]); setError(null);
+    setVariants([]); setAvailAttrs([]); setHistory([]); setListings([]); setSources(null); setPriceCheck(null); setRolled([]); setChatMsgs([]); setError(null); setNoEstimate(false);
     if (!itemId || !selected) return;
     let cancelled = false;
     setLoading(true);
@@ -350,9 +362,13 @@ export default function ItemCheck() {
         // Price check (base, no rolls) — also gives available_attributes
         const pc = await fetch(`/api/ddb/v2/price-checks?item_id=${itemId}&locale=en`);
         const pcData = pc.ok ? await pc.json() : null;
-        if (!cancelled && pcData?.body) {
-          setAvailAttrs(pcData.body.available_attributes?.secondary || []);
-          setPriceCheck(pcData.body);
+        if (!cancelled) {
+          if (pcData?.body) {
+            setAvailAttrs(pcData.body.available_attributes?.secondary || []);
+            setPriceCheck(pcData.body);
+          } else {
+            setNoEstimate(true);
+          }
         }
 
         // Price history for THIS rarity variant — interval sized to the range
@@ -520,6 +536,11 @@ export default function ItemCheck() {
         {error && <LoadError compact message={error} onRetry={runCheck} />}
         {loading && <div className="text-center"><Loader size={40} /><p className="text-[#d4b45f] mt-2">Loading item data...</p></div>}
         {!selected && <div className="bb-panel rounded-2xl p-12 shadow-2xl text-center"><p className="text-white/50">Select an item and rarity</p></div>}
+        {noEstimate && !loading && selected && !priceCheck && (
+          <div className="bb-panel rounded-2xl p-6 mb-6 shadow-2xl text-center">
+            <p className="text-white/60 text-sm">No market estimate for this item at this rarity — likely too few comparable sales. Listings, history, and trade chat below may still help price it.</p>
+          </div>
+        )}
 
         {/* ============ PRICE CHECK RESULTS ============ */}
         {priceCheck && !loading && (() => {
