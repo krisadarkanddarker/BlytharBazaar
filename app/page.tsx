@@ -7,7 +7,7 @@ import Loader from './components/Loader';
 import LoadError from './components/LoadError';
 import { TERMS, TERM_REGEX, TERM_CLASS } from './lib/chatTerms';
 import { getCachedItem, fetchItem, subscribeCache } from './lib/itemCache';
-import { loadWatch, saveWatch, syncWatchlist, ackWatch, type WatchEntry } from './lib/watchlist';
+import { loadWatch, saveWatch, syncWatchlist, ackWatch, atTarget, type WatchEntry } from './lib/watchlist';
 import { nameClass } from './lib/names';
 import { getVerifiedNames } from './lib/verifiedNames';
 import { getMe } from './lib/account';
@@ -499,9 +499,10 @@ export default function Home() {
                   const key = watchKey(w);
                   const info = getCachedItem(w.itemId);
                   const ask = watchPrices[key];
-                  const under = w.target != null && ask != null && ask <= w.target;
+                  const under = atTarget(w, ask);
+                  const over = w.dir === 'over';
                   return (
-                    <div key={key} onClick={() => { if (under) ackWatch(key, ask); }} className={`flex items-center gap-3 rounded border px-3 py-2 ${under ? 'border-yellow-400/60 watch-hit cursor-pointer' : 'bg-white/5 border-white/10'}`} title={under ? 'Click to stop the alert sound for this price' : undefined}>
+                    <div key={key} onClick={() => { if (under) ackWatch(key, ask, over); }} className={`flex items-center gap-3 rounded border px-3 py-2 ${under ? 'border-yellow-400/60 watch-hit cursor-pointer' : 'bg-white/5 border-white/10'}`} title={under ? 'Click to stop the alert sound for this price' : undefined}>
                       {under && <span className="text-yellow-300 font-black text-lg shrink-0" title="Target reached">!</span>}
                       {info?.icon_url && <img src={info.icon_url} className={`w-8 h-8 object-contain icon-halo icon-halo-${w.rarity}`} alt="" />}
                       <div className="min-w-0 flex-1">
@@ -513,6 +514,17 @@ export default function Home() {
                         )}
                         <p className="text-white/50 text-xs capitalize flex items-center gap-1">
                           {w.rarity} ·
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const next = watch.map(x => watchKey(x) === key ? { ...x, dir: (over ? 'under' : 'over') as WatchEntry['dir'] } : x);
+                              saveWatch(next); setWatch(next);
+                            }}
+                            className="px-1.5 py-0 rounded border border-white/25 text-white/80 text-[11px] normal-case hover:bg-white/10"
+                            title={over ? 'Alerts when the price is at or over your target. Tap for under.' : 'Alerts when the price is at or under your target. Tap for over.'}
+                            aria-label={over ? 'Alert when over target, tap to switch to under' : 'Alert when under target, tap to switch to over'}
+                          >{over ? 'Over' : 'Under'}</button>
                           <input
                             key={`${key}:${w.target ?? ''}`}
                             type="number"

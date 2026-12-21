@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { getMe, peekMe } from '../lib/account';
 import { nameClass } from '../lib/names';
-import { loadWatch, watchKey, isAcked, pruneAcked, soundEnabled, HITS_KEY } from '../lib/watchlist';
+import { loadWatch, watchKey, isAcked, pruneAcked, soundEnabled, atTarget, HITS_KEY } from '../lib/watchlist';
 import { primeAudio, playWatchDing } from '../lib/ding';
 
 const BELL_EVERY_MS = 20000; // soft repeat until the hit row is clicked
@@ -29,7 +29,7 @@ const ACCOUNT_URL = '/rooms/account';
 
 export default function Header() {
   const pathname = usePathname();
-  const [hits, setHits] = useState<{ key: string; price: number }[]>([]);
+  const [hits, setHits] = useState<{ key: string; price: number; over: boolean }[]>([]);
   const [ackTick, setAckTick] = useState(0);
   const hasAlert = hits.length > 0;
   const [unread, setUnread] = useState(0);
@@ -88,7 +88,7 @@ export default function Header() {
     const check = async () => {
       if (document.hidden) return;
       try {
-        const found: { key: string; price: number }[] = [];
+        const found: { key: string; price: number; over: boolean }[] = [];
         for (const w of loadWatch()) {
           if (w.target == null) continue;
           // The market API only supports exact-match attribute filters, so we
@@ -105,7 +105,7 @@ export default function Header() {
               Object.keys(attrs).some(k => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
           });
           const p = match?.price;
-          if (p != null && p <= w.target) found.push({ key: watchKey(w), price: p });
+          if (atTarget(w, p)) found.push({ key: watchKey(w), price: p, over: w.dir === 'over' });
         }
         if (cancelled) return;
         pruneAcked(found.map(f => f.key));
@@ -129,7 +129,7 @@ export default function Header() {
     return () => document.removeEventListener('pointerdown', prime);
   }, []);
 
-  const ringing = hits.some(h => !isAcked(h.key, h.price));
+  const ringing = hits.some(h => !isAcked(h.key, h.price, h.over));
   useEffect(() => {
     if (!ringing || !soundEnabled()) return;
     playWatchDing();
