@@ -5,8 +5,10 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { getMe, peekMe } from '../lib/account';
 import { nameClass } from '../lib/names';
+import { loadWatch, watchKey, isAcked, pruneAcked, soundEnabled, atTarget, HITS_KEY } from '../lib/watchlist';
+import { primeAudio, playWatchDing } from '../lib/ding';
 
-const WATCH_KEY = 'krisa_watchlist';
+const BELL_EVERY_MS = 20000; // soft repeat until the hit row is clicked
 const NAV: { path: string; label: string; beta?: boolean }[] = [
   { path: '/market', label: 'Live Market' },
   { path: '/trade-chat', label: 'Live Trade Chat' },
@@ -27,7 +29,9 @@ const ACCOUNT_URL = '/rooms/account';
 
 export default function Header() {
   const pathname = usePathname();
-  const [hasAlert, setHasAlert] = useState(false);
+  const [hits, setHits] = useState<{ key: string; price: number; over: boolean }[]>([]);
+  const [ackTick, setAckTick] = useState(0);
+  const hasAlert = hits.length > 0;
   const [unread, setUnread] = useState(0);
   // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
   const [me, setMe] = useState<any>(() => peekMe());
@@ -77,15 +81,15 @@ export default function Header() {
     location.href = '/';
   };
 
-  // Poll watchlist targets — flash the Home link when any entry hits its target
+  // Poll watchlist targets: the Home link flashes while any entry is at its
+  // target, and a soft bell repeats until that row is clicked on the home page.
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
       if (document.hidden) return;
       try {
-        const watch: any[] = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]');
-        let hit = false;
-        for (const w of watch) {
+        const found: { key: string; price: number; over: boolean }[] = [];
+        for (const w of loadWatch()) {
           if (w.target == null) continue;
           // The market API only supports exact-match attribute filters, so we
           // pull the cheapest listings and match rolled stats client-side —
@@ -101,17 +105,37 @@ export default function Header() {
               Object.keys(attrs).some(k => (k === slug || k.endsWith('_' + slug)) && (attrs[k] ?? -Infinity) >= val));
           });
           const p = match?.price;
-          if (p != null && p <= w.target) { hit = true; break; }
+          if (atTarget(w, p)) found.push({ key: watchKey(w), price: p, over: w.dir === 'over' });
         }
-        if (!cancelled) setHasAlert(hit);
+        if (cancelled) return;
+        pruneAcked(found.map(f => f.key));
+        try { localStorage.setItem(HITS_KEY, JSON.stringify({ at: Date.now(), hits: found })); } catch { /* ignore */ }
+        setHits(found);
       } catch { /* ignore */ }
     };
     check();
     const t = setInterval(check, 60000);
     const onChange = () => check();
+    const onAck = () => setAckTick(n => n + 1);
     window.addEventListener('watchlist-changed', onChange);
-    return () => { cancelled = true; clearInterval(t); window.removeEventListener('watchlist-changed', onChange); };
+    window.addEventListener('watch-alerts-changed', onAck);
+    return () => { cancelled = true; clearInterval(t); window.removeEventListener('watchlist-changed', onChange); window.removeEventListener('watch-alerts-changed', onAck); };
   }, []);
+
+  // Browsers only play sound after the page has been tapped or clicked once.
+  useEffect(() => {
+    const prime = () => primeAudio();
+    document.addEventListener('pointerdown', prime, { once: true });
+    return () => document.removeEventListener('pointerdown', prime);
+  }, []);
+
+  const ringing = hits.some(h => !isAcked(h.key, h.price, h.over));
+  useEffect(() => {
+    if (!ringing || !soundEnabled()) return;
+    playWatchDing();
+    const t = setInterval(() => { if (!document.hidden && soundEnabled()) playWatchDing(); }, BELL_EVERY_MS);
+    return () => clearInterval(t);
+  }, [ringing, ackTick]);
 
   const linkClass = (path: string) =>
     `px-3 sm:px-4 py-2 rounded-md transition-colors whitespace-nowrap text-base sm:text-lg ${pathname === path ? 'text-[#e6c65a] font-semibold bg-white/5' : 'text-white/70 hover:text-[#e6c65a] hover:bg-white/5'}`;
@@ -124,9 +148,9 @@ export default function Header() {
       <div className="rounded-xl bg-[#07110c]/90 border border-[#e6c65a]/20">
         {/* Top row: brand + friends + account — wraps/squishes on small screens */}
         <div className="flex items-center justify-between flex-wrap gap-x-3 gap-y-1 px-4 sm:px-5 py-2 min-h-[60px]">
-          <Link href="/" className={`flex items-center gap-3 text-[#e6c65a] font-bold text-2xl sm:text-3xl tracking-wide ${hasAlert ? 'watch-hit rounded px-1' : ''}`} style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }} title={hasAlert ? 'A watchlist target was hit' : undefined}>
+          <Link href="/" className="flex items-center gap-3 text-[#e6c65a] font-bold text-2xl sm:text-3xl tracking-wide" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif" }}>
             <img src="/logo.png" alt="" className="w-12 h-12 object-contain" />
-            Blythar Bazaar{hasAlert ? ' !' : ''}
+            Blythar Bazaar
           </Link>
 
           <div className="flex items-center gap-1 flex-wrap justify-end">
@@ -177,6 +201,12 @@ export default function Header() {
 
         {/* Section links row — always visible; wraps onto extra lines on phones so every link shows */}
         <div className="flex flex-wrap md:flex-nowrap items-center gap-x-1 gap-y-0.5 px-3 sm:px-4 pb-2.5 min-h-[44px] md:overflow-x-auto">
+          <Link
+            href="/"
+            className={`${linkClass('/')} ${hasAlert ? 'watch-hit text-[#e6c65a]' : ''}`}
+            title={hasAlert ? 'A watched item is at your target price' : 'Home'}
+            aria-label={hasAlert ? 'Home, a watched item is at your target price' : 'Home'}
+          >Home{hasAlert ? ' !' : ''}</Link>
           {NAV.map((n) => (
             <Link key={n.path} href={n.path} className={linkClass(n.path)}>
               {n.label}

@@ -45,6 +45,7 @@ label.inline{flex-direction:row;align-items:center;gap:8px}
 .card:hover{transform:translateY(-2px);box-shadow:0 10px 28px rgba(0,0,0,.4)}
 .card.full{opacity:.72}
 .card.flash{outline:2px solid var(--c);outline-offset:3px}
+@keyframes rbWatch{0%,100%{box-shadow:0 0 0 0 rgba(250,204,21,0);background:rgba(250,204,21,.08)}50%{box-shadow:0 0 12px 2px rgba(250,204,21,.5);background:rgba(250,204,21,.18)}}.nav a.watchhit{color:#e6c65a;animation:rbWatch 1.2s ease-in-out infinite}
 @keyframes rbRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 .card.rise{animation:rbRise .35s ease both}
 main{animation:rbRise .3s ease both}
@@ -135,7 +136,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)
 <button type="button" data-signout>Sign out</button>
 </div></span></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none">About</a><a class="acctbtn" href="${b}/account" style="text-decoration:none">Sign in</a></span>`}</div>
 <nav class="nav" aria-label="Main">
-<a href="${esc(site)}/">Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
+<a href="${esc(site)}/" data-homelink>Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
 <a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
 </nav></header>
@@ -169,6 +170,8 @@ function mmss(ms){const s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)
 function failBox(msg){return '<div class="panel" style="text-align:center;padding:32px 20px;display:flex;flex-direction:column;align-items:center;gap:8px"><div style="font-size:36px" aria-hidden="true">⚔️</div><p style="margin:0;color:#f3ead2">'+h(msg||'Something failed to load.')+'</p><p class="muted small" style="margin:0">The trail went cold — try again, or come back in a moment.</p><button class="btn" type="button" data-retry>Try again</button></div>';}
 function showFail(el,msg,fn){if(!el)return;el.innerHTML=failBox(msg);const b=el.querySelector('[data-retry]');if(b)b.addEventListener('click',()=>{el.innerHTML='<p class="muted">Loading…</p>';fn();});}
 function bot(el){return new Promise((res)=>{const go=()=>{if(!window.turnstile)return setTimeout(go,200);el.innerHTML='';const id=turnstile.render(el,{sitekey:RB.siteKey,theme:'dark',callback:()=>{}});res(()=>turnstile.getResponse(id)||'');};go();});}
+// Home link flashes while a watched item is at its target (hits saved by the main site's header).
+(function(){function upd(){var a=document.querySelector('[data-homelink]');if(!a)return;var on=false;try{var d=JSON.parse(localStorage.getItem('krisa_watch_hits')||'null');on=!!(d&&d.hits&&d.hits.length&&Date.now()-d.at<15*60*1000);}catch(e){}a.classList.toggle('watchhit',on);a.textContent=on?'Home !':'Home';a.title=on?'A watched item is at your target price':'';}upd();window.addEventListener('storage',upd);setInterval(upd,60000);})();
 // Account dropdown in the header.
 document.addEventListener('click',function(e){var btn=e.target.closest('[data-acct]');var menu=document.querySelector('[data-acctmenu]');
 if(btn){e.stopPropagation();if(menu)menu.hidden=!menu.hidden;return;}
