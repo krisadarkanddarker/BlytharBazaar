@@ -50,7 +50,13 @@ export function parseCookies(req) {
   const out = {};
   for (const part of (req.headers.get('cookie') || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    // One badly encoded cookie (from any script on the domain) must not take
+    // the whole room board down for that browser: keep it raw instead.
+    const raw = part.slice(i + 1).trim();
+    let v = raw;
+    try { v = decodeURIComponent(raw); } catch { /* keep raw */ }
+    out[part.slice(0, i).trim()] = v;
   }
   return out;
 }
