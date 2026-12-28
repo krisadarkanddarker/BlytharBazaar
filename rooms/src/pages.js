@@ -99,6 +99,8 @@ h1,h2,h3{overflow-wrap:anywhere}
 .ligae{background:linear-gradient(90deg,#38bdf8,#22d3ee 45%,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:600}
 @media (max-width:600px){h1{font-size:40px}.wrap{padding:20px 14px 48px}}
 @media (max-width:760px){.nav{flex-wrap:wrap;gap:6px 16px;overflow:visible}.nav a[aria-current]{padding-bottom:2px}}
+.navtoggle{display:none;align-items:center;-webkit-tap-highlight-color:transparent;gap:6px;padding:8px 12px;border:1px solid rgba(232,197,90,.3);border-radius:8px;background:transparent;color:rgba(255,255,255,.8);font:inherit;font-size:16px;cursor:pointer}.navtoggle[aria-expanded=true]{color:#e6c65a;background:rgba(255,255,255,.05)}.navtoggle.watchhit{color:#e6c65a;animation:rbWatch 1.2s ease-in-out infinite}
+@media (max-width:760px){.navtoggle{display:inline-flex}.top:not(.navopen) .nav{display:none}.top.navopen .nav{display:grid;grid-template-columns:1fr 1fr;gap:2px}}
 .panel,aside,section{min-width:0}
 select,input,textarea{max-width:100%;min-width:0}
 @media (max-width:760px){select,input[type=text],input[type=number],input[type=email],input[type=url],input[type=search],textarea{font-size:16px}}
@@ -134,8 +136,8 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)
 <a href="${b}/account">Edit Page</a>
 <a href="${b}/characters">Verified Characters</a>
 <button type="button" data-signout>Sign out</button>
-</div></span></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none">About</a><a class="acctbtn" href="${b}/account" style="text-decoration:none">Sign in</a></span>`}</div>
-<nav class="nav" aria-label="Main">
+</div></span><button class="navtoggle" type="button" data-navtoggle aria-expanded="false" aria-controls="bb-nav"><span aria-hidden="true">☰</span> Menu</button></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none">About</a><a class="acctbtn" href="${b}/account" style="text-decoration:none">Sign in</a><button class="navtoggle" type="button" data-navtoggle aria-expanded="false" aria-controls="bb-nav"><span aria-hidden="true">☰</span> Menu</button></span>`}</div>
+<nav class="nav" id="bb-nav" aria-label="Main">
 <a href="${esc(site)}/" data-homelink>Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
 <a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
@@ -171,7 +173,9 @@ function failBox(msg){return '<div class="panel" style="text-align:center;paddin
 function showFail(el,msg,fn){if(!el)return;el.innerHTML=failBox(msg);const b=el.querySelector('[data-retry]');if(b)b.addEventListener('click',()=>{el.innerHTML='<p class="muted">Loading…</p>';fn();});}
 function bot(el){return new Promise((res)=>{const go=()=>{if(!window.turnstile)return setTimeout(go,200);el.innerHTML='';const id=turnstile.render(el,{sitekey:RB.siteKey,theme:'dark',callback:()=>{}});res(()=>turnstile.getResponse(id)||'');};go();});}
 // Home link flashes while a watched item is at its target (hits saved by the main site's header).
-(function(){function upd(){var a=document.querySelector('[data-homelink]');if(!a)return;var on=false;try{var d=JSON.parse(localStorage.getItem('krisa_watch_hits')||'null');on=!!(d&&d.hits&&d.hits.length&&Date.now()-d.at<15*60*1000);}catch(e){}a.classList.toggle('watchhit',on);a.textContent=on?'Home !':'Home';a.title=on?'A watched item is at your target price':'';}upd();window.addEventListener('storage',upd);setInterval(upd,60000);})();
+(function(){function upd(){var a=document.querySelector('[data-homelink]');if(!a)return;var on=false;try{var d=JSON.parse(localStorage.getItem('krisa_watch_hits')||'null');on=!!(d&&d.hits&&d.hits.length&&Date.now()-d.at<15*60*1000);}catch(e){}a.classList.toggle('watchhit',on);a.textContent=on?'Home !':'Home';a.title=on?'A watched item is at your target price':'';var t=document.querySelector('[data-navtoggle]');if(t)t.classList.toggle('watchhit',on);}upd();window.addEventListener('storage',upd);setInterval(upd,60000);})();
+// Phones: the section links fold behind the Menu button.
+(function(){var t=document.querySelector('[data-navtoggle]');var top=document.querySelector('header.top');if(!t||!top)return;t.addEventListener('click',function(){var open=top.classList.toggle('navopen');t.setAttribute('aria-expanded',open?'true':'false');});})();
 // Account dropdown in the header.
 document.addEventListener('click',function(e){var btn=e.target.closest('[data-acct]');var menu=document.querySelector('[data-acctmenu]');
 if(btn){e.stopPropagation();if(menu)menu.hidden=!menu.hidden;return;}
