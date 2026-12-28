@@ -44,6 +44,7 @@ async function apiFriendsGet(env, ctx) {
 async function apiFriendRequest(req, env, ctx) {
   needUser(ctx);
   const b = await readJson(req);
+  if (await rateLimited(env, 'u:' + ctx.user.id, 'friendreq', FRIEND_REQUESTS_PER_HOUR, HOUR)) throw new UserError('Too many friend requests. Try again later.', 429);
   const name = cleanName(b.name, 'Player name');
   const target = await env.DB.prepare(`SELECT id, display_name FROM users WHERE lower(display_name) = lower(?) AND id != ?`).bind(name, ctx.user.id).first();
   if (!target) throw new UserError(`No player named "${name}". Check the spelling — it's their display name.`);
@@ -206,6 +207,10 @@ async function apiMessagesPost(req, env, ctx, otherId) {
 // in-game classes.
 const PRESET_TAGS = ['Squire', 'Normals', 'High Roller', 'Arena', 'Bard', 'Cleric', 'Fighter', 'Rogue', 'Ranger', 'Warlock', 'Wizard'];
 const PRESET_GAMEMODES = ['Normals', 'High Roller', 'Arena'];
+const HOUR = 60 * 60 * 1000, DAY = 24 * HOUR;
+// Per-account caps so one account can't flood the kits list or the database.
+const KIT_PUBLISH_PER_HOUR = 10, KIT_PUBLISH_PER_DAY = 30, KIT_UPDATE_PER_HOUR = 60;
+const FRIEND_REQUESTS_PER_HOUR = 30;
 
 function cleanTags(input) {
   if (!Array.isArray(input)) return [];
@@ -298,6 +303,10 @@ async function apiKitGet(env, ctx, id) {
 async function apiKitPublish(req, env, ctx) {
   needUser(ctx);
   const b = await readJson(req);
+  const who = 'u:' + ctx.user.id;
+  if (await rateLimited(env, who, 'kitpub', KIT_PUBLISH_PER_HOUR, HOUR) || await rateLimited(env, who, 'kitpubday', KIT_PUBLISH_PER_DAY, DAY)) {
+    throw new UserError('You have published a lot of kits recently. Try again later.', 429);
+  }
   const name = cleanText(b.name, { max: 60, field: 'Kit name' });
   const description = cleanText(b.description, { max: 500, field: 'Description', allowEmpty: true }) || null;
   const payload = String(b.payload || '');
@@ -349,6 +358,7 @@ async function apiKitDelete(env, ctx, id) {
 async function apiKitUpdate(req, env, ctx, id) {
   needUser(ctx);
   const b = await readJson(req);
+  if (await rateLimited(env, 'u:' + ctx.user.id, 'kitupd', KIT_UPDATE_PER_HOUR, HOUR)) throw new UserError('Slow down a little before saving more kit changes.', 429);
   const name = cleanText(b.name, { max: 60, field: 'Kit name' });
   const description = cleanText(b.description, { max: 500, field: 'Description', allowEmpty: true }) || null;
   const payload = String(b.payload || '');

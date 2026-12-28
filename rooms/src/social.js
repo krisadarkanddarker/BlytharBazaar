@@ -10,6 +10,7 @@ const REPORT_TYPES = ['Harassment', 'Cheating or exploits', 'Spam', 'Inappropria
 const MAX_EVIDENCE = 4;
 const MAX_EVIDENCE_FILE = 15 * 1024 * 1024; // KV value limit is 25 MiB; stay well under
 const MAX_AVATAR = 2 * 1024 * 1024;
+const EVIDENCE_REPORTS_PER_DAY = 5; // reports with files, per account
 const REVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 function needUser(ctx) { if (!ctx.user) throw new UserError('Sign in first.', 401); }
@@ -250,6 +251,11 @@ async function apiReport(req, env, ctx) {
   if (await rateLimited(env, ip, 'report', 20, 60 * 60 * 1000)) throw new UserError('Too many reports. Try again later.', 429);
   const len = Number(req.headers.get('content-length') || 0);
   if (len > MAX_EVIDENCE * MAX_EVIDENCE_FILE + 256 * 1024) throw new UserError('That is too much evidence. Each file can be up to 15 MB.', 413);
+  // Evidence files are stored for admins, so only signed-in players can attach
+  // them, and only a few reports with files per account per day. Guests can
+  // still send a written report. A guest body this big can only be files, so
+  // refuse it before reading it.
+  if (!ctx.user && len > 256 * 1024) throw new UserError('Sign in to attach evidence files. You can still send the report without them.', 401);
   let form;
   try { form = await req.formData(); } catch { throw new UserError('Upload failed. Please try again.'); }
   const type = String(form.get('type') || '');
@@ -263,6 +269,12 @@ async function apiReport(req, env, ctx) {
   const targetName = cleanText(form.get('targetName'), { max: 40, field: 'Name', allowEmpty: true }) || null;
   const files = form.getAll('evidence').filter((f) => f && typeof f !== 'string');
   if (files.length > MAX_EVIDENCE) throw new UserError(`Up to ${MAX_EVIDENCE} evidence files.`);
+  if (files.length) {
+    if (!ctx.user) throw new UserError('Sign in to attach evidence files. You can still send the report without them.', 401);
+    if (await rateLimited(env, 'u:' + ctx.user.id, 'evidence', EVIDENCE_REPORTS_PER_DAY, 24 * 60 * 60 * 1000)) {
+      throw new UserError(`You can attach evidence to ${EVIDENCE_REPORTS_PER_DAY} reports a day. Send this one without files, or try again tomorrow.`, 429);
+    }
+  }
 
   const id = randomId(12);
   const evidence = [];
