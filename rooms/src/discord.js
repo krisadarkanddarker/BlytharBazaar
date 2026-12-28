@@ -3,6 +3,18 @@
 // accounts via short codes so it can DM users on the site.
 import { json, fail, readJson, randomId, rateLimited, ipHash, emailPref } from './util.js';
 
+// Bot-only endpoints share one secret (DISCORD_FEED_KEY). The bot can send it
+// as ?key=… (what it does today) or in an x-bot-key header. Compared in
+// constant time so the key can't be guessed one character at a time.
+function botKeyOk(req, env, url) {
+  const want = env.DISCORD_FEED_KEY || '';
+  const got = req.headers.get('x-bot-key') || url.searchParams.get('key') || '';
+  if (!want || got.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return diff === 0;
+}
+
 const CODE_TTL = 15 * 60 * 1000;
 const FEED_KINDS = ['watch', 'craft'];
 const FEED_WINDOW = 2 * 3600 * 1000;
@@ -20,9 +32,12 @@ async function apiDiscordCode(env, ctx) {
   return json({ code, expires_in: CODE_TTL / 1000 });
 }
 
-// POST /api/discord/link — the bot calls this after /link <code>.
+// POST /api/discord/link?key=… — the bot calls this after /link <code>.
 // Body: { code, discord_id, discord_name }
-async function apiDiscordLink(req, env) {
+// Bot-only: discord_id is taken on the bot's word, so without the key anyone
+// could attach someone else's Discord account to their own site account.
+async function apiDiscordLink(req, env, url) {
+  if (!botKeyOk(req, env, url)) return fail('Not found.', 404);
   const ip = await ipHash(req, env);
   if (await rateLimited(env, ip, 'dcblink', 10, 60 * 1000)) return fail('Too many attempts. Try again in a minute.', 429);
   const b = await readJson(req);
@@ -43,8 +58,7 @@ async function apiDiscordLink(req, env) {
 // POST /api/discord/announce?key=… — bot pushes a Discord announcement
 // (shared-secret auth, same key as the feed).
 async function apiDiscordAnnounce(req, env, url) {
-  const key = url.searchParams.get('key') || '';
-  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  if (!botKeyOk(req, env, url)) return fail('Not found.', 404);
   const b = await readJson(req);
   const discordId = String(b.id || '');
   const content = String(b.content || '').trim().slice(0, 1500);
@@ -86,8 +100,7 @@ const TRADE_STATUSES = ['open', 'sold', 'cancelled', 'removed'];
 // POST /api/discord/trade?key=… — bot pushes/updates a WTS or WTB listing.
 // Body: { id, kind, discord_id, author, item, rarity, price, description, status, created_at }
 async function apiDiscordTrade(req, env, url) {
-  const key = url.searchParams.get('key') || '';
-  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  if (!botKeyOk(req, env, url)) return fail('Not found.', 404);
   const b = await readJson(req);
   const id = String(b.id || '').slice(0, 64);
   const status = String(b.status || 'open');
@@ -135,8 +148,7 @@ async function apiDiscordTrades(env) {
 // POST /api/discord/rep?key=… — bot pushes trade reputation scores.
 // Body: { entries: { discord_id: { rep, votes } } }
 async function apiDiscordRep(req, env, url) {
-  const key = url.searchParams.get('key') || '';
-  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  if (!botKeyOk(req, env, url)) return fail('Not found.', 404);
   const b = await readJson(req);
   const entries = b.entries && typeof b.entries === 'object' ? b.entries : {};
   const now = Date.now();
@@ -154,8 +166,7 @@ async function apiDiscordRep(req, env, url) {
 // POST /api/discord/verify?key=… — bot checks if a Discord user is linked to
 // a site account. Body: { discord_id } → { linked, name }
 async function apiDiscordVerify(req, env, url) {
-  const key = url.searchParams.get('key') || '';
-  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+  if (!botKeyOk(req, env, url)) return fail('Not found.', 404);
   const b = await readJson(req);
   const discordId = String(b.discord_id || '');
   if (!/^\d{5,25}$/.test(discordId)) return fail('Invalid Discord id.', 400);
@@ -165,9 +176,8 @@ async function apiDiscordVerify(req, env, url) {
 
 // GET /api/discord/linked?key=… — bot sweep: all linked discord_ids + display
 // names, so it can verify members who linked without running /verify.
-async function apiDiscordLinked(env, url) {
-  const key = url.searchParams.get('key') || '';
-  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+async function apiDiscordLinked(req, env, url) {
+  if (!botKeyOk(req, env, url)) return fail('Not found.', 404);
   const { results } = await env.DB.prepare(
     'SELECT discord_id AS id, display_name AS name FROM users WHERE discord_id IS NOT NULL LIMIT 2000'
   ).all();
@@ -177,9 +187,8 @@ async function apiDiscordLinked(env, url) {
 // GET /api/discord/feed?key=… — bot-only poll of recent personal alerts.
 // Returns notifications for users who linked Discord, with discord_id so the
 // bot can DM them. Shared-secret auth via DISCORD_FEED_KEY.
-async function apiDiscordFeed(env, url) {
-  const key = url.searchParams.get('key') || '';
-  if (!env.DISCORD_FEED_KEY || key !== env.DISCORD_FEED_KEY) return fail('Not found.', 404);
+async function apiDiscordFeed(req, env, url) {
+  if (!botKeyOk(req, env, url)) return fail('Not found.', 404);
   const since = Date.now() - FEED_WINDOW;
   const { results } = await env.DB.prepare(
     `SELECT n.id, n.kind, n.text, n.link, n.created_at, u.discord_id, u.display_name, u.email_prefs
@@ -198,14 +207,14 @@ export async function discordRoutes(req, env, ctx, url, path) {
   const m = req.method;
   let p;
   if (path === '/api/me/discord/code' && m === 'POST') return apiDiscordCode(env, ctx);
-  if (path === '/api/discord/link' && m === 'POST') return apiDiscordLink(req, env);
-  if (path === '/api/discord/feed' && m === 'GET') return apiDiscordFeed(env, url);
+  if (path === '/api/discord/link' && m === 'POST') return apiDiscordLink(req, env, url);
+  if (path === '/api/discord/feed' && m === 'GET') return apiDiscordFeed(req, env, url);
   if (path === '/api/discord/announce' && m === 'POST') return apiDiscordAnnounce(req, env, url);
   if (path === '/api/discord/trade' && m === 'POST') return apiDiscordTrade(req, env, url);
   if (path === '/api/discord/trades' && m === 'GET') return apiDiscordTrades(env);
   if (path === '/api/discord/rep' && m === 'POST') return apiDiscordRep(req, env, url);
   if (path === '/api/discord/verify' && m === 'POST') return apiDiscordVerify(req, env, url);
-  if (path === '/api/discord/linked' && m === 'GET') return apiDiscordLinked(env, url);
+  if (path === '/api/discord/linked' && m === 'GET') return apiDiscordLinked(req, env, url);
   if (path === '/api/discord/announcements' && m === 'GET') return apiDiscordAnnouncements(env, ctx);
   if (path === '/api/discord/announcements/delete' && m === 'POST') return apiDiscordAnnouncementDelete(req, env, ctx);
   if ((p = path.match(/^\/api\/discord\/unlink$/)) && m === 'POST') {
