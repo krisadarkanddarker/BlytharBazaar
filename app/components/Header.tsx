@@ -38,6 +38,9 @@ export default function Header() {
   // Tap-to-open for the account menu: phones have no hover, and iOS doesn't focus a tapped button.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Phones: the section links fold behind a Menu button so they don't fill the top of every page.
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); }, [pathname]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -195,12 +198,28 @@ export default function Header() {
                 <a href={ACCOUNT_URL} className="px-3 py-2 rounded-md text-white/70 hover:text-[#e6c65a] text-base sm:text-lg transition-colors">Sign in</a>
               )
             )}
+            {/* Phones only: opens the section links below */}
+            <button
+              type="button"
+              className={`md:hidden flex items-center gap-2 px-3 py-2 rounded-md border border-[#e6c65a]/30 text-base transition-colors ${navOpen ? 'text-[#e6c65a] bg-white/5' : 'text-white/80 hover:text-[#e6c65a]'} ${hasAlert && !navOpen ? 'watch-hit text-[#e6c65a]' : ''}`}
+              aria-expanded={navOpen}
+              aria-controls="bb-section-links"
+              aria-label={hasAlert ? 'Menu, a watched item is at your target price' : 'Menu'}
+              onClick={() => setNavOpen(o => !o)}
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                {navOpen
+                  ? <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
+                  : <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M4 12h16M4 17h16" />}
+              </svg>
+              Menu{hasAlert && !navOpen ? ' !' : ''}
+            </button>
           </div>
 
         </div>
 
-        {/* Section links row — always visible; wraps onto extra lines on phones so every link shows */}
-        <div className="flex flex-wrap md:flex-nowrap items-center gap-x-1 gap-y-0.5 px-3 sm:px-4 pb-2.5 min-h-[44px] md:overflow-x-auto">
+        {/* Section links row — one line on wider screens; on phones a two-column list behind the Menu button */}
+        <div id="bb-section-links" className={`${navOpen ? 'grid' : 'hidden'} grid-cols-2 md:flex md:flex-nowrap md:items-center gap-x-1 gap-y-0.5 px-3 sm:px-4 pb-2.5 md:min-h-[44px] md:overflow-x-auto`}>
           <Link
             href="/"
             className={`${linkClass('/')} ${hasAlert ? 'watch-hit text-[#e6c65a]' : ''}`}

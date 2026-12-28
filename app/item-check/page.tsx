@@ -565,6 +565,15 @@ export default function ItemCheck() {
             ...(priceCheck.similar_listings || []).map((s: any) => ({ ...s, kind: 'Live', time: s.listed_at })),
           ].filter(s => { if (seenIds.has(s.listing_id)) return false; seenIds.add(s.listing_id); return true; })
            .sort((a, b) => (b.similarity || 0) - (a.similarity || 0));
+          // DarkerDB's lowest_ask is where its price bunch starts, not the cheapest ask, so a much
+          // cheaper live copy could sit right below a higher "floor". Show the cheapest live listing
+          // among the closest copies instead (within 10 points of the best match).
+          const liveClose = (priceCheck.similar_listings || []).filter((s: any) => typeof s.price === 'number');
+          const bestLive = liveClose.reduce((m: number, s: any) => Math.max(m, s.similarity || 0), 0);
+          const closePrices = liveClose.filter((s: any) => (s.similarity || 0) >= bestLive - 10).map((s: any) => s.price);
+          const cheapestClose: number | undefined = closePrices.length ? Math.min(...closePrices) : undefined;
+          // With no rolls picked there is nothing to compare, so evidence just lists each copy's stats.
+          const comparing = checked.size > 0;
 
           return (
             <div className="space-y-4 mb-8">
@@ -604,9 +613,9 @@ export default function ItemCheck() {
                 </div>
                 <div className="mt-5 pt-4 border-t border-white/10">
                   <p className="text-white/50 text-xs uppercase mb-2">Listing strategy — useful targets for this exact roll</p>
-                  <div className="flex gap-8">
+                  <div className="flex flex-wrap gap-x-8 gap-y-3">
                     <div><p className="text-white/50 text-xs">Sell quickly</p><p className="text-green-300 text-xl font-bold">{fmt(priceCheck.valuation?.quick_list)}</p></div>
-                    <div><p className="text-white/50 text-xs">Current floor</p><p className="text-white text-xl font-bold">{fmt(priceCheck.valuation?.lowest_ask)}</p></div>
+                    <div><p className="text-white/50 text-xs" title="Cheapest live listing among the close copies below">Cheapest close listing</p><p className="text-white text-xl font-bold">{fmt(cheapestClose ?? priceCheck.valuation?.lowest_ask)}</p></div>
                     <div><p className="text-white/50 text-xs">Ceiling</p><p className="text-white text-xl font-bold">{fmt(priceCheck.valuation?.highest_reasonable_ask)}</p></div>
                   </div>
                 </div>
@@ -671,10 +680,10 @@ export default function ItemCheck() {
                           <span className="text-yellow-300 font-bold">{fmt(s.price)}g</span>
                         </div>
                         <div className="flex-1 space-y-0.5">
-                          {(s.attributes || []).filter((a: any) => secondaryIds.has((a.attribute_id || '').replace(/^id\.attribute\./, ''))).map((a: any, i: number) => {
+                          {(s.attributes || []).filter((a: any) => (a.slot ? a.slot === 'secondary' : true) && secondaryIds.has((a.attribute_id || '').replace(/^id\.attribute\./, ''))).map((a: any, i: number) => {
                             const slug = (a.attribute_id || '').replace(/^id\.attribute\./, '');
                             const checkedAttr = checked.get(slug);
-                            let icon = '×', color = 'text-red-400', note = 'Stat is absent from the checked item';
+                            let icon = comparing ? '×' : '·', color = comparing ? 'text-red-400' : 'text-white/40', note = comparing ? 'Not on your item' : '';
                             if (checkedAttr && checkedAttr.value === a.value) { icon = '✓'; color = 'text-green-400'; note = 'Exact stat and value'; }
                             else if (checkedAttr) { icon = '~'; color = 'text-yellow-300'; note = `yours: ${checkedAttr.formatted}`; }
                             return (
