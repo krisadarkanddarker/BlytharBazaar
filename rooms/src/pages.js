@@ -1,5 +1,7 @@
 // Server-rendered pages. Data loads from the JSON API in the browser.
 import { esc, randomId, MODES, TYPES, MAPS, RARITIES, PARTY_MIN, PARTY_MAX, ARENA_SETTINGS, REGIONS, LANGS, season } from './util.js';
+// Set back to true to show Crafting in the rooms menu again (hidden Dec 30, 2026; matches app/lib/features.ts).
+const CRAFTING_LINK = false;
 
 const CSS = `
 @font-face{font-family:'Solmoe KimDaeGeon';src:url(__SITE__/fonts/solmoe-kimdaegeon-light.woff2) format('woff2');font-weight:100 599;font-display:swap}
@@ -139,7 +141,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)
 </div></span><button class="navtoggle" type="button" data-navtoggle aria-expanded="false" aria-controls="bb-nav"><span aria-hidden="true">☰</span> Menu</button></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none">About</a><a class="acctbtn" href="${b}/account" style="text-decoration:none">Sign in</a><button class="navtoggle" type="button" data-navtoggle aria-expanded="false" aria-controls="bb-nav"><span aria-hidden="true">☰</span> Menu</button></span>`}</div>
 <nav class="nav" id="bb-nav" aria-label="Main">
 <a href="${esc(site)}/" data-homelink>Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
-<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/sim">Sim<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
+<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/sim">Sim<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a>${CRAFTING_LINK ? `<a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>` : ''}
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
 </nav></header>
 ${body}
