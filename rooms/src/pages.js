@@ -238,7 +238,7 @@ bg.innerHTML='<div class="panel modal" role="dialog" aria-modal="true"><div clas
 '<label>Who or what is it about? (name, optional)<input type="text" name="targetName" maxlength="40" autocomplete="off" value="'+h(targetName||'')+'"></label>'+
 '<label>Details<textarea name="details" maxlength="1000" rows="4" placeholder="What happened, when, and where"></textarea></label>'+
 '<label>Link (optional, http/https)<input type="url" name="link" maxlength="300" placeholder="https://…"></label>'+
-'<label>Evidence (optional, up to 4 images or videos, 15 MB each)<input type="file" name="evidence" multiple accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"></label>'+
+'<label>Evidence (optional, signed-in players, up to 4 images or videos, 15 MB each)<input type="file" name="evidence" multiple accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"></label>'+
 '<p class="err" id="rp-err" role="alert"></p><div class="row"><button class="btn danger" type="submit">Send report</button><button class="btn quiet" type="button" id="rp-x">Cancel</button></div></form></div>';
 document.body.appendChild(bg);document.getElementById('rp-x').onclick=function(){bg.remove();};
 bg.addEventListener('click',function(e){if(e.target===bg)bg.remove();});
