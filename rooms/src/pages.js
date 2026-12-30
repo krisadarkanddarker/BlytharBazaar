@@ -14,9 +14,9 @@ button,select,input,textarea{font-family:inherit;font-size:16px}
 .top>.row{min-height:60px}
 .brand{font-size:30px;color:#e6c65a;text-decoration:none;font-weight:700;display:inline-flex;align-items:center;gap:12px;letter-spacing:.02em}
 .brand img{width:48px;height:48px;object-fit:contain}
-.nav{display:flex;align-items:center;gap:2px;min-height:44px;font-size:18px;flex-wrap:wrap;row-gap:2px}
+.nav{display:flex;align-items:center;gap:2px;min-height:44px;font-size:16px;flex-wrap:wrap;row-gap:2px}
 .nav::-webkit-scrollbar{display:none}
-.nav a{color:rgba(255,255,255,.72);text-decoration:none;white-space:nowrap;padding:8px 14px;border-radius:8px;transition:color .15s,background .15s}.nav a:hover{color:#e6c65a;background:rgba(255,255,255,.05)}.nav .betastamp{display:inline-block;margin-left:6px;vertical-align:middle;padding:1px 4px;border:1px solid #ef4444;border-radius:2px;color:#ef4444;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;transform:rotate(-12deg);background:rgba(0,0,0,.35)}.nav a[aria-current]{color:#e6c65a;background:rgba(255,255,255,.05)}
+.nav a{color:rgba(255,255,255,.72);text-decoration:none;white-space:nowrap;padding:8px 10px;border-radius:8px;transition:color .15s,background .15s}.nav a:hover{color:#e6c65a;background:rgba(255,255,255,.05)}.nav .betastamp{display:inline-block;margin-left:6px;vertical-align:middle;padding:1px 4px;border:1px solid #ef4444;border-radius:2px;color:#ef4444;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;transform:rotate(-12deg);background:rgba(0,0,0,.35)}.nav a[aria-current]{color:#e6c65a;background:rgba(255,255,255,.05)}
 .eyebrow{font-size:13px;letter-spacing:.2em;color:#6fcf8a}
 h1{margin:0;font-size:52px;line-height:1.05;color:#f3ead2;font-weight:600}
 h2{margin:0;font-size:28px;color:#f3ead2;font-weight:600}
@@ -139,7 +139,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)
 </div></span><button class="navtoggle" type="button" data-navtoggle aria-expanded="false" aria-controls="bb-nav"><span aria-hidden="true">☰</span> Menu</button></span>` : `<span class="row" style="gap:8px"><a class="acctbtn" href="${esc(site)}/about" style="text-decoration:none">About</a><a class="acctbtn" href="${b}/account" style="text-decoration:none">Sign in</a><button class="navtoggle" type="button" data-navtoggle aria-expanded="false" aria-controls="bb-nav"><span aria-hidden="true">☰</span> Menu</button></span>`}</div>
 <nav class="nav" id="bb-nav" aria-label="Main">
 <a href="${esc(site)}/" data-homelink>Home</a><a href="${esc(site)}/market">Live Market</a><a href="${esc(site)}/trade-chat">Live Trade Chat</a>
-<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
+<a href="${esc(site)}/item-check">Item Check</a><a href="${esc(site)}/quests">Quest Log</a><a href="${esc(site)}/kits">Kits</a><a href="${esc(site)}/sim">Sim<span class="betastamp" aria-label="Beta">Beta</span></a><a href="${esc(site)}/map">Map</a><a href="${esc(site)}/compendium">Compendium</a><a href="${esc(site)}/crafting">Crafting<span class="betastamp" aria-label="Beta">Beta</span></a>
 <a href="${b}/""${active === 'rooms' ? ' aria-current="page"' : ''}>Rooms</a>
 </nav></header>
 ${body}

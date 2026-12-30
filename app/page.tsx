@@ -44,6 +44,19 @@ function PopSpark({ series }: { series: number[] }) {
   return <svg width={w} height={h} className="opacity-70 shrink-0" aria-hidden="true"><polyline points={pts} fill="none" stroke="#6fcf8a" strokeWidth="1.5" /></svg>;
 }
 
+// Same link the Live Market uses: item, rarity and the listing's rolled stats,
+// so Item Check opens on this exact roll.
+function priceCheckHref(l: any, rar: string) {
+  const p = new URLSearchParams();
+  p.set('item', (l.archetype || l.item_id || '').replace(/_\d+$/, ''));
+  if (rar) p.set('rarity', rar);
+  for (const [k, v] of Object.entries(l.attributes || {})) {
+    if (!k.startsWith('secondary_')) continue;
+    p.set(k.replace(/^secondary_/, '').replace(/^effect_/, ''), String(v));
+  }
+  return `/item-check?${p}`;
+}
+
 export default function Home() {
   const [messages, setMessages] = useState<any[]>([]);
   const seenIds = useRef<Set<number>>(new Set());
@@ -405,7 +418,7 @@ export default function Home() {
                   return (
                     <Link
                       key={`${l.id}-${i}`}
-                      href={`/item-check?item=${encodeURIComponent((l.archetype || l.item_id || '').replace(/_\d+$/, ''))}&rarity=${rar}`}
+                      href={priceCheckHref(l, rar)}
                       className="flex items-center gap-2 shrink-0 hover:bg-white/5 rounded px-2 py-1"
                     >
                       {(l.icon_url || info?.icon_url) && <img src={l.icon_url || info?.icon_url} className={`w-10 h-10 object-contain icon-halo icon-halo-${rar}`} alt="" />}

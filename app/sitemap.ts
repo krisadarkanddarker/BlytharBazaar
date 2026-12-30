@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://blytharbazaar.com';
-  const pages = ['', 'market', 'trade-chat', 'item-check', 'kits', 'map', 'community-kits', 'kit-builder', 'changelog', 'about', 'compendium', 'crafting', 'quests', 'sim'];
+  const pages = ['', 'market', 'trade-chat', 'item-check', 'kits', 'map', 'community-kits', 'kit-builder', 'changelog', 'about', 'compendium', 'crafting', 'quests', 'sim', 'rooms'];
   return pages.map(path => ({
     url: path ? `${baseUrl}/${path}` : baseUrl,
     lastModified: new Date(),

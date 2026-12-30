@@ -669,7 +669,7 @@ export default function Home() {
         <Header />
         <header className="mb-8 text-center">
           <h1 className="text-5xl font-bold mb-2 text-[#f3ecd0]" style={{ fontFamily: "Cinzel, 'Solmoe KimDaeGeon', Georgia, serif", textShadow: '2px 2px 8px rgba(0,0,0,0.9)' }}>Live Market</h1>
-          <p className="text-[#d4b45f]" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Dark and Darker Marketplace - Latest Sales</p>
+          <p className="text-[#d4b45f]" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>Dark and Darker Marketplace - Latest Listings</p>
           {lastUpdated && (
             <p className="text-white/40 text-xs mt-1" style={{textShadow: '1px 1px 4px rgba(0,0,0,0.8)'}}>
               Last updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
