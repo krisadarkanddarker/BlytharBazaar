@@ -152,6 +152,7 @@ export async function apiMe(env, ctx) {
 // SHOTS KV namespace under data:<user>:<key> — small blobs, no migration needed.
 const DATA_KEYS = { watchlist: 100000, searches: 30000, kits: 200000, craftwatch: 20000, questlog: 100000 };
 const dataKvKey = (u, key) => `data:${u.id}:${key}`;
+const DATA_WRITES_PER_HOUR = 120;
 
 async function apiDataGet(env, ctx, key) {
   if (!ctx.user) return fail('Sign in first.', 401);
@@ -166,6 +167,10 @@ async function apiDataPut(req, env, ctx, key) {
   const b = await readJson(req);
   const s = JSON.stringify(b.value ?? null);
   if (s.length > DATA_KEYS[key]) throw new UserError('Saved data is too large.', 413);
+  // Storage writes have a daily allowance shared by the whole site, so an
+  // unchanged save is skipped and each account gets a generous hourly cap.
+  if ((await env.SHOTS.get(dataKvKey(ctx.user, key))) === s) return json({ ok: true, unchanged: true });
+  if (await rateLimited(env, 'u:' + ctx.user.id, 'datawrite', DATA_WRITES_PER_HOUR, 60 * 60 * 1000)) throw new UserError('Too many saves. Try again in a little while.', 429);
   await env.SHOTS.put(dataKvKey(ctx.user, key), s);
   return json({ ok: true });
 }

@@ -117,6 +117,11 @@ export async function ipHash(req, env) {
 }
 
 // Per-IP rate limit kept in D1. Returns true when the limit is hit.
+// Rate-limit rows are only looked at for a day at most; older ones can go.
+export async function pruneHits(env, now = Date.now()) {
+  return env.DB.prepare('DELETE FROM hits WHERE at < ?').bind(now - 3 * 24 * 60 * 60 * 1000).run();
+}
+
 export async function rateLimited(env, ip, kind, max, windowMs) {
   const now = Date.now();
   const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM hits WHERE ip_hash = ? AND kind = ? AND at > ?').bind(ip, kind, now - windowMs).first();

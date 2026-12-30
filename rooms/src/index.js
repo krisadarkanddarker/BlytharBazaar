@@ -1,5 +1,5 @@
 // Blythar Bazaar room board: a Worker serving everything under BASE_PATH (/rooms).
-import { json, fail, randomId, parseCookies, cookie, UserError, sameOrigin } from './util.js';
+import { json, fail, randomId, parseCookies, cookie, UserError, sameOrigin, pruneHits } from './util.js';
 import { listRooms, createRoom, myRoomLink, mySeat, takeSeat, seatAction, reportRoom, hostView, hostAction, seatChat, hostChat } from './rooms.js';
 import { boardPage, postPage, hostPage, notFoundPage } from './pages.js';
 import { authRoutes, currentUser } from './auth.js';
@@ -26,6 +26,10 @@ export default {
     ctx.waitUntil(sendRoomReminders(env).catch((e) => console.error('reminders failed', e)));
     ctx.waitUntil(snapshotCraftPrices(env));
     ctx.waitUntil(checkCraftAlerts(env).catch((e) => console.error('craft alerts failed', e)));
+    // Once an hour, drop rate-limit rows older than any limit looks back (1 day).
+    if (new Date(event.scheduledTime || Date.now()).getUTCMinutes() < 5) {
+      ctx.waitUntil(pruneHits(env).catch((e) => console.error('hits prune failed', e)));
+    }
   },
   async fetch(req, env) {
     const url = new URL(req.url);
