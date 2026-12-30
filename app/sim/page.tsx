@@ -54,9 +54,9 @@ function KitLoader({ side, pickSide, sel, onPick }: { side: string; pickSide: Si
   const useBuilder = () => {
     try {
       const enc = localStorage.getItem('kb_last_kit');
-      if (!enc) { setErr('No saved builder kit found — build one first.'); return; }
+      if (!enc) { setErr('NO_BUILDER_KIT'); return; }
       apply(enc, 'My builder kit', 'builder');
-    } catch { setErr('No saved builder kit found — build one first.'); }
+    } catch { setErr('NO_BUILDER_KIT'); }
   };
 
   return (
@@ -82,7 +82,7 @@ function KitLoader({ side, pickSide, sel, onPick }: { side: string; pickSide: Si
           </div>
         </>
       )}
-      {err && <p className="text-red-300/80 text-xs mt-1">{err}</p>}
+      {err && <p className="text-red-300/80 text-xs mt-1">{err === 'NO_BUILDER_KIT' ? <>No saved builder kit found. <Link href="/kit-builder" className="underline hover:text-red-200">Build one in the Kit Builder</Link> first.</> : err}</p>}
     </div>
   );
 }
