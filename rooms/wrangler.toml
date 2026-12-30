@@ -1,7 +1,12 @@
 name = "blythar-rooms"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
-workers_dev = true
+# No public workers.dev address: this Worker only runs the cron below, and the
+# room board is served by krisa-market at blytharbazaar.com/rooms. Turned off
+# on 2026-12-30 so a duplicate copy of the board isn't reachable on live data.
+workers_dev = false
+# Keep branch preview URLs as they were (they'd otherwise follow workers_dev).
+preview_urls = true
 # The /rooms* route moved to the krisa-market worker, which now serves the
 # room board inside the Next.js app. This worker stays deployed only for its
 # cron trigger (room reminders + price alerts) — it has no routes.
