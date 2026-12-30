@@ -437,13 +437,30 @@ export function loadQuestLog(): QuestProgress {
 const DATA_API = '/rooms/api/me/data/questlog';
 let synced = false;
 
-function pushQuestLog(v: QuestProgress) {
+function sendQuestLog(v: QuestProgress) {
+  const body = JSON.stringify({ value: v });
   fetch(DATA_API, {
-    method: 'PUT', credentials: 'include',
+    // keepalive lets the save finish as the page closes; browsers cap it at 64 KB
+    method: 'PUT', credentials: 'include', keepalive: body.length < 60000,
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ value: v }),
+    body,
   }).catch(() => { /* offline or signed out */ });
 }
+
+// Ticking several objectives in a row saves once, a moment after the last tick
+// (or straight away if the page is closed first).
+let pendingQuestLog: QuestProgress | null = null;
+let questLogTimer: ReturnType<typeof setTimeout> | null = null;
+function flushQuestLog() {
+  if (questLogTimer) { clearTimeout(questLogTimer); questLogTimer = null; }
+  if (pendingQuestLog) { const v = pendingQuestLog; pendingQuestLog = null; sendQuestLog(v); }
+}
+function pushQuestLog(v: QuestProgress) {
+  pendingQuestLog = v;
+  if (questLogTimer) clearTimeout(questLogTimer);
+  questLogTimer = setTimeout(flushQuestLog, 1500);
+}
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushQuestLog);
 
 export async function syncQuestLog() {
   if (synced || typeof window === 'undefined') return;
