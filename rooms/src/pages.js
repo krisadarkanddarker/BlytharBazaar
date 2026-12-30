@@ -145,7 +145,7 @@ ${user ? `<span class="row" style="gap:4px"><a class="acctbtn" href="${esc(site)
 ${body}
 <footer class="row small" style="justify-content:space-between;border-top:1px solid rgba(232,195,90,.2);padding-top:16px">
 <span class="muted">Blythar Bazaar is not affiliated with Ironmace.</span>
-<nav class="row" aria-label="Footer" style="gap:18px"><a href="mailto:krisadarkanddarker@gmail.com">Contact</a><a href="https://discord.gg/w4uUhQK3w8" rel="noopener">Discord</a><a href="${b}/admin">Admin</a></nav>
+<nav class="row" aria-label="Footer" style="gap:18px"><a href="https://discord.gg/w4uUhQK3w8" rel="noopener">Discord</a><a href="${b}/admin">Admin</a></nav>
 </footer>
 </div>
 <script nonce="${nonce}">window.RB=${JSON.stringify({ base: b, siteKey: env.TURNSTILE_SITE_KEY, modes: MODES, types: TYPES, maps: MAPS, arena: ARENA_SETTINGS, season: season(env) })};
