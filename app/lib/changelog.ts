@@ -28,7 +28,7 @@ export const RELEASES: Release[] = [
     title: 'Update 2.2',
     date: '2026-12-30',
     summary:
-      'The Combat Sim gets a 3D face-off and the wiki damage formula, kits get likes and squire builds, watchlist alerts reach Discord, and a round of security and quality-of-life fixes across the site.',
+      'A 3D Combat Sim on the wiki damage formula, Kit Builder spell wheels, kit likes and squire builds, Discord watchlist alerts, and Google on your account page.',
     sections: [
       {
         title: 'New Features',
@@ -36,40 +36,41 @@ export const RELEASES: Release[] = [
           {
             title: 'Combat Sim',
             items: [
-              'Fights now show a 3D face-off, health bars and a body diagram of where each hit lands.',
-              'Damage follows the wiki formula, with more hit zones, a headshot bonus for projectile spells, and spells from your Kit Builder wheels.',
-              'Saved kits and community kits each have their own search page when you pick a side.',
+              'A 3D face-off with health bars and a body diagram of where each hit lands.',
+              'Damage follows the wiki formula, including headshots for projectile spells and spells from your Kit Builder wheels.',
             ],
           },
           {
             title: 'Kits',
             items: [
-              'Kit Builder spell wheels, with Sorcerer merges and dropdown pickers. Each wheel holds up to 5 spells.',
-              'Memory capacity now equals Knowledge, and magic and physical power bonus curves match the wiki.',
-              'Community kits have likes and a Most liked sort, plus a Squire tag with a squire kit for every class.',
+              'Kit Builder spell wheels, up to 5 spells each, with Sorcerer merges.',
+              'Memory capacity and power bonuses now match the wiki.',
+              'Community kits can be liked and sorted by Most liked, and every class has a squire kit.',
             ],
           },
           {
             title: 'Watchlist and Discord',
             items: [
-              'Watchlist alerts can go to Discord, with new alert settings, Over and Under targets, a repeating bell and a flashing Home button while an item is at your price.',
-              'Links to kits, sims, items, the map and more now show a preview card when you paste them in Discord.',
+              'Watchlist alerts can go to Discord, with Over and Under targets and a repeating bell.',
+              'Site links show a preview card when you paste them in Discord.',
+            ],
+          },
+          {
+            title: 'Accounts',
+            items: [
+              'Connect Google from your account page, so Google and Discord open the same account.',
+              'Display names are now unique.',
             ],
           },
           {
             title: 'Dungeon Map',
-            items: [
-              'Smoother zoom, rooms with no gaps between them, names drawn above pins, and zoom in up to 1000%.',
-            ],
+            items: ['Smoother zoom, no gaps between rooms, and zoom in up to 1000%.'],
           },
           {
             title: 'Site',
             items: [
               'Add a Custom Room and Create a Kit buttons on the home page.',
-              'A Menu button on phones, and the desktop menu now fits on screen instead of scrolling sideways.',
-              'Just Listed items open Item Check on that exact roll, and the Room Board menu now links to the Sim.',
-              'Display names are now unique, so no one can take another player\'s name.',
-              'A clean green logo everywhere, and a readable page when a link is broken.',
+              'Better layouts on phones, with a Menu button.',
             ],
           },
         ],
@@ -79,9 +80,9 @@ export const RELEASES: Release[] = [
         groups: [
           {
             items: [
-              'Item Check evidence no longer counts an item\'s fixed primary stat, and shows the cheapest close listing.',
-              'Fixed Combat Sim weapon controls overlapping on phones, and the Kit Builder Spells section on phones.',
-              'Security fixes for Discord account linking, friend requests, uploads and the market data the site loads.',
+              'Item Check evidence no longer counts an item\'s fixed primary stat.',
+              'Fixes for the header menu, page errors and broken links.',
+              'Security changes.',
             ],
           },
         ],
@@ -305,7 +306,7 @@ export const BULLETIN: BulletinPost[] = [
     date: '2026-12-30',
     tag: 'Patch Notes',
     title: 'Update 2.2 is here',
-    body: 'A 3D Combat Sim, kit likes and squire builds, Discord watchlist alerts and a round of fixes. Read the patch notes.',
+    body: 'A 3D Combat Sim, kit likes and squire builds, Discord watchlist alerts, Google on your account page and a round of fixes. Read the patch notes.',
     href: '/changelog#update-2-2',
     cta: 'Read the patch notes',
   },
