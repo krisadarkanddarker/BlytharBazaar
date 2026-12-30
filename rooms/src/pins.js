@@ -195,14 +195,15 @@ async function createPin(req, env, ctx) {
 
 async function pinAccess(env, ctx, pinId) {
   if (!ID_RE.test(pinId)) throw new UserError('Pin not found.', 404);
-  const p = await env.DB.prepare('SELECT category_id FROM map_pins WHERE id = ?').bind(pinId).first();
+  const p = await env.DB.prepare('SELECT category_id, created_by FROM map_pins WHERE id = ?').bind(pinId).first();
   if (!p) throw new UserError('Pin not found.', 404);
-  await needRole(env, ctx, p.category_id, ['owner', 'edit']);
+  const a = await needRole(env, ctx, p.category_id, ['owner', 'edit']);
+  return { pin: p, role: a.role };
 }
 
 async function updatePin(req, env, ctx, pinId) {
   needUser(ctx);
-  await pinAccess(env, ctx, pinId);
+  const { pin, role } = await pinAccess(env, ctx, pinId);
   const b = await readJson(req);
   const sets = [], vals = [];
   if (b.note !== undefined) { sets.push('note = ?'); vals.push(b.note ? cleanText(b.note, { max: 120, field: 'Note', allowEmpty: true }) : ''); }
@@ -210,8 +211,15 @@ async function updatePin(req, env, ctx, pinId) {
   if (b.fy !== undefined) { sets.push('fy = ?'); vals.push(frac(b.fy, 'Position')); }
   if (b.categoryId !== undefined) {
     const to = String(b.categoryId);
-    await needRole(env, ctx, to, ['owner', 'edit']);
-    sets.push('category_id = ?'); vals.push(to);
+    if (to !== pin.category_id) {
+      // An editor can change pins in someone's category, but only the category
+      // owner or the pin's own creator can take a pin out of it.
+      if (role !== 'owner' && pin.created_by !== ctx.user.id) throw new UserError('Only the category owner or whoever placed this pin can move it to another category.', 403);
+      await needRole(env, ctx, to, ['owner', 'edit']);
+      const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM map_pins WHERE category_id = ?').bind(to).first();
+      if ((n?.n || 0) >= MAX_PINS_PER_CATEGORY) throw new UserError(`A category can hold up to ${MAX_PINS_PER_CATEGORY} pins.`);
+      sets.push('category_id = ?'); vals.push(to);
+    }
   }
   if (!sets.length) return json({ ok: true });
   sets.push('updated_at = ?'); vals.push(Date.now());
