@@ -41,15 +41,77 @@ async function fetchUpstream(url: string): Promise<Cached> {
   }
 }
 
+// Only the DarkerDB resources this site reads are passed through, so the shared
+// key can't be spent on anything else.
+const ALLOWED = new Set([
+  'attributes', 'character_skins', 'classes', 'containers', 'items', 'maps', 'market',
+  'merchants', 'modules', 'monsters', 'patches', 'perks', 'population', 'price-checks',
+  'quests', 'search', 'shrines', 'spawners', 'spells', 'trades',
+]);
+const SEGMENT = /^[A-Za-z0-9_.:\-]+$/;
+const MAX_PARAMS = 30;
+const MAX_QUERY = 1500;
+const MAX_LIMIT = 200;
+
+function bad(status: number, error: string) {
+  return NextResponse.json({ error }, { status, headers: { 'cache-control': 'no-store' } });
+}
+
+// Same request, same cache entry: parameters sorted, empty ones dropped.
+function normalizedQuery(sp: URLSearchParams): string | null {
+  const entries = [...sp.entries()].filter(([k, v]) => k && v !== '');
+  if (entries.length > MAX_PARAMS) return null;
+  for (const [k, v] of entries) {
+    if (k === 'limit' && !(/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= MAX_LIMIT)) return null;
+  }
+  entries.sort(([a, av], [b, bv]) => (a < b ? -1 : a > b ? 1 : av < bv ? -1 : av > bv ? 1 : 0));
+  const q = new URLSearchParams(entries).toString();
+  if (q.length > MAX_QUERY) return null;
+  return q ? `?${q}` : '';
+}
+
+// Cloudflare's edge cache is shared by every server instance in a location,
+// unlike the in-memory map above. Not available when running locally.
+function edgeCache(): Cache | null {
+  const c = (globalThis as any).caches;
+  return c && c.default ? (c.default as Cache) : null;
+}
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
+  // Other websites can't run their visitors' browsers against this proxy.
+  if (req.headers.get('sec-fetch-site') === 'cross-site') return bad(403, 'Not available');
+
   const { path } = await params;
+  if (path.length < 2 || path[0] !== 'v2' || !ALLOWED.has(path[1]) || path.length > 8
+      || path.some(seg => !SEGMENT.test(seg) || seg === '.' || seg === '..')) {
+    return bad(404, 'Not available');
+  }
+  const query = normalizedQuery(req.nextUrl.searchParams);
+  if (query === null) return bad(400, 'Bad query');
+
   const joined = path.join('/');
-  const url = `${BASE}/${joined}${req.nextUrl.search}`;
-  const ttl = ttlSeconds(joined) * 1000;
+  const url = `${BASE}/${joined}${query}`;
+  const ttlSec = ttlSeconds(joined);
+  const ttl = ttlSec * 1000;
 
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < ttl) {
     return new NextResponse(hit.body, { status: hit.status, headers: { 'content-type': hit.type, 'x-cache': 'hit' } });
+  }
+
+  const edge = edgeCache();
+  const edgeKey = new Request(`${req.nextUrl.origin}/api/ddb-cache/${joined}${query}`);
+  if (edge) {
+    try {
+      const m = await edge.match(edgeKey);
+      if (m) {
+        const body = await m.arrayBuffer();
+        const type = m.headers.get('content-type') || 'application/json';
+        if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
+        cache.set(url, { at: Date.now(), status: 200, type, body });
+        return new NextResponse(body, { status: 200, headers: { 'content-type': type, 'x-cache': 'edge' } });
+      }
+    } catch { /* fall through to upstream */ }
   }
 
   try {
@@ -62,6 +124,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ path
     if (out.status === 200) {
       if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
       cache.set(url, out);
+      if (edge) {
+        await edge.put(edgeKey, new Response(out.body.slice(0), {
+          headers: { 'content-type': out.type, 'cache-control': `public, max-age=${ttlSec}` },
+        })).catch(() => {});
+      }
     }
     return new NextResponse(out.body, { status: out.status, headers: { 'content-type': out.type, 'x-cache': 'miss' } });
   } catch (err) {
