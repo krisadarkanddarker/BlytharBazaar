@@ -12,6 +12,7 @@ import { nameClass } from './lib/names';
 import { getVerifiedNames } from './lib/verifiedNames';
 import { getMe } from './lib/account';
 import CraftTicker from './components/CraftTicker';
+import { CRAFTING_ENABLED } from './lib/features';
 import { BULLETIN, RELEASES, formatNoteDate } from './lib/changelog';
 import { renderDiscordMd } from './lib/discordMd';
 
@@ -579,7 +580,7 @@ export default function Home() {
           </div>
         </div>
 
-        <CraftTicker />
+        {CRAFTING_ENABLED && <CraftTicker />}
 
         {/* Blythar Bulletin: announcement feed — site news and patch notes */}
         <section className="bb-panel rounded-xl shadow-2xl scale-border mt-6 p-4" aria-labelledby="bulletin-title" data-testid="bulletin">

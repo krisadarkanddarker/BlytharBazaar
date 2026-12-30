@@ -7,6 +7,7 @@ import { getMe, peekMe } from '../lib/account';
 import { nameClass } from '../lib/names';
 import { loadWatch, watchKey, isAcked, pruneAcked, soundEnabled, atTarget, HITS_KEY } from '../lib/watchlist';
 import { primeAudio, playWatchDing } from '../lib/ding';
+import { CRAFTING_ENABLED } from '../lib/features';
 
 const BELL_EVERY_MS = 20000; // soft repeat until the hit row is clicked
 const NAV: { path: string; label: string; beta?: boolean }[] = [
@@ -19,7 +20,7 @@ const NAV: { path: string; label: string; beta?: boolean }[] = [
   { path: '/map', label: 'Map' },
   { path: '/compendium', label: 'Compendium' },
   { path: '/crafting', label: 'Crafting', beta: true },
-];
+].filter(n => CRAFTING_ENABLED || n.path !== '/crafting');
 
 // Served by the separate Rooms worker, so these use plain links (a full page load), not Next's <Link>.
 const EXTERNAL_NAV = [

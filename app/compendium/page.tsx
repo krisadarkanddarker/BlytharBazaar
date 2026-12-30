@@ -6,6 +6,7 @@ import Header from '../components/Header';
 import { useEscape } from '../lib/useEscape';
 import LoadError from '../components/LoadError';
 import { groupMaps, modeOf, prettyId, type MapRow } from '../lib/mapData';
+import { CRAFTING_ENABLED } from '../lib/features';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -780,7 +781,7 @@ function LootTab() {
                       <div key={`c${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                         <span className="text-[#f3ecd0] font-semibold">{m.name || prettyId(m.merchant_id)}</span>
                         <span className="text-xs text-white/60">crafts it: {costText(m.costs || m.materials || [])}</span>
-                        <Link href="/crafting" className="text-[#bea8f2] text-xs font-bold hover:underline">Crafting →</Link>
+                        {CRAFTING_ENABLED && <Link href="/crafting" className="text-[#bea8f2] text-xs font-bold hover:underline">Crafting →</Link>}
                       </div>
                     ))}
                   </div>

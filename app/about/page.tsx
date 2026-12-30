@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { pageMeta } from '../lib/seo';
 import Link from 'next/link';
 import Header from '../components/Header';
+import { CRAFTING_ENABLED } from '../lib/features';
 
 export const metadata: Metadata = pageMeta('About - Blythar Bazaar', 'About Krisa and Blythar Bazaar, a free fan companion for Dark and Darker.');
 
@@ -67,7 +68,7 @@ export default function AboutPage() {
         <section className="bb-panel rounded-xl shadow-2xl p-5 sm:p-8">
           <h2 className="text-2xl font-bold text-[#e6c65a] mb-4 text-center" style={{ fontFamily: serif }}>Vital features</h2>
           <div className="grid sm:grid-cols-2 gap-3">
-            {FEATURES.map(f => {
+            {FEATURES.filter(f => CRAFTING_ENABLED || f.href !== '/crafting').map(f => {
               const C = f.href.startsWith('/rooms') ? 'a' : Link;
               return (
                 <C key={f.href} href={f.href} className="group rounded-lg border border-white/10 bg-white/5 hover:border-[#e6c65a]/45 p-4 transition-colors">

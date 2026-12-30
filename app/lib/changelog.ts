@@ -95,7 +95,7 @@ export const RELEASES: Release[] = [
     title: 'Update 2.1',
     date: '2026-12-18',
     summary:
-      'A round of quality-of-life and alerting features: craft profit alerts, a Quest Log, Discord bot integration, watchlist sound notifications, and a pile of fixes.',
+      'A round of quality-of-life and alerting features: a Quest Log, Discord bot integration, watchlist sound notifications, and a pile of fixes.',
     sections: [
       {
         title: 'New Features',
@@ -103,7 +103,6 @@ export const RELEASES: Release[] = [
           {
             title: 'Alerts',
             items: [
-              'Craft alerts: watch any craft and get notified when its profit flips positive or a material price spikes. Alerts arrive in your notifications and by email.',
               'Watchlist sound: a chime plays when a watched item drops to your target price. Toggle it in the watchlist header; it stays on across visits.',
               'Read notifications now delete themselves 48 hours after you open them, and every notification expands on click to show the full message — including direct messages.',
             ],
@@ -119,17 +118,8 @@ export const RELEASES: Release[] = [
           {
             title: 'Discord Bot',
             items: [
-              'The Skeleton Merchant Discord bot can now link to your account — get watchlist hits and craft alerts as Discord direct messages.',
+              'The Skeleton Merchant Discord bot can now link to your account — get watchlist hits as Discord direct messages.',
               'Connect Discord on your account page, grab a link code, and run /link in Discord. The bot also answers /price for quick market checks.',
-            ],
-          },
-          {
-            title: 'Market and Crafting',
-            items: [
-              'Crafting prices now use market averages instead of the cheapest listing, and every craft shows its median value with a confidence level.',
-              'Click any craft card or result to see the full crafting line — what to buy, smelt or craft at each step, including ore-to-ingot-to-item chains.',
-              'The Profit Scanner dedupes items across merchants, colours names by rarity, and prices the whole catalog once per visit.',
-              'Watch a craft or an item directly from Item Check.',
             ],
           },
           {
@@ -149,7 +139,6 @@ export const RELEASES: Release[] = [
             items: [
               'Fixed the header watchlist alert never firing for items with rolled stats.',
               'Fixed market and kit-builder filters that returned no results for rolled-stat items.',
-              'Fixed craft watches not syncing to your account, so craft alerts can see them.',
               'Fixed price-history queries that silently failed on large watchlists.',
             ],
           },
@@ -163,7 +152,7 @@ export const RELEASES: Release[] = [
     title: 'Update 2.0',
     date: '2026-12-17',
     summary:
-      'Blythar Bazaar grows from a market tracker into a full Dark and Darker companion. Update 2.0 brings the Dungeon Map, the Compendium, Crafting, the Custom Play Room Board, a rebuilt Kit Builder, accounts with friends and profiles, and a new look across the whole site.',
+      'Blythar Bazaar grows from a market tracker into a full Dark and Darker companion. Update 2.0 brings the Dungeon Map, the Compendium, the Custom Play Room Board, a rebuilt Kit Builder, accounts with friends and profiles, and a new look across the whole site.',
     sections: [
       {
         title: 'New Content',
@@ -192,15 +181,6 @@ export const RELEASES: Release[] = [
               'Added a Containers tab with models, loot tables and spawn links.',
               'Added a loot source browser with a drop calculator.',
               'Filter by map, and follow spawn links straight to the pin on the Dungeon Map.',
-            ],
-          },
-          {
-            title: 'Crafting',
-            items: [
-              'Added the Crafting calculator, priced from live market values, with a rarity selector.',
-              'Added the Profit Scanner, now the default tab, with merchant and profitability filters and rarity-coloured names.',
-              'Added a craft card gallery.',
-              'Watched crafts show in a ticker on the home page.',
             ],
           },
           {
@@ -247,7 +227,6 @@ export const RELEASES: Release[] = [
               'Save market searches to your account.',
               'Verified traders show in green with a check mark in Live Trade Chat, and their names link to their profiles.',
               'The home page shows how many players are online, in dungeons and in the lobby.',
-              'Crafting prices load faster.',
             ],
           },
         ],
@@ -259,7 +238,7 @@ export const RELEASES: Release[] = [
             items: [
               'New header with an account menu (View Profile, Edit Page, Verified Characters, Sign out) plus Friends and Notifications buttons.',
               'The header squeezes to fit small screens instead of hiding behind a menu button.',
-              'The same menu now appears on the Room Board pages, including Map, Compendium and Crafting.',
+              'The same menu now appears on the Room Board pages, including Map and Compendium.',
               'The Solmoe KimDaeGeon font is used across the whole site.',
               'The Room Board shares the market\'s look, font, background and Blythar logo, with subtle motion.',
               'Pages that fail to load now show a themed panel with a Retry button.',
@@ -322,7 +301,7 @@ export const BULLETIN: BulletinPost[] = [
     date: '2026-12-18',
     tag: 'Patch Notes',
     title: 'Update 2.1 is here',
-    body: 'Craft alerts, the Quest Log, Discord bot linking, watchlist sounds and a round of fixes. Read the patch notes.',
+    body: 'The Quest Log, Discord bot linking, watchlist sounds and a round of fixes. Read the patch notes.',
     href: '/changelog#update-2-1',
     cta: 'Read the patch notes',
   },
@@ -330,7 +309,7 @@ export const BULLETIN: BulletinPost[] = [
     date: '2026-12-17',
     tag: 'Patch Notes',
     title: 'Update 2.0 is here',
-    body: 'Dungeon Map, Compendium, Crafting, the Room Board, a rebuilt Kit Builder, accounts and a new look. Read everything that changed.',
+    body: 'Dungeon Map, Compendium, the Room Board, a rebuilt Kit Builder, accounts and a new look. Read everything that changed.',
     href: '/changelog',
     cta: 'Read the patch notes',
   },
@@ -345,10 +324,10 @@ export const BULLETIN: BulletinPost[] = [
   {
     date: '2026-12-17',
     tag: 'News',
-    title: 'Crafting and the Compendium',
-    body: 'Find profitable crafts at today\'s market prices, and look up every monster, boss and container with its loot.',
-    href: '/crafting',
-    cta: 'Start crafting',
+    title: 'The Compendium',
+    body: 'Look up every monster, boss and container with its loot.',
+    href: '/compendium',
+    cta: 'Open the Compendium',
   },
 ];
 
