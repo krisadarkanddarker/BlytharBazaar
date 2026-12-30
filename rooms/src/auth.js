@@ -339,6 +339,15 @@ export async function authRoutes(req, env, ctx, url, path) {
     await env.DB.prepare('DELETE FROM kit_likes WHERE user_id = ? OR kit_id IN (SELECT id FROM published_kits WHERE user_id = ?)').bind(uid, uid).run();
     await env.DB.prepare('DELETE FROM published_kits WHERE user_id = ?').bind(uid).run();
     await env.DB.prepare('DELETE FROM characters WHERE user_id = ?').bind(uid).run();
+    await env.DB.prepare('DELETE FROM profile_reactions WHERE reactor_user_id = ? OR profile_user_id = ?').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM bulletin_reactions WHERE reactor_user_id = ?').bind(uid).run();
+    await env.DB.prepare('DELETE FROM discord_link_codes WHERE user_id = ?').bind(uid).run();
+    await env.DB.prepare('DELETE FROM admin_devices WHERE user_id = ?').bind(uid).run();
+    // Map pin categories they own go with their pins and invites; they leave other people's.
+    await env.DB.prepare('DELETE FROM map_pins WHERE category_id IN (SELECT id FROM pin_categories WHERE owner_id = ?)').bind(uid).run();
+    await env.DB.prepare('DELETE FROM pin_category_members WHERE user_id = ? OR category_id IN (SELECT id FROM pin_categories WHERE owner_id = ?)').bind(uid, uid).run();
+    await env.DB.prepare('DELETE FROM pin_categories WHERE owner_id = ?').bind(uid).run();
+    await env.DB.prepare('UPDATE seats SET user_id = NULL WHERE user_id = ?').bind(uid).run();
     try { await env.SHOTS.delete(`avatar:${uid}`); } catch { /* ignore */ }
     try {
       const keys = await env.SHOTS.list({ prefix: `data:${uid}:` });
