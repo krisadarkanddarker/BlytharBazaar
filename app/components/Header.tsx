@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getMe, peekMe } from '../lib/account';
 import { nameClass } from '../lib/names';
 import { loadWatch, watchKey, isAcked, pruneAcked, soundEnabled, atTarget, HITS_KEY } from '../lib/watchlist';
@@ -34,7 +34,11 @@ export default function Header() {
   const hasAlert = hits.length > 0;
   const [unread, setUnread] = useState(0);
   // undefined = still checking, null = signed out, object = signed in (shared account on the Rooms worker)
-  const [me, setMe] = useState<any>(() => peekMe());
+  // Starts as "still checking" on the server and the first client render so the
+  // two match (reading sessionStorage during render caused React error #418 on
+  // full page loads); the cached user is filled in before the first paint.
+  const [me, setMe] = useState<any>(undefined);
+  useLayoutEffect(() => { const cached = peekMe(); if (cached !== undefined) setMe(cached); }, []);
   // Tap-to-open for the account menu: phones have no hover, and iOS doesn't focus a tapped button.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
