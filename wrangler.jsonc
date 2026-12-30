@@ -6,6 +6,9 @@
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  // Branch preview links would run on the live database and secrets, and old versions
+  // would stay reachable, so they are off. Test branches locally instead.
+  "preview_urls": false,
   "previews": {},
   "assets": {
     "directory": ".open-next/assets",

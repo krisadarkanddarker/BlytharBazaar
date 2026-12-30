@@ -5,8 +5,9 @@ compatibility_date = "2026-12-01"
 # room board is served by krisa-market at blytharbazaar.com/rooms. Turned off
 # on 2026-12-30 so a duplicate copy of the board isn't reachable on live data.
 workers_dev = false
-# Keep branch preview URLs as they were (they'd otherwise follow workers_dev).
-preview_urls = true
+# Branch preview links would run on the live database and secrets, and old
+# versions would stay reachable, so they are off.
+preview_urls = false
 # The /rooms* route moved to the krisa-market worker, which now serves the
 # room board inside the Next.js app. This worker stays deployed only for its
 # cron trigger (room reminders + price alerts) — it has no routes.
