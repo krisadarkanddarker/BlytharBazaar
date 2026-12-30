@@ -89,6 +89,22 @@ function shortName(name) {
   return n || 'Player';
 }
 
+// Display names are unique (ignoring upper/lower case), so nobody can pose as
+// another player on rooms, kits or trades.
+async function nameTaken(env, name, exceptId = '') {
+  return !!(await env.DB.prepare('SELECT 1 FROM users WHERE lower(display_name) = lower(?) AND id != ? LIMIT 1').bind(name, exceptId).first());
+}
+
+// A free name for a new account: the suggested one, or it with a number on the end.
+async function freeName(env, base) {
+  if (!(await nameTaken(env, base))) return base;
+  for (let i = 0; i < 20; i++) {
+    const n = `${base.slice(0, 15)}${Math.floor(1000 + Math.random() * 9000)}`;
+    if (!(await nameTaken(env, n))) return n;
+  }
+  return `Player${randomId(6)}`.slice(0, 20);
+}
+
 // Find or create the user for a provider identity. A verified Google email joins an existing email account.
 async function upsertUser(env, p) {
   let u = await env.DB.prepare(`SELECT * FROM users WHERE ${p.key} = ?`).bind(p.id).first();
@@ -102,7 +118,7 @@ async function upsertUser(env, p) {
   }
   const id = randomId(12);
   await env.DB.prepare(`INSERT INTO users (id, email, ${p.key}, display_name, created_at) VALUES (?, ?, ?, ?, ?)`)
-    .bind(id, p.email, p.id, shortName(p.name), Date.now()).run();
+    .bind(id, p.email, p.id, await freeName(env, shortName(p.name)), Date.now()).run();
   return { id };
 }
 
@@ -219,7 +235,7 @@ export async function authRoutes(req, env, ctx, url, path) {
     let u = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(r.email).first();
     if (!u) {
       u = { id: randomId(12) };
-      await env.DB.prepare('INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)').bind(u.id, r.email, shortName(r.email.split('@')[0]), now).run();
+      await env.DB.prepare('INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)').bind(u.id, r.email, await freeName(env, shortName(r.email.split('@')[0])), now).run();
     }
     await startSession(env, ctx, u.id);
     return json({ ok: true });
@@ -241,6 +257,7 @@ export async function authRoutes(req, env, ctx, url, path) {
     if (!ctx.user) return fail('Sign in first.', 401);
     const b = await readJson(req);
     const name = cleanName(b.displayName, 'Display name');
+    if (await nameTaken(env, name, ctx.user.id)) throw new UserError('That display name is taken. Pick another one.', 409);
     const region = b.region ? pick(b.region, REGIONS, 'region') : null;
     const about = cleanText(b.about, { max: 200, field: 'About me', allowEmpty: true }) || null;
     await env.DB.prepare('UPDATE users SET display_name = ?, region = ?, about = ? WHERE id = ?').bind(name, region, about, ctx.user.id).run();
