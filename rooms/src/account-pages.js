@@ -84,6 +84,11 @@ ${u.discord_id ? `<p style="margin:0">Connected${u.discord_name ? ` as <span sty
 <div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="dlcode" type="button">Get bot link code</button><code id="dlout" style="color:#e8c35a;font-size:18px;letter-spacing:2px"></code></div>
 <p class="muted small" style="margin:0" id="dlhint">Run <code>/link</code> with the code in Discord. Codes expire in 15 minutes.</p>
 <p class="err" id="dlerr" role="alert"></p></div></div>
+<div class="panel" style="display:flex;flex-direction:column;gap:10px">
+<h2 style="font-size:20px">Google</h2>
+${u.google_sub ? '<p style="margin:0">Connected. You can sign in with Google or Discord on any device and land in this account.</p>' : `<p class="muted" style="margin:0">Connect Google so you can sign in with it too. Either one opens this same account on any device.</p>
+<a class="btn" href="${ctx.base}/auth/google?link=1" style="background:#e8c35a;color:#14110a">Connect Google</a>`}
+</div>
 <div class="panel" style="display:flex;flex-direction:column;gap:12px">
 <h2 style="font-size:20px">Avatar</h2>
 <div class="row" style="align-items:center;gap:12px">

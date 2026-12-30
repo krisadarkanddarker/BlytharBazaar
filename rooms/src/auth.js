@@ -188,8 +188,9 @@ export async function authRoutes(req, env, ctx, url, path) {
     const prov = PROVIDERS[p[1]];
     if (!prov.ready(env)) return messagePage(env, ctx, 'Not set up yet', `${p[1] === 'google' ? 'Google' : 'Discord'} sign-in isn't set up yet.`, 503);
     const state = randomId(18);
-    // "Connect Discord" from the account page adds Discord to the signed-in account instead of signing in.
-    const link = p[1] === 'discord' && ctx.user && url.searchParams.get('link') === '1' ? '.link' : '';
+    // "Connect Discord" / "Connect Google" on the account page add that sign-in to the
+    // signed-in account instead of signing in, so either one opens the same account later.
+    const link = ctx.user && url.searchParams.get('link') === '1' ? '.link' : '';
     return redirect(prov.authorize(env, callbackUrl(env, url, p[1]), state), ctx, [cookie('rb_oauth', `${p[1]}.${state}${link}`, { maxAge: 600, path: ctx.base })]);
   }
   if ((p = path.match(/^\/auth\/(google|discord)\/callback$/)) && m === 'GET') {
@@ -203,9 +204,18 @@ export async function authRoutes(req, env, ctx, url, path) {
     if (!code) return redirect(`${ctx.base}/account`, ctx);
     const prof = await PROVIDERS[p[1]].profile(env, code, callbackUrl(env, url, p[1]));
     if (linking && ctx.user) {
-      const owner = await env.DB.prepare('SELECT id FROM users WHERE discord_id = ?').bind(prof.id).first();
-      if (owner && owner.id !== ctx.user.id) return messagePage(env, ctx, 'Discord already in use', 'That Discord account is already connected to another Blythar Bazaar account. Disconnect it there first.', 409);
-      await env.DB.prepare('UPDATE users SET discord_id = ?, discord_name = ? WHERE id = ?').bind(prof.id, prof.handle || null, ctx.user.id).run();
+      const label = prof.key === 'discord_id' ? 'Discord' : 'Google';
+      const owner = await env.DB.prepare(`SELECT id FROM users WHERE ${prof.key} = ?`).bind(prof.id).first();
+      if (owner && owner.id !== ctx.user.id) return messagePage(env, ctx, `${label} already in use`, `That ${label} account is already connected to another Blythar Bazaar account. Disconnect it there first.`, 409);
+      if (prof.key === 'discord_id') {
+        await env.DB.prepare('UPDATE users SET discord_id = ?, discord_name = ? WHERE id = ?').bind(prof.id, prof.handle || null, ctx.user.id).run();
+      } else {
+        await env.DB.prepare('UPDATE users SET google_sub = ? WHERE id = ?').bind(prof.id, ctx.user.id).run();
+        // Keep the Google email for email sign-in too, unless the account has one or another account uses it.
+        if (prof.email && !ctx.user.email && !(await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(prof.email).first())) {
+          await env.DB.prepare('UPDATE users SET email = ? WHERE id = ?').bind(prof.email, ctx.user.id).run();
+        }
+      }
       return redirect(`${ctx.base}/account`, ctx);
     }
     const user = await upsertUser(env, prof);
