@@ -14,7 +14,7 @@ button,select,input,textarea{font-family:inherit;font-size:16px}
 .top>.row{min-height:60px}
 .brand{font-size:30px;color:#e6c65a;text-decoration:none;font-weight:700;display:inline-flex;align-items:center;gap:12px;letter-spacing:.02em}
 .brand img{width:48px;height:48px;object-fit:contain}
-.nav{display:flex;align-items:center;gap:2px;min-height:44px;font-size:18px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.nav{display:flex;align-items:center;gap:2px;min-height:44px;font-size:18px;flex-wrap:wrap;row-gap:2px}
 .nav::-webkit-scrollbar{display:none}
 .nav a{color:rgba(255,255,255,.72);text-decoration:none;white-space:nowrap;padding:8px 14px;border-radius:8px;transition:color .15s,background .15s}.nav a:hover{color:#e6c65a;background:rgba(255,255,255,.05)}.nav .betastamp{display:inline-block;margin-left:6px;vertical-align:middle;padding:1px 4px;border:1px solid #ef4444;border-radius:2px;color:#ef4444;font:800 9px/1 Inter,system-ui,sans-serif;letter-spacing:.15em;text-transform:uppercase;transform:rotate(-12deg);background:rgba(0,0,0,.35)}.nav a[aria-current]{color:#e6c65a;background:rgba(255,255,255,.05)}
 .eyebrow{font-size:13px;letter-spacing:.2em;color:#6fcf8a}

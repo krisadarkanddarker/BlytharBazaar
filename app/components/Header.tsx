@@ -141,7 +141,7 @@ export default function Header() {
   }, [ringing, ackTick]);
 
   const linkClass = (path: string) =>
-    `px-3 sm:px-4 py-2 rounded-md transition-colors whitespace-nowrap text-base sm:text-lg ${pathname === path ? 'text-[#e6c65a] font-semibold bg-white/5' : 'text-white/70 hover:text-[#e6c65a] hover:bg-white/5'}`;
+    `px-3 sm:px-4 md:px-2.5 py-2 rounded-md transition-colors whitespace-nowrap text-base sm:text-lg md:text-base ${pathname === path ? 'text-[#e6c65a] font-semibold bg-white/5' : 'text-white/70 hover:text-[#e6c65a] hover:bg-white/5'}`;
 
   const accountName = me ? (me.displayName || 'Account') : 'Sign in';
   const profileUrl = me?.id ? `/rooms/u/${me.id}` : ACCOUNT_URL;
@@ -218,8 +218,8 @@ export default function Header() {
 
         </div>
 
-        {/* Section links row — one line on wider screens; on phones a two-column list behind the Menu button */}
-        <div id="bb-section-links" className={`${navOpen ? 'grid' : 'hidden'} grid-cols-2 md:flex md:flex-nowrap md:items-center gap-x-1 gap-y-0.5 px-3 sm:px-4 pb-2.5 md:min-h-[44px] md:overflow-x-auto`}>
+        {/* Section links row — one line where it fits, wrapping (never scrolling sideways) on narrower desktop pages; on phones a two-column list behind the Menu button */}
+        <div id="bb-section-links" className={`${navOpen ? 'grid' : 'hidden'} grid-cols-2 md:flex md:flex-wrap md:items-center gap-x-1 gap-y-0.5 px-3 sm:px-4 pb-2.5 md:min-h-[44px]`}>
           <Link
             href="/"
             className={`${linkClass('/')} ${hasAlert ? 'watch-hit text-[#e6c65a]' : ''}`}
