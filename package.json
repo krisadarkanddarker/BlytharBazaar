@@ -8,24 +8,25 @@
     "build:cf": "opennextjs-cloudflare build",
     "preview:cf": "opennextjs-cloudflare preview",
     "deploy:cf": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "start": "next start"
+    "start": "next start",
+    "test:rooms": "npm --prefix rooms test"
   },
   "dependencies": {
-    "next": "^16.5.2",
+    "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.170.0"
   },
   "devDependencies": {
-    "@opennextjs/cloudflare": "^1.21.1",
+    "@opennextjs/cloudflare": "^1.21.2",
     "@types/node": "^20.0.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.170.0",
     "autoprefixer": "^10.4.0",
-    "postcss": "^8.4.0",
+    "postcss": "^8.5.35",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.0.0",
-    "wrangler": "^4.175.0"
+    "wrangler": "^4.177.0"
   }
 }
