@@ -166,7 +166,9 @@ export function emailConfirmPage(env, ctx, token) {
   const nonce = randomId(12);
   const body = `<h1>Finish signing in</h1><p class="lead">Tap the button to sign in to the room board.</p>
 <p class="err" id="err" role="alert"></p><p><button class="btn" id="go" type="button">Sign in</button></p>`;
-  const script = `const T=${JSON.stringify(String(token).slice(0, 100))};
+  // Tokens are URL-safe base64; drop anything else so the page can't be made
+  // to close its <script> tag from the link.
+  const script = `const T=${JSON.stringify(String(token).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 100))};
 $('#go').addEventListener('click',async()=>{$('#go').disabled=true;try{await api('/api/auth/email/verify',{method:'POST',body:{token:T}});location.replace(RB.base+'/account');}catch(x){$('#err').textContent=x.message;}});`;
   return layout(env, ctx, { title: 'Sign in', nonce, body, script, active: 'account' });
 }
