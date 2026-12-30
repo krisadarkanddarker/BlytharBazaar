@@ -10,13 +10,6 @@ export default function Footer() {
         <div className="max-w-[900px] mx-auto px-4">
           <div className="flex items-center justify-center gap-4 mb-5">
             <a
-              href="mailto:krisadarkanddarker@gmail.com"
-              className="text-[#d4b45f] hover:text-[#f5d670] text-sm font-bold uppercase tracking-wider transition-colors"
-            >
-              Contact
-            </a>
-            <span className="text-white/20">|</span>
-            <a
               href="/changelog"
               className="text-[#d4b45f] hover:text-[#f5d670] text-sm font-bold uppercase tracking-wider transition-colors"
             >
