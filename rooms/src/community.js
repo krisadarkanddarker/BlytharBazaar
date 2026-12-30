@@ -75,11 +75,10 @@ async function apiFriendAction(env, ctx, otherId, action) {
   const now = Date.now();
   if (action === 'accept') {
     // Accept the incoming request and mirror it as accepted in both directions.
+    // Only the person who received a request can accept it: accepting your own
+    // outgoing request would make someone your friend without their say.
     const inc = await env.DB.prepare(`UPDATE friendships SET status = 'accepted' WHERE user_id = ? AND friend_id = ? AND status = 'pending'`).bind(otherId, ctx.user.id).run();
-    if (!inc.meta.changes) {
-      const out = await env.DB.prepare(`UPDATE friendships SET status = 'accepted' WHERE user_id = ? AND friend_id = ? AND status = 'pending'`).bind(ctx.user.id, otherId).run();
-      if (!out.meta.changes) return fail('No pending request.', 404);
-    }
+    if (!inc.meta.changes) return fail('No pending request.', 404);
     await env.DB.prepare(`INSERT OR IGNORE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)`).bind(ctx.user.id, otherId, now).run();
     await env.DB.prepare(`INSERT OR IGNORE INTO friendships (user_id, friend_id, status, created_at) VALUES (?, ?, 'accepted', ?)`).bind(otherId, ctx.user.id, now).run();
     await notify(env, otherId, 'friend', `${ctx.user.display_name || 'A player'} accepted your friend request.`, `${env.BASE_PATH}/friends`);
