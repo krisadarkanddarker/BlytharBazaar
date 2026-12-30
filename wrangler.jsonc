@@ -9,6 +9,8 @@
   // Branch preview links would run on the live database and secrets, and old versions
   // would stay reachable, so they are off. Test branches locally instead.
   "preview_urls": false,
+  // Workers Logs: records errors and request logs so problems can be traced later.
+  "observability": { "enabled": true },
   "previews": {},
   "assets": {
     "directory": ".open-next/assets",

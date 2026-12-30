@@ -8,6 +8,9 @@ workers_dev = false
 # Branch preview links would run on the live database and secrets, and old
 # versions would stay reachable, so they are off.
 preview_urls = false
+# Workers Logs: records errors and cron logs so problems can be traced later.
+[observability]
+enabled = true
 # The /rooms* route moved to the krisa-market worker, which now serves the
 # room board inside the Next.js app. This worker stays deployed only for its
 # cron trigger (room reminders + price alerts) — it has no routes.
